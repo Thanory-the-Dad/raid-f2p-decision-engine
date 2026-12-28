@@ -274,6 +274,7 @@ public sealed class LiveRaidSnapshot
     public string? GlobalEventsDataJson { get; set; }
     public Dictionary<int, int> DoomTowerStageIndicator { get; set; } = new();
     public int DoomTowerSeenSecretChambers { get; set; }
+    public List<string> Warnings { get; set; } = new();
 }
 
 public static class RaidLiveExtractor
@@ -319,248 +320,276 @@ public static class RaidLiveExtractor
         var snap = new LiveRaidSnapshot { SnapshotUtc = DateTime.UtcNow };
 
         // 1. Identity
-        ulong socialWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Social);
-        if (socialWrapper >= 0x10000)
+        try
         {
-            ulong socialData = mem.ReadUInt64(socialWrapper + off.SocialWrapper_SocialData);
-            if (socialData >= 0x10000)
-                snap.PlariumGlobalId = mem.ReadInt64(socialData + off.UserSocialData_PlariumGlobalId);
-        }
+            ulong socialWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Social);
+            if (socialWrapper >= 0x10000)
+            {
+                ulong socialData = mem.ReadUInt64(socialWrapper + off.SocialWrapper_SocialData);
+                if (socialData >= 0x10000)
+                    snap.PlariumGlobalId = mem.ReadInt64(socialData + off.UserSocialData_PlariumGlobalId);
+            }
 
-        ulong settingsWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_UserGameSettings);
-        if (settingsWrapper >= 0x10000)
-        {
-            ulong gameSettings = mem.ReadUInt64(settingsWrapper + off.GameSettingsWrapper_GameSettings);
-            if (gameSettings >= 0x10000)
-                snap.AccountName = mem.ReadManagedString(mem.ReadUInt64(gameSettings + off.UserGameSettings_Name));
+            ulong settingsWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_UserGameSettings);
+            if (settingsWrapper >= 0x10000)
+            {
+                ulong gameSettings = mem.ReadUInt64(settingsWrapper + off.GameSettingsWrapper_GameSettings);
+                if (gameSettings >= 0x10000)
+                    snap.AccountName = mem.ReadManagedString(mem.ReadUInt64(gameSettings + off.UserGameSettings_Name));
+            }
         }
+        catch (Exception ex) { snap.Warnings.Add($"Identity: {ex.Message}"); }
 
         // 2. Account & Resources
-        ulong accountWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Account);
-        if (accountWrapper >= 0x10000)
+        try
         {
-            ulong accData = mem.ReadUInt64(accountWrapper + off.AccountWrapper_AccountData);
-            if (accData >= 0x10000)
+            ulong accountWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Account);
+            if (accountWrapper >= 0x10000)
             {
-                snap.AccountLevel = mem.ReadInt32(accData + off.UserAccount_Level);
-                snap.AccountPower = (long)Math.Round(mem.ReadDouble(accData + off.UserAccount_TotalPower));
-                ulong resObj = mem.ReadUInt64(accData + off.UserAccount_Resources);
-                if (resObj >= 0x10000)
-                    snap.RawResources = mem.ReadDictionaryIntDouble(mem.ReadUInt64(resObj + off.Resources_RawValues));
+                ulong accData = mem.ReadUInt64(accountWrapper + off.AccountWrapper_AccountData);
+                if (accData >= 0x10000)
+                {
+                    snap.AccountLevel = mem.ReadInt32(accData + off.UserAccount_Level);
+                    snap.AccountPower = (long)Math.Round(mem.ReadDouble(accData + off.UserAccount_TotalPower));
+                    ulong resObj = mem.ReadUInt64(accData + off.UserAccount_Resources);
+                    if (resObj >= 0x10000)
+                        snap.RawResources = mem.ReadDictionaryIntDouble(mem.ReadUInt64(resObj + off.Resources_RawValues));
+                }
             }
         }
+        catch (Exception ex) { snap.Warnings.Add($"Account: {ex.Message}"); }
 
         // 3. BlackMarket (Brews, Chickens, Tomes, XP Barrels, Feasts)
-        ulong bmWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_BlackMarket);
-        if (bmWrapper >= 0x10000)
+        try
         {
-            ulong bmData = mem.ReadUInt64(bmWrapper + off.BlackMarketWrapper_BlackMarketData);
-            if (bmData >= 0x10000)
+            ulong bmWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_BlackMarket);
+            if (bmWrapper >= 0x10000)
             {
-                var boxes = mem.ReadDictionaryIntPointer(mem.ReadUInt64(bmData + off.UserBlackMarketData_Items));
-                foreach (var (itemId, boxPtr) in boxes)
+                ulong bmData = mem.ReadUInt64(bmWrapper + off.BlackMarketWrapper_BlackMarketData);
+                if (bmData >= 0x10000)
                 {
-                    int cnt = mem.ReadInt32(boxPtr + off.BmiBox_Count);
-                    if (cnt > 0) snap.BlackMarketCounts[itemId] = cnt;
+                    var boxes = mem.ReadDictionaryIntPointer(mem.ReadUInt64(bmData + off.UserBlackMarketData_Items));
+                    foreach (var (itemId, boxPtr) in boxes)
+                    {
+                        int cnt = mem.ReadInt32(boxPtr + off.BmiBox_Count);
+                        if (cnt > 0) snap.BlackMarketCounts[itemId] = cnt;
+                    }
                 }
             }
         }
+        catch (Exception ex) { snap.Warnings.Add($"BlackMarket: {ex.Message}"); }
 
         // 4. Shards
-        ulong shardWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Shards);
-        if (shardWrapper >= 0x10000)
+        try
         {
-            ulong shardData = mem.ReadUInt64(shardWrapper + off.ShardWrapper_ShardData);
-            if (shardData >= 0x10000)
+            ulong shardWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Shards);
+            if (shardWrapper >= 0x10000)
             {
-                foreach (ulong shardPtr in mem.ReadListPointers(mem.ReadUInt64(shardData + off.UserShardData_Shards)))
+                ulong shardData = mem.ReadUInt64(shardWrapper + off.ShardWrapper_ShardData);
+                if (shardData >= 0x10000)
                 {
-                    int typeId = mem.ReadInt32(shardPtr + off.Shard_TypeId);
-                    int cnt = mem.ReadInt32(shardPtr + off.Shard_Count);
-                    snap.Shards[typeId] = cnt;
+                    foreach (ulong shardPtr in mem.ReadListPointers(mem.ReadUInt64(shardData + off.UserShardData_Shards)))
+                    {
+                        int typeId = mem.ReadInt32(shardPtr + off.Shard_TypeId);
+                        int cnt = mem.ReadInt32(shardPtr + off.Shard_Count);
+                        snap.Shards[typeId] = cnt;
+                    }
                 }
             }
         }
+        catch (Exception ex) { snap.Warnings.Add($"Shards: {ex.Message}"); }
 
         // 5. Heroes (Full Roster + Masteries + Skills + Vaults + Fragments + Bloodshield count)
-        ulong heroesWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Heroes);
-        if (heroesWrapper >= 0x10000)
+        try
         {
-            ulong heroData = mem.ReadUInt64(heroesWrapper + off.HeroesWrapper_HeroData);
-            if (heroData >= 0x10000)
+            ulong heroesWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Heroes);
+            if (heroesWrapper >= 0x10000)
             {
-                // Fragments ready to summon (>= 100 parts)
-                try
+                ulong heroData = mem.ReadUInt64(heroesWrapper + off.HeroesWrapper_HeroData);
+                if (heroData >= 0x10000)
                 {
-                    var parts = mem.ReadDictionaryIntInt(mem.ReadUInt64(heroData + off.UserHeroData_HeroParts));
-                    snap.FragmentsReadyCount = parts.Values.Count(v => v >= 100);
-                }
-                catch { }
-
-                // All champions in Inventory, Master Vault & Reserve Vault
-                var heroMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(heroData + off.UserHeroData_HeroById), 3000);
-                var nameCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction)>();
-                foreach (var (_, heroPtr) in heroMap)
-                {
+                    // Fragments ready to summon (>= 100 parts)
                     try
                     {
-                        int id = mem.ReadInt32(heroPtr + off.Hero_Id);
-                        int typeId = mem.ReadInt32(heroPtr + off.Hero_TypeId);
-                        int grade = mem.ReadInt32(heroPtr + off.Hero_Grade);
-                        int level = mem.ReadInt32(heroPtr + off.Hero_Level);
-                        bool locked = mem.ReadBool(heroPtr + off.Hero_Locked);
-                        bool inStorage = mem.ReadBool(heroPtr + off.Hero_InStorage);
-                        bool inBathhouse = mem.ReadBool(heroPtr + off.Hero_InBathhouse);
-
-                        ulong heroTypePtr = mem.ReadUInt64(heroPtr + off.Hero_Type);
-                        string hName = $"Champ#{typeId}";
-                        int rarity = 0, fraction = 0;
-                        if (heroTypePtr >= 0x10000)
-                        {
-                            if (!nameCache.TryGetValue(heroTypePtr, out var cached))
-                            {
-                                ulong ltextPtr = mem.ReadUInt64(heroTypePtr + off.HeroType_Name);
-                                string nm = ltextPtr >= 0x10000
-                                    ? mem.ReadManagedString(mem.ReadUInt64(ltextPtr + off.SharedLTextKey_DefaultValue))
-                                    : string.Empty;
-                                int r = mem.ReadInt32(heroTypePtr + off.HeroType_Rarity);
-                                int fr = mem.ReadInt32(heroTypePtr + off.HeroType_Fraction);
-                                cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr);
-                                nameCache[heroTypePtr] = cached;
-                            }
-                            (hName, rarity, fraction) = cached;
-                        }
-
-                        int masteryCount = 0;
-                        ulong masteryPtr = mem.ReadUInt64(heroPtr + off.Hero_MasteryData);
-                        if (masteryPtr >= 0x10000)
-                        {
-                            var mList = mem.ReadListInts(mem.ReadUInt64(masteryPtr + off.HeroMasteryData_Masteries), 50);
-                            masteryCount = mList.Count;
-                        }
-
-                        int booksInvested = 0;
-                        ulong skillsPtr = mem.ReadUInt64(heroPtr + off.Hero_Skills);
-                        if (skillsPtr >= 0x10000)
-                        {
-                            foreach (ulong skPtr in mem.ReadListPointers(skillsPtr, 12))
-                            {
-                                int lvl = mem.ReadInt32(skPtr + off.Skill_Level);
-                                if (lvl > 1 && lvl < 20) booksInvested += (lvl - 1);
-                            }
-                        }
-
-                        snap.Heroes.Add(new LiveHeroEntry
-                        {
-                            Id = id,
-                            TypeId = typeId,
-                            Name = hName,
-                            Rarity = rarity,
-                            Fraction = fraction,
-                            Grade = grade,
-                            Level = level,
-                            Ascension = Math.Abs(typeId % 10),
-                            Locked = locked,
-                            InStorage = inStorage,
-                            InBathhouse = inBathhouse,
-                            MasteryCount = masteryCount,
-                            BooksInvested = booksInvested,
-                        });
+                        var parts = mem.ReadDictionaryIntInt(mem.ReadUInt64(heroData + off.UserHeroData_HeroParts));
+                        snap.FragmentsReadyCount = parts.Values.Count(v => v >= 100);
                     }
                     catch { }
-                }
-            }
 
-            // Artifacts: count Bloodshield accessories (SetKindId == 1002)
-            try
-            {
-                ulong artData = mem.ReadUInt64(heroesWrapper + off.HeroesWrapper_ArtifactData);
-                if (artData >= 0x10000)
-                {
-                    int bsCount = 0;
-                    foreach (ulong artPtr in mem.ReadListPointers(mem.ReadUInt64(artData + off.UserArtifactData_Artifacts), 4000))
+                    // All champions in Inventory, Master Vault & Reserve Vault
+                    var heroMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(heroData + off.UserHeroData_HeroById), 3000);
+                    var nameCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction)>();
+                    foreach (var (_, heroPtr) in heroMap)
                     {
-                        if (mem.ReadInt32(artPtr + off.Artifact_SetKindId) == 1002)
-                            bsCount++;
+                        try
+                        {
+                            int id = mem.ReadInt32(heroPtr + off.Hero_Id);
+                            int typeId = mem.ReadInt32(heroPtr + off.Hero_TypeId);
+                            int grade = mem.ReadInt32(heroPtr + off.Hero_Grade);
+                            int level = mem.ReadInt32(heroPtr + off.Hero_Level);
+                            bool locked = mem.ReadBool(heroPtr + off.Hero_Locked);
+                            bool inStorage = mem.ReadBool(heroPtr + off.Hero_InStorage);
+                            bool inBathhouse = mem.ReadBool(heroPtr + off.Hero_InBathhouse);
+
+                            ulong heroTypePtr = mem.ReadUInt64(heroPtr + off.Hero_Type);
+                            string hName = $"Champ#{typeId}";
+                            int rarity = 0, fraction = 0;
+                            if (heroTypePtr >= 0x10000)
+                            {
+                                if (!nameCache.TryGetValue(heroTypePtr, out var cached))
+                                {
+                                    ulong ltextPtr = mem.ReadUInt64(heroTypePtr + off.HeroType_Name);
+                                    string nm = ltextPtr >= 0x10000
+                                        ? mem.ReadManagedString(mem.ReadUInt64(ltextPtr + off.SharedLTextKey_DefaultValue))
+                                        : string.Empty;
+                                    int r = mem.ReadInt32(heroTypePtr + off.HeroType_Rarity);
+                                    int fr = mem.ReadInt32(heroTypePtr + off.HeroType_Fraction);
+                                    cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr);
+                                    nameCache[heroTypePtr] = cached;
+                                }
+                                (hName, rarity, fraction) = cached;
+                            }
+
+                            int masteryCount = 0;
+                            ulong masteryPtr = mem.ReadUInt64(heroPtr + off.Hero_MasteryData);
+                            if (masteryPtr >= 0x10000)
+                            {
+                                var mList = mem.ReadListInts(mem.ReadUInt64(masteryPtr + off.HeroMasteryData_Masteries), 50);
+                                masteryCount = mList.Count;
+                            }
+
+                            int booksInvested = 0;
+                            ulong skillsPtr = mem.ReadUInt64(heroPtr + off.Hero_Skills);
+                            if (skillsPtr >= 0x10000)
+                            {
+                                foreach (ulong skPtr in mem.ReadListPointers(skillsPtr, 12))
+                                {
+                                    int lvl = mem.ReadInt32(skPtr + off.Skill_Level);
+                                    if (lvl > 1 && lvl < 20) booksInvested += (lvl - 1);
+                                }
+                            }
+
+                            snap.Heroes.Add(new LiveHeroEntry
+                            {
+                                Id = id,
+                                TypeId = typeId,
+                                Name = hName,
+                                Rarity = rarity,
+                                Fraction = fraction,
+                                Grade = grade,
+                                Level = level,
+                                Ascension = Math.Abs(typeId % 10),
+                                Locked = locked,
+                                InStorage = inStorage,
+                                InBathhouse = inBathhouse,
+                                MasteryCount = masteryCount,
+                                BooksInvested = booksInvested,
+                            });
+                        }
+                        catch { }
                     }
-                    snap.BloodshieldAccessoriesOwned = bsCount;
                 }
+
+                // Artifacts: count Bloodshield accessories (SetKindId == 1002)
+                try
+                {
+                    ulong artData = mem.ReadUInt64(heroesWrapper + off.HeroesWrapper_ArtifactData);
+                    if (artData >= 0x10000)
+                    {
+                        int bsCount = 0;
+                        foreach (ulong artPtr in mem.ReadListPointers(mem.ReadUInt64(artData + off.UserArtifactData_Artifacts), 4000))
+                        {
+                            if (mem.ReadInt32(artPtr + off.Artifact_SetKindId) == 1002)
+                                bsCount++;
+                        }
+                        snap.BloodshieldAccessoriesOwned = bsCount;
+                    }
+                }
+                catch (Exception ex) { snap.Warnings.Add($"Artifacts: {ex.Message}"); }
             }
-            catch { }
         }
+        catch (Exception ex) { snap.Warnings.Add($"Heroes: {ex.Message}"); }
 
         // 6. Inbox (items + exact expiration countdown)
-        ulong inboxWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Inbox);
-        if (inboxWrapper >= 0x10000)
+        try
         {
-            ulong inboxData = mem.ReadUInt64(inboxWrapper + off.InboxWrapper_InboxData);
-            if (inboxData >= 0x10000)
+            ulong inboxWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Inbox);
+            if (inboxWrapper >= 0x10000)
             {
-                DateTime now = DateTime.UtcNow;
-                foreach (ulong itemPtr in mem.ReadListPointers(mem.ReadUInt64(inboxData + off.UserInboxData_Items)))
+                ulong inboxData = mem.ReadUInt64(inboxWrapper + off.InboxWrapper_InboxData);
+                if (inboxData >= 0x10000)
                 {
-                    int id = mem.ReadInt32(itemPtr + off.InboxItem_Id);
-                    int typeId = mem.ReadInt32(itemPtr + off.InboxItem_TypeId);
-                    DateTime? validTill = mem.ReadManagedDateTimeUtc(itemPtr + off.InboxItem_ValidTill);
-                    double? hoursLeft = validTill.HasValue ? Math.Round((validTill.Value - now).TotalHours, 1) : null;
-
-                    var entry = new LiveInboxEntry { Id = id, TypeId = typeId, ValidTillUtc = validTill, HoursRemaining = hoursLeft };
-                    ulong prizePtr = mem.ReadUInt64(itemPtr + off.InboxItem_Prize);
-                    if (prizePtr >= 0x10000)
+                    DateTime now = DateTime.UtcNow;
+                    foreach (ulong itemPtr in mem.ReadListPointers(mem.ReadUInt64(inboxData + off.UserInboxData_Items)))
                     {
-                        var bmItems = mem.ReadDictionaryIntInt(mem.ReadUInt64(prizePtr + off.UserPrize_BlackMarketItems));
-                        if (bmItems.TryGetValue(1, out int eRefills) && eRefills > 0)
+                        try
                         {
-                            entry.Kind = "energy_refill"; entry.Label = "Energy Refill"; entry.Amount = eRefills;
-                        }
-                        else if (bmItems.TryGetValue(2, out int aRefills) && aRefills > 0)
-                        {
-                            entry.Kind = "arena_refill"; entry.Label = "Classic Arena Refill"; entry.Amount = aRefills;
-                        }
-                        else if (bmItems.TryGetValue(3, out int ttaRefills) && ttaRefills > 0)
-                        {
-                            entry.Kind = "tta_refill"; entry.Label = "Tag Arena Refill"; entry.Amount = ttaRefills;
-                        }
-                        else if (bmItems.Count > 0)
-                        {
-                            var first = bmItems.First();
-                            entry.Kind = first.Key is >= 3001 and <= 3004 ? "xp_boost" : "black_market";
-                            entry.Label = first.Key is >= 3001 and <= 3004 ? "XP Boost" : $"Item #{first.Key}";
-                            entry.Amount = first.Value;
-                        }
-                        else
-                        {
-                            ulong resPtr = mem.ReadUInt64(prizePtr + off.UserPrize_Resources);
-                            if (resPtr >= 0x10000)
+                            int id = mem.ReadInt32(itemPtr + off.InboxItem_Id);
+                            int typeId = mem.ReadInt32(itemPtr + off.InboxItem_TypeId);
+                            DateTime? validTill = mem.ReadManagedDateTimeUtc(itemPtr + off.InboxItem_ValidTill);
+                            double? hoursLeft = validTill.HasValue ? Math.Round((validTill.Value - now).TotalHours, 1) : null;
+
+                            var entry = new LiveInboxEntry { Id = id, TypeId = typeId, ValidTillUtc = validTill, HoursRemaining = hoursLeft };
+                            ulong prizePtr = mem.ReadUInt64(itemPtr + off.InboxItem_Prize);
+                            if (prizePtr >= 0x10000)
                             {
-                                var resMap = mem.ReadDictionaryIntDouble(mem.ReadUInt64(resPtr + off.Resources_RawValues));
-                                if (resMap.TryGetValue(1, out double eAmt) && eAmt > 0)
+                                var bmItems = mem.ReadDictionaryIntInt(mem.ReadUInt64(prizePtr + off.UserPrize_BlackMarketItems));
+                                if (bmItems.TryGetValue(1, out int eRefills) && eRefills > 0)
                                 {
-                                    entry.Kind = "energy_flat"; entry.Label = $"{(int)Math.Round(eAmt)} Energy"; entry.Amount = (int)Math.Round(eAmt);
+                                    entry.Kind = "energy_refill"; entry.Label = "Energy Refill"; entry.Amount = eRefills;
                                 }
-                                else if (resMap.TryGetValue(400, out double mbAmt) && mbAmt > 0)
+                                else if (bmItems.TryGetValue(2, out int aRefills) && aRefills > 0)
                                 {
-                                    entry.Kind = "multi_battle"; entry.Label = $"{(int)Math.Round(mbAmt)} Multi-Battles"; entry.Amount = (int)Math.Round(mbAmt);
+                                    entry.Kind = "arena_refill"; entry.Label = "Classic Arena Refill"; entry.Amount = aRefills;
                                 }
-                                else if (resMap.Count > 0)
+                                else if (bmItems.TryGetValue(3, out int ttaRefills) && ttaRefills > 0)
                                 {
-                                    var first = resMap.First();
-                                    entry.Kind = "resource"; entry.Label = $"Res #{first.Key} x{(int)Math.Round(first.Value)}"; entry.Amount = (int)Math.Round(first.Value);
+                                    entry.Kind = "tta_refill"; entry.Label = "Tag Arena Refill"; entry.Amount = ttaRefills;
+                                }
+                                else if (bmItems.Count > 0)
+                                {
+                                    var first = bmItems.First();
+                                    entry.Kind = first.Key is >= 3001 and <= 3004 ? "xp_boost" : "black_market";
+                                    entry.Label = first.Key is >= 3001 and <= 3004 ? "XP Boost" : $"Item #{first.Key}";
+                                    entry.Amount = first.Value;
+                                }
+                                else
+                                {
+                                    ulong resPtr = mem.ReadUInt64(prizePtr + off.UserPrize_Resources);
+                                    if (resPtr >= 0x10000)
+                                    {
+                                        var resMap = mem.ReadDictionaryIntDouble(mem.ReadUInt64(resPtr + off.Resources_RawValues));
+                                        if (resMap.TryGetValue(1, out double eAmt) && eAmt > 0)
+                                        {
+                                            entry.Kind = "energy_flat"; entry.Label = $"{(int)Math.Round(eAmt)} Energy"; entry.Amount = (int)Math.Round(eAmt);
+                                        }
+                                        else if (resMap.TryGetValue(400, out double mbAmt) && mbAmt > 0)
+                                        {
+                                            entry.Kind = "multi_battle"; entry.Label = $"{(int)Math.Round(mbAmt)} Multi-Battles"; entry.Amount = (int)Math.Round(mbAmt);
+                                        }
+                                        else if (resMap.Count > 0)
+                                        {
+                                            var first = resMap.First();
+                                            entry.Kind = "resource"; entry.Label = $"Res #{first.Key} x{(int)Math.Round(first.Value)}"; entry.Amount = (int)Math.Round(first.Value);
+                                        }
+                                    }
+                                    if (entry.Kind == "other")
+                                    {
+                                        var arts = mem.ReadListPointers(mem.ReadUInt64(prizePtr + off.UserPrize_Artifacts), 100);
+                                        var heroes = mem.ReadListPointers(mem.ReadUInt64(prizePtr + off.UserPrize_Heroes), 100);
+                                        if (arts.Count > 0) { entry.Kind = "artifact"; entry.Label = $"{arts.Count}x Artifact"; entry.Amount = arts.Count; }
+                                        else if (heroes.Count > 0) { entry.Kind = "champion"; entry.Label = $"{heroes.Count}x Champion"; entry.Amount = heroes.Count; }
+                                    }
                                 }
                             }
-                            if (entry.Kind == "other")
-                            {
-                                var arts = mem.ReadListPointers(mem.ReadUInt64(prizePtr + off.UserPrize_Artifacts), 100);
-                                var heroes = mem.ReadListPointers(mem.ReadUInt64(prizePtr + off.UserPrize_Heroes), 100);
-                                if (arts.Count > 0) { entry.Kind = "artifact"; entry.Label = $"{arts.Count}x Artifact"; entry.Amount = arts.Count; }
-                                else if (heroes.Count > 0) { entry.Kind = "champion"; entry.Label = $"{heroes.Count}x Champion"; entry.Amount = heroes.Count; }
-                            }
+                            snap.InboxItems.Add(entry);
                         }
+                        catch { }
                     }
-                    snap.InboxItems.Add(entry);
                 }
             }
         }
+        catch (Exception ex) { snap.Warnings.Add($"Inbox: {ex.Message}"); }
 
         // 7. Live Quests (Daily / Periodic / Advanced)
         try

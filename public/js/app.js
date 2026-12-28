@@ -3521,13 +3521,19 @@ async function init() {
   }
 
   await store.load();
-  if (applyAutomaticRollovers(store.db, getEffectiveNow())) {
+  // Never overwrite disk with stale seed rollover if we are still waiting on the first live sync
+  if (!store.db?.meta?.is_seed_data && applyAutomaticRollovers(store.db, getEffectiveNow())) {
     await store.save(store.db);
   }
   autoSyncState.lastMtimeUtc = store.db?.meta?.last_updated_utc || "";
   mcpStatus = { ...mcpStatus, ...(await store.getMcpStatus()) };
   historyData = await store.getHistory(historyRange);
   render();
+
+  // If running standalone and still showing seed template, immediately trigger a live sync check
+  if (mcpStatus.direct_raid_configured && store.db?.meta?.is_seed_data) {
+    triggerLiveMcpSync("direct", false);
+  }
 
   // Auto-sync live MCP passively via auto-poll every 10s (no forced Gestal trigger on page load)
   setInterval(updateTopClock, 1000);

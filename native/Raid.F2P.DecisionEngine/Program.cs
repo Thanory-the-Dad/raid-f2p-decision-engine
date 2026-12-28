@@ -82,18 +82,26 @@ internal static class Program
             return 0;
         }
 
-        // Start background Raid 12.x Live Memory Reader (100% read-only, zero injection)
-        using var cts = new CancellationTokenSource();
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-
-        _ = Task.Run(() => InitAndRunLiveSyncLoopAsync(gasmOverride, metaOverride, cts.Token));
-
         // Start local HTTP server
         string prefix = $"http://127.0.0.1:{port}/";
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
         listener.Start();
         Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Server listening on {prefix} (Press Ctrl+C to stop)");
+
+        // Perform initial Raid 12.x Live Memory Sync BEFORE opening the browser
+        // so the dashboard loads with real live account data on frame #1 (not stale seed_db.json)
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Performing initial live sync from Raid.exe...");
+            var initialSync = RunDirectLiveSyncOnceAsync(gasmOverride, metaOverride);
+            await Task.WhenAny(initialSync, Task.Delay(TimeSpan.FromSeconds(10), cts.Token));
+        }
+
+        _ = Task.Run(() => RunLiveSyncLoopAsync(gasmOverride, metaOverride, cts.Token));
 
         if (openBrowser)
         {
@@ -303,6 +311,7 @@ internal static class Program
         if (proc == null)
         {
             LastSyncNote = "Waiting for Raid.exe to launch...";
+            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {LastSyncNote}");
             return (false, LastSyncNote);
         }
 
@@ -314,6 +323,9 @@ internal static class Program
                 snap = RaidLiveExtractor.ReadSnapshot(mem, PeLayout!, MetaOffsets!);
             }
 
+            if (snap.Warnings.Count > 0)
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Partial sync notes: {string.Join(" | ", snap.Warnings)}");
+
             var payloadObj = JObject.FromObject(DecisionEnginePayloadBuilder.BuildPushPayload(snap));
             var db = LoadDb();
             DecisionEnginePayloadBuilder.MergeIntoDb(db, payloadObj);
@@ -323,7 +335,9 @@ internal static class Program
             int brews = snap.BlackMarketCounts.GetValueOrDefault(5501) + snap.BlackMarketCounts.GetValueOrDefault(5502)
                       + snap.BlackMarketCounts.GetValueOrDefault(5503) + snap.BlackMarketCounts.GetValueOrDefault(5504);
             int refills = snap.InboxItems.Where(i => i.Kind == "energy_refill").Sum(i => i.Amount);
-            LastSyncNote = $"Live Direct Sync OK — {snap.AccountName} Lvl {snap.AccountLevel} | {snap.Heroes.Count} champs | {brews} brews | {refills} inbox refills";
+            int energy = (int)Math.Floor(snap.RawResources.GetValueOrDefault(1, 0));
+            int cap = Math.Min(130, 70 + snap.AccountLevel);
+            LastSyncNote = $"Live Direct Sync OK — {snap.AccountName} Lvl {snap.AccountLevel} | {energy}/{cap} E | {snap.Heroes.Count} champs | {brews} brews | {refills} inbox refills";
             Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {LastSyncNote}");
 
             // Optional mirror push to Linux Mint 24/7 server
@@ -347,20 +361,24 @@ internal static class Program
         catch (Exception ex)
         {
             LastSyncNote = $"Live sync waiting: {ex.Message}";
+            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {LastSyncNote}");
             return (false, LastSyncNote);
         }
     }
 
-    private static async Task InitAndRunLiveSyncLoopAsync(string? gasmOverride, string? metaOverride, CancellationToken ct)
+    private static async Task RunLiveSyncLoopAsync(string? gasmOverride, string? metaOverride, CancellationToken ct)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return;
-        EnsureGameMetadataLoaded(gasmOverride, metaOverride);
 
         while (!ct.IsCancellationRequested)
         {
-            await RunDirectLiveSyncOnceAsync(gasmOverride, metaOverride);
-            try { await Task.Delay(TimeSpan.FromSeconds(SyncIntervalSeconds), ct); }
+            // Poll fast (every 5s) until the first live sync succeeds (e.g., if Raid was still loading),
+            // then settle to the normal 60s interval.
+            int waitSec = LastLiveSyncUtc == null ? 5 : SyncIntervalSeconds;
+            try { await Task.Delay(TimeSpan.FromSeconds(waitSec), ct); }
             catch (OperationCanceledException) { break; }
+
+            await RunDirectLiveSyncOnceAsync(gasmOverride, metaOverride);
         }
     }
 
@@ -517,6 +535,14 @@ internal static class Program
                 if (path == "/api/state")
                 {
                     var incoming = JObject.Parse(body);
+                    var current = LoadDb();
+                    bool currentIsLive = current["meta"]?.Value<bool?>("is_seed_data") == false;
+                    bool incomingIsSeed = incoming["meta"]?.Value<bool?>("is_seed_data") == true;
+                    if (currentIsLive && incomingIsSeed)
+                    {
+                        await WriteJsonAsync(resp, 200, new { ok = true, skipped_stale_seed = true });
+                        return;
+                    }
                     SaveDbAtomic(incoming, "UI Update", recordHistory: true);
                     await WriteJsonAsync(resp, 200, new { ok = true, saved_utc = DateTime.UtcNow.ToString("o") });
                     return;
