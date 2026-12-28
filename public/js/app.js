@@ -2586,16 +2586,16 @@ function renderPlaybook(plan) {
         }).join("")}
       </div>
 
-      <details class="clean-drawer" style="margin-bottom:0;">
-        <summary><span>Typical Raid Event Cadence Cheat Sheet (2× Rotation, PR CvC, Monthly Fusions &amp; Traps)</span><span class="badge info">Reference</span></summary>
+      <details class="clean-drawer" style="margin-bottom:8px;">
+        <summary><span>Typical Raid Event Cadence Cheat Sheet (2× Rotation, 1+1 Mercy, PR CvC, Split SR &amp; Traps)</span><span class="badge info">Late 2026 Meta</span></summary>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Event Cycle</th>
                 <th>Typical Timing</th>
-                <th>Days 1–45 (Early)</th>
-                <th>Days 45–90+ (Fusion / Endgame)</th>
+                <th>Days 1–60 (Pre-UNM)</th>
+                <th>Days 61–90+ (UNM-Ready)</th>
               </tr>
             </thead>
             <tbody>
@@ -2609,6 +2609,60 @@ function renderPlaybook(plan) {
               `).join("")}
             </tbody>
           </table>
+        </div>
+      </details>
+
+      <details class="clean-drawer" style="margin-bottom:8px;">
+        <summary><span>Mode Unlock Roadmap (Account Levels 6 → 60, Incl. Chimera 33, Abyss 37 &amp; Grim Forest 55)</span><span class="badge pass">Lvl ${acc.account_level || 1}</span></summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Lvl</th><th>Status</th><th>Mode / System</th><th>Primary F2P Output</th><th>Days 1–90 Engine Priority</th></tr></thead>
+            <tbody>
+              ${(j.unlockRoadmap || []).map(u => {
+                const isOpen = (acc.account_level || 1) >= u.level;
+                return `
+                  <tr class="${!isOpen && (acc.account_level || 1) + 5 >= u.level ? "highlight-row" : ""}">
+                    <td class="num"><strong>${u.level}</strong></td>
+                    <td><span class="badge ${isOpen ? "pass" : "muted"}" style="font-size:10px;">${isOpen ? "UNLOCKED" : "UPCOMING"}</span></td>
+                    <td><strong>${esc(u.mode)}</strong></td>
+                    <td style="font-size:12px;">${esc(u.output)}</td>
+                    <td style="font-size:12px;color:var(--text-secondary);">${esc(u.priority)}</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="clean-drawer" style="margin-bottom:8px;">
+        <summary><span>Realistic Day 7 / 30 / 60 / 90 Benchmarks (Casual vs. Engine-Guided Active vs. Speedrun)</span><span class="badge gold">Late 2026</span></summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Checkpoint</th><th>Average Casual (~62% E)</th><th>Engine-Guided Active (~85–88% E)</th><th>Creator Speedrun Ceiling</th></tr></thead>
+            <tbody>
+              ${(j.benchmarks || []).map(b => `
+                <tr>
+                  <td><strong>${esc(b.checkpoint)}</strong></td>
+                  <td style="font-size:12px;color:var(--text-secondary);">${esc(b.casual)}</td>
+                  <td style="font-size:12px;color:var(--status-pass);">${esc(b.active)}</td>
+                  <td style="font-size:12px;color:var(--text-muted);">${esc(b.speedrun)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="clean-drawer" style="margin-bottom:0;">
+        <summary><span>Countermeasures for the 3 Major Day 1–90 Walls (Arena GH10, Arbiter Traps &amp; Leg Tomes)</span><span class="badge warn">Guardrails</span></summary>
+        <div style="display:grid;gap:8px;">
+          ${(j.majorWalls || []).map(w => `
+            <div class="alert warn" style="margin:0;padding:8px 12px;">
+              <div class="alert-title">${esc(w.title)}</div>
+              <div class="alert-body">${esc(w.detail)}</div>
+            </div>
+          `).join("")}
         </div>
       </details>
     </div>

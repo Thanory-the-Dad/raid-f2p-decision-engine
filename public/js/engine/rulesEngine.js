@@ -12,7 +12,10 @@ import {
   REPEATABLE_CC_FUSIONS,
   MERCY_TABLE,
   DAY_1_TO_90_PHASES,
-  TYPICAL_EVENT_CADENCE
+  TYPICAL_EVENT_CADENCE,
+  MODE_UNLOCK_ROADMAP,
+  DAY_1_TO_90_BENCHMARKS,
+  THREE_MAJOR_EARLY_WALLS
 } from "./constants.js";
 import { computeUtcSchedule, formatDuration } from "./utcSchedule.js";
 
@@ -476,15 +479,20 @@ export function applyAutomaticRollovers(db, now) {
 export function getUnlockedModes(accountLevel = 60) {
   const lvl = Number(accountLevel || 1);
   return {
+    classicArena: lvl >= 6,
     factionWars: lvl >= 10,
+    sparringPit: lvl >= 15,
+    chimera: lvl >= 33,
     tagArena: lvl >= 35,
+    abyssDevourer: lvl >= 37,
+    sandDevil: lvl >= 38,
     doomTower: lvl >= 40,
     ironTwins: lvl >= 42,
     hydra: lvl >= 45,
-    chimera: lvl >= 45,
     liveArena: lvl >= 50,
     cursedCity: lvl >= 52,
-    grimForest: lvl >= 55
+    grimForest: lvl >= 55,
+    provingGrounds: lvl >= 60
   };
 }
 
@@ -1650,15 +1658,26 @@ export function evaluateMercyPullPlanner(account, utc, readiness) {
     const pullsToMercy = Math.max(0, p.trigger - p.mercy);
     let action = "HOARD (REBUILD MODE)";
     let badgeClass = "warn";
-    if (p.mercy >= p.nearAt) {
+    // Late-2026 Exact Finite-Bankroll 1+1 Extra Legendary Switchover Gates
+    const ancient1Plus1Ready = p.shard === "Ancient" && p.mercy >= 160 && p.owned >= 60 && (p.mercy + p.owned >= 210);
+    const sacredSurplus = Math.max(0, p.owned - 7);
+    const sacred1Plus1Ready = p.shard === "Sacred" && p.mercy >= 10 && sacredSurplus >= 10;
+
+    if (ancient1Plus1Ready) {
+      action = "1+1 EXTRA LEGO READY! (100% hit • 4.93% Lego/shard — halt on 1st Lego!)";
+      badgeClass = "pass";
+    } else if (sacred1Plus1Ready) {
+      action = `1+1 EXTRA LEGO READY! (${sacredSurplus} surplus above 7-Sacred floor — halt on 1st Lego!)`;
+      badgeClass = "pass";
+    } else if (p.mercy >= p.nearAt) {
       action = p.shard === "Void" ? "NEAR MERCY — HOLD FOR 2× / S-TIER VOID" : "NEAR MERCY — HOLD FOR 1+1 EXTRA LEGO!";
       badgeClass = "gold";
     } else if (p.shard === "Primal") {
-      action = "HOLD FOR 2× MYTHICAL ONLY";
+      action = "HOLD FOR 2× MYTHICAL ONLY (Skip Epic/Leg-only 2× baits)";
       badgeClass = "void";
     } else if (p.shard === "Sacred") {
-      action = p.owned < 6 ? `HOARD TO 6+ (${Math.max(0, 6 - p.owned)} needed for Fusion SR)` : "READY FOR FUSION SUMMON RUSH";
-      badgeClass = p.owned >= 6 ? "pass" : "warn";
+      action = p.owned < 7 ? `HOARD TO 7+ (${Math.max(0, 7 - p.owned)} needed for 3,500 SR Fusion floor)` : "READY FOR FUSION SUMMON RUSH (500 pts/shard)";
+      badgeClass = p.owned >= 7 ? "pass" : "warn";
     } else if (!readiness.hoardLock && p.isNext2x && p.owned >= 10) {
       action = `2× ${p.shard.toUpperCase()} UPCOMING (${next2xCountdown || "soon"})`;
       badgeClass = "pass";
@@ -1766,6 +1785,9 @@ export function evaluateAccountJourney(account, roster = [], utc = {}, readiness
     activePhase,
     phases: DAY_1_TO_90_PHASES,
     cadenceGuide: TYPICAL_EVENT_CADENCE,
+    unlockRoadmap: MODE_UNLOCK_ROADMAP,
+    benchmarks: DAY_1_TO_90_BENCHMARKS,
+    majorWalls: THREE_MAJOR_EARLY_WALLS,
     milestones,
     milestonesDone: milestones.filter(m => m.done).length,
     nextMilestone,
@@ -2102,6 +2124,33 @@ export function buildDailyPlan(db, nowInput = null) {
       resetLabel: "Refreshed Tue 08:00 UTC",
       reason: "Grab 3 clean Clan Quests early and check Clan Shop for 1,000 Energy."
     }] : []),
+    ...(unlocked.grimForest ? [{
+      id: "task-grim-forest",
+      title: `Grim Forest: Spend ${account.distorted_energy ?? 30} Distorted Energy (Zero Standard Energy Cost!)`,
+      tier: "A_CORE",
+      estMinutes: 5,
+      gemEqValue: 175,
+      resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
+      reason: "30 Distorted Energy/day (Lvl 55+) prints Mercurial gear, Mythical Relic frags, Soulstones & Anaxia frags — far more accessible than Cursed City!"
+    }] : []),
+    ...(unlocked.chimera && !unlocked.hydra ? [{
+      id: "task-chimera-early",
+      title: `Weekly Chimera Clan Boss (${account.chimera_keys_remaining || 0} keys — Unlocks Lvl 33!)`,
+      tier: "B_WEEKEND",
+      estMinutes: 5,
+      gemEqValue: 130,
+      resetLabel: utc.chimera.isOpen ? utc.chimera.countdownText : "Weekly",
+      reason: "Zero Energy cost! 1-key Easy/Normal early for Clan Gold, Ocular Masses (Relics) & Embrys Mythical fragments."
+    }] : []),
+    ...(unlocked.abyssDevourer ? [{
+      id: "task-abyss-devourer",
+      title: `Weekly Abyss Devourer Co-Op (${account.abyss_keys ?? 2}/3 keys — Update 12.00)`,
+      tier: "B_WEEKEND",
+      estMinutes: 5,
+      gemEqValue: 110,
+      resetLabel: "Weekly (28-day champ lock)",
+      reason: "Spend 3 free weekly keys (Lvl 37+) for Bitter Eyes (Faction Talent Pins) & Devourer Relics. Note: used champions lock for the 28-day cycle."
+    }] : []),
     ...(unlocked.hydra ? [{
       id: "task-hydra-chimera",
       title: `Weekly Clan Bosses: Hydra (${account.hydra_keys_remaining || 0} keys) & Chimera Quick Battle (${account.chimera_keys_remaining || 0} keys)`,
@@ -2131,12 +2180,12 @@ export function buildDailyPlan(db, nowInput = null) {
     }] : []),
     ...(unlocked.tagArena ? [{
       id: "task-tta-bazaar",
-      title: "Tag Team Arena Tokens (Weekly 300 Bazaar Energy & Void)",
+      title: "Tag Team Arena & Bazaar (Daily Drexthar Frag + Weekly 300 Energy & 1 Ancient)",
       tier: "C_FULL",
       estMinutes: 10,
-      gemEqValue: 55,
-      resetLabel: "Weekly Mon 06:00 UTC",
-      reason: "Funds 300 Energy/week & Void Shard every 14 days. Skip grind on busy weekends once safe in yellow/green."
+      gemEqValue: 65,
+      resetLabel: "Daily Drexthar (24h) • Weekly Mon 06:00 UTC",
+      reason: "Buy 1 Drexthar Bloodtwin fragment daily (24h timer) + weekly 300 Energy (1,000 Bars, ~40% better Gem ROI than Ancients) & 1 Ancient (1,200 Bars)."
     }] : []),
     ...(unlocked.cursedCity ? [{
       id: "task-cursed-city-grim",
