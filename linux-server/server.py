@@ -564,6 +564,7 @@ class RaidHandler(BaseHTTPRequestHandler):
                         "chickens_2", "chickens_3", "chickens_4", "chickens_5", "feasts",
                         "books_rare", "books_epic", "books_leg", "books_myth", "tomes_synced_live",
                         "inbox_refills", "inbox_total_items", "inbox_expiring_soon", "inbox_synced_live",
+                        "gear_backlog_12_15", "gear_backlog_synced_live",
                         "snapshot_utc",
                     ]
                     for k in live_keys:

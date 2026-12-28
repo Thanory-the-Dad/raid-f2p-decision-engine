@@ -73,9 +73,11 @@ public sealed class RaidMetadataOffsets
     public ulong HeroMasteryData_Masteries { get; init; }
     public ulong Skill_Level { get; init; }
 
-    // Artifacts (for Bloodshield count)
+    // Artifacts (for Bloodshield count + 5*/6* +12..+15 Gear Enhancement backlog)
     public ulong UserArtifactData_Artifacts { get; init; }
     public ulong Artifact_SetKindId { get; init; }
+    public ulong Artifact_Level { get; init; }
+    public ulong Artifact_RankId { get; init; }
 
     // Quests
     public ulong QuestWrapper_QuestData { get; init; }
@@ -121,6 +123,24 @@ public sealed class RaidMetadataOffsets
                 cur = td.Base?.Name;
             }
             throw new KeyNotFoundException($"Field '{fieldName}' not found on type '{typeName}' (or its base types).");
+        }
+
+        ulong TryFieldOffset(string typeName, params string[] fieldNames)
+        {
+            foreach (string fn in fieldNames)
+            {
+                string? cur = typeName;
+                for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(cur); depth++)
+                {
+                    if (!byName.TryGetValue(cur, out var td))
+                        break;
+                    var field = td.Fields.FirstOrDefault(f => f.Name == fn);
+                    if (field != null)
+                        return field.Offset;
+                    cur = td.Base?.Name;
+                }
+            }
+            return 0;
         }
 
         var appModelTd = byName["Client.Model.AppModel"];
@@ -200,6 +220,8 @@ public sealed class RaidMetadataOffsets
 
             UserArtifactData_Artifacts = FieldOffset("SharedModel.Meta.Artifacts.UserArtifactData", "Artifacts"),
             Artifact_SetKindId = FieldOffset("SharedModel.Meta.Artifacts.Artifact", "_setKindId"),
+            Artifact_Level = TryFieldOffset("SharedModel.Meta.Artifacts.Artifact", "_level", "Level"),
+            Artifact_RankId = TryFieldOffset("SharedModel.Meta.Artifacts.Artifact", "_rankId", "RankId", "_grade"),
 
             QuestWrapper_QuestData = FieldOffset("Client.Model.Gameplay.Quests.QuestWrapper", "QuestData"),
             QuestWrapper_Quests = FieldOffset("Client.Model.Gameplay.Quests.QuestWrapper", "Quests"),
@@ -270,6 +292,8 @@ public sealed class LiveRaidSnapshot
     public List<LiveHeroEntry> Heroes { get; set; } = new();
     public int FragmentsReadyCount { get; set; }
     public int BloodshieldAccessoriesOwned { get; set; }
+    public int GearBacklog12To15 { get; set; }
+    public bool GearBacklogScanned { get; set; }
     public List<LiveQuestEntry> Quests { get; set; } = new();
     public string? GlobalEventsDataJson { get; set; }
     public Dictionary<int, int> DoomTowerStageIndicator { get; set; } = new();
@@ -490,19 +514,33 @@ public static class RaidLiveExtractor
                     }
                 }
 
-                // Artifacts: count Bloodshield accessories (SetKindId == 1002)
+                // Artifacts: count Bloodshield accessories (SetKindId == 1002) + 5*/6* gear parked at +12..+15
                 try
                 {
                     ulong artData = mem.ReadUInt64(heroesWrapper + off.HeroesWrapper_ArtifactData);
                     if (artData >= 0x10000)
                     {
                         int bsCount = 0;
+                        int backlogCount = 0;
+                        bool canScanBacklog = off.Artifact_Level > 0 && off.Artifact_RankId > 0;
                         foreach (ulong artPtr in mem.ReadListPointers(mem.ReadUInt64(artData + off.UserArtifactData_Artifacts), 4000))
                         {
                             if (mem.ReadInt32(artPtr + off.Artifact_SetKindId) == 1002)
                                 bsCount++;
+                            if (canScanBacklog)
+                            {
+                                int lvl = mem.ReadInt32(artPtr + off.Artifact_Level);
+                                int rank = mem.ReadInt32(artPtr + off.Artifact_RankId);
+                                if (rank >= 5 && lvl >= 12 && lvl <= 15)
+                                    backlogCount++;
+                            }
                         }
                         snap.BloodshieldAccessoriesOwned = bsCount;
+                        if (canScanBacklog)
+                        {
+                            snap.GearBacklog12To15 = backlogCount;
+                            snap.GearBacklogScanned = true;
+                        }
                     }
                 }
                 catch (Exception ex) { snap.Warnings.Add($"Artifacts: {ex.Message}"); }

@@ -242,6 +242,8 @@ public static class DecisionEnginePayloadBuilder
                     inbox_refills = inboxEnergyRefills,
                     inbox_total_items = s.InboxItems.Count,
                     inbox_expiring_soon = expiringSoon,
+                    gear_backlog_12_15 = s.GearBacklogScanned ? (int?)s.GearBacklog12To15 : null,
+                    gear_backlog_synced_live = s.GearBacklogScanned,
                     dt_stage_indicator = s.DoomTowerStageIndicator,
                     dt_secret_rooms_seen = s.DoomTowerSeenSecretChambers,
                     snapshot_utc = s.SnapshotUtc.ToString("o"),

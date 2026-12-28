@@ -471,7 +471,7 @@ export function applyAutomaticRollovers(db, now) {
   return mutated;
 }
 
-export function computeEnergyWaterfall(account, utcState, mode, overlapState, roster, now = new Date()) {
+export function computeEnergyWaterfall(account, utcState, mode, overlapState, roster, now = new Date(), dungeonMode = null) {
   const live = computeLiveEnergy(account, now);
   const cap = live.cap;
   const curr = live.liveEnergy;
@@ -544,11 +544,19 @@ export function computeEnergyWaterfall(account, utcState, mode, overlapState, ro
     },
     {
       priority: 5,
-      title: (account.silver_m || 0) < 25 ? "Spider 20 (Silver Recovery — Below 25M Floor)" : "Dragon 20 / Sand Devil / Progression Dungeon",
+      title: (account.silver_m || 0) < 25
+        ? "Spider 20 (Silver Recovery — Below 25M Floor)"
+        : (dungeonMode?.preferStage20
+            ? "Normal Stage 20 Dungeons (Peak Event PPE — Stage 20 Mode)"
+            : "Hard Dungeons / Sand Devil (Mythical Gear Hunt Mode)"),
       activeToday: minoQueue.length === 0 && !todayKeepDeficit,
-      status: (account.silver_m || 0) < 25 ? "Silver Rebuild" : "Fallback Sink",
+      status: (account.silver_m || 0) < 25
+        ? "Silver Rebuild"
+        : (dungeonMode?.preferStage20 ? "Stage 20 PPE Active" : "Hard Mythical Active"),
       energyCost: "Only if Priorities 1–4 satisfied",
-      reason: "Spider 20 Super Raids average ~100k silver / 32 E (~3,125 silver/E). Never crack Inbox refills or Gems off-season."
+      reason: (account.silver_m || 0) < 25
+        ? "Spider 20 Super Raids average ~100k silver / 32 E (~3,125 silver/E). Never crack Inbox refills or Gems off-season."
+        : (dungeonMode?.reason || "Normal Stage 20 yields ~0.76 GH PPE vs ~0.68 on Hard 3 / FK 21.")
     }
   ];
 
@@ -1229,7 +1237,7 @@ export function evaluateProgressionBlocker(blocker, account, settings, overlapSt
   };
 }
 
-export function evaluateSpeedTuneGuard(roster = [], speedLocks = []) {
+export function evaluateSpeedTuneGuard(roster = [], speedLocks = [], bookQueue = [], accountWalls = []) {
   const alerts = [];
   const rows = (speedLocks || []).map(lock => {
     const ch = (roster || []).find(c => String(c.name || "").trim().toLowerCase() === String(lock.name || "").trim().toLowerCase());
@@ -1242,7 +1250,7 @@ export function evaluateSpeedTuneGuard(roster = [], speedLocks = []) {
       alerts.push({
         severity: "fail",
         title: `SPEED-TUNE / CORE DRIFT: ${lock.name} (SPD ${expectedSpd} → ${currentSpd})`,
-        detail: `${lock.team} lock broken (${currentSpd - expectedSpd > 0 ? "+" : ""}${currentSpd - expectedSpd} SPD). Restore your Gestal gear preset — or click "Lock Current SPD" in Roster if this upgrade was intentional.`
+        detail: `${lock.team} lock broken (${currentSpd - expectedSpd > 0 ? "+" : ""}${currentSpd - expectedSpd} SPD). Restore your saved gear preset — or click "Lock New" in Roster if this upgrade was intentional.`
       });
     }
     return {
@@ -1252,17 +1260,124 @@ export function evaluateSpeedTuneGuard(roster = [], speedLocks = []) {
       drifted
     };
   });
-  return { rows, alerts, hasDrift: alerts.length > 0 };
+
+  // Pending UNM/Iron Twins Block Damage book gate
+  const demythaBk = (bookQueue || []).find(b => /demytha/i.test(b.champion || ""));
+  const warcasterBk = (bookQueue || []).find(b => /warcaster/i.test(b.champion || ""));
+  const pendingBlockDamageBooks = Boolean((demythaBk && !demythaBk.done) || (warcasterBk && !warcasterBk.done));
+  const blockDamageGateNote = pendingBlockDamageBooks
+    ? `HOLD Demytha/Warcaster UNM & Iron Twins speed re-gear until cooldown books land (${!demythaBk?.done ? "Demytha A3 pending" : "Demytha ready"} • ${!warcasterBk?.done ? "Warcaster A3 pending" : "Warcaster ready"}).`
+    : "Demytha & Warcaster cooldown books complete — ready to lock UNM 1-key & Iron Twins 13–15 Block Damage speeds!";
+
+  // Borgoth Hard F50 shield-outrun speed gap detector
+  const borgothWall = (accountWalls || []).find(w => /borgoth/i.test(w.name || ""));
+  const borgothSpeedGap = Boolean(borgothWall && borgothWall.status !== "SOLVED");
+  const borgothSpeedGapNote = borgothSpeedGap
+    ? "Borgoth Shield-Outrun Gap: Miscreated Monster (214 SPD) & faster DPS (Deacon 247, Thor 211, Fayne 210) outrun Demytha (138 SPD) shield extension → Provoke counterattacks."
+    : null;
+
+  return {
+    rows,
+    alerts,
+    hasDrift: alerts.length > 0,
+    pendingBlockDamageBooks,
+    blockDamageGateNote,
+    borgothSpeedGap,
+    borgothSpeedGapNote
+  };
+}
+
+export function evaluateRoadmapReadiness(account, roster = [], bookQueue = [], missionHolds = []) {
+  const fiveStarFood = Number(account.food_5_ready || 0);
+  const fiveStarChickens = Number(account.chickens_5 || 0);
+  const fiveStarTotal = fiveStarFood + fiveStarChickens;
+  const fourStarFood = Number(account.food_4_max || 0);
+  const fourStarChickens = Number(account.chickens_4 || 0);
+  const fourStarTotal = fourStarFood + fourStarChickens;
+  const readyForSixStar = fiveStarTotal >= 5;
+
+  const epicTomes = Number(account.books_epic || 0);
+  const legTomes = Number(account.books_leg || 0);
+  const nextEpicBook = (bookQueue || []).find(b => b.tier === "Epic" && !b.done) || null;
+  const nextLegBook = (bookQueue || []).find(b => b.tier === "Legendary" && !b.done) || null;
+
+  const demytha = (roster || []).find(c => /demytha/i.test(c.name || ""));
+  const demythaAscension = demytha?.ascension ?? null;
+
+  return {
+    fiveStarFood,
+    fiveStarChickens,
+    fiveStarTotal,
+    fiveStarTarget: 5,
+    fiveStarPct: Math.min(100, Math.round((fiveStarTotal / 5) * 100)),
+    fourStarFood,
+    fourStarChickens,
+    fourStarTotal,
+    readyForSixStar,
+    epicTomes,
+    legTomes,
+    nextEpicBook,
+    nextLegBook,
+    canBookNextEpic: Boolean(nextEpicBook && epicTomes >= 1),
+    canBookNextLeg: Boolean(nextLegBook && legTomes >= 1),
+    demythaAscension,
+    activeMissionHolds: (missionHolds || []).filter(m => m.active)
+  };
+}
+
+export function evaluateDungeonEfficiencyMode(operatingMode, readiness, account, settings) {
+  const configured = settings?.dungeon_efficiency_mode || "auto";
+  const silverM = Number(account.silver_m || 0);
+  let preferStage20 = true;
+  let activeLabel = "Normal Stage 20 (Peak PPE)";
+  let reason = "Normal Stage 20 yields ~1.113 DT PPE & ~0.76 GH PPE (+11% more event points/energy than Dragon Hard 3 / FK 21).";
+
+  if (configured === "stage20") {
+    preferStage20 = true;
+    activeLabel = "FORCED: Normal Stage 20 (Peak PPE)";
+    reason = "Manual override active — strictly farming Normal Stage 20 for maximum Dungeon Tourney & Gear Hunters PPE.";
+  } else if (configured === "hard") {
+    preferStage20 = false;
+    activeLabel = "FORCED: Hard Dungeons (Mythical Hunt)";
+    reason = "Manual override active — farming Hard Dungeons (~0.68 GH PPE) to hunt Mythical/6★ gear at slightly lower event PPE.";
+  } else {
+    // Auto mode: prefer Normal 20 whenever Rebuild Mode, Fusion Execution, or Silver < 25M is active
+    const tightEconomy = Boolean(readiness?.hoardLock || operatingMode === "FUSION_EXECUTION" || silverM < 25);
+    preferStage20 = tightEconomy;
+    activeLabel = tightEconomy
+      ? "AUTO → Normal Stage 20 (Rebuild / Fusion PPE)"
+      : "AUTO → Hard Dungeons OK (Economy Healthy)";
+    reason = tightEconomy
+      ? "Auto-selected Normal Stage 20 (~0.76 GH PPE vs ~0.68 Hard) because Rebuild Mode / tight Silver or Fusion Execution is active."
+      : "All F2P floors are comfortable off-season — Hard Dungeons are safe for Mythical gear progression.";
+  }
+
+  return { configured, preferStage20, activeLabel, reason };
 }
 
 export function evaluateSilverForecast(account, settings) {
   const currentM = Number(account.silver_m || 0);
   const floorM = Number(settings?.fusion_floors?.silver_min_m || 25);
   const comfortM = Number(settings?.fusion_floors?.silver_comfort_m || 45);
-  const netCostPerGeM = 12; // ~12M net silver per 4,775-pt GE using +4/+8 junk cleanse (~20M raw)
+  const backlogPieces = Math.max(0, Number(account.gear_backlog_12_15 || 0));
+  const backlogPts = backlogPieces * 135; // Avg ~135 GE pts taking a 5*/6* +12..+15 piece to +16
+  const backlogSilverSavedM = Number((Math.min(backlogPieces, 35) * 0.16).toFixed(1));
+  const netCostPerGeM = Number(Math.max(8, 12 - Math.min(4, backlogSilverSavedM)).toFixed(1)); // ~10-12M net w/ +4/+8 cleanse & +12/+15 backlog (~20M raw)
   const fusionCraftFeeM = 2.2;
+
+  // Traditional Fusion Potion Gate check (4 fusion Epics + 1 Legendary + 2.2M crafting fee)
+  const potionsEntered = Boolean(account.potions_synced_live || account.manual_bank_verified?.potions);
+  const missingKeeps = [];
+  for (const [keep, target] of Object.entries(POTION_TARGETS)) {
+    const have = account.potions?.[keep] || { lesser: 0, greater: 0, superior: 0 };
+    if (have.lesser < target.lesser || have.greater < target.greater || have.superior < target.superior) {
+      missingKeeps.push(keep.charAt(0).toUpperCase() + keep.slice(1));
+    }
+  }
+  const potionsFusionReady = potionsEntered && missingKeeps.length === 0;
+
   const scenarios = [1, 2, 3].map(geCount => {
-    const costM = geCount === 3 ? Number((geCount * netCostPerGeM + fusionCraftFeeM).toFixed(1)) : geCount * netCostPerGeM;
+    const costM = geCount === 3 ? Number((geCount * netCostPerGeM + fusionCraftFeeM).toFixed(1)) : Number((geCount * netCostPerGeM).toFixed(1));
     const postSilverM = Number((currentM - costM).toFixed(2));
     const deficitToFloorM = Number(Math.max(0, floorM - currentM).toFixed(2));
     const deficitToCoverM = Number(Math.max(0, costM - currentM).toFixed(2));
@@ -1270,7 +1385,11 @@ export function evaluateSilverForecast(account, settings) {
     const spider20Runs = Math.ceil(spider20Energy / 16);
     return {
       geCount,
-      label: geCount === 1 ? "1× Standalone GE (~12M w/ +4/+8 cleanse)" : geCount === 2 ? "2× Mid-Fusion GE Events" : "Full Fusion (3× GE + 2.2M Craft Fee)",
+      label: geCount === 1
+        ? `1× Standalone GE (~${netCostPerGeM}M net w/ +8/+12 cleanse)`
+        : geCount === 2
+          ? "2× Mid-Fusion GE Events"
+          : "Full Fusion (3× GE + 2.2M Craft Fee)",
       costM,
       postSilverM,
       canAffordNow: currentM >= costM,
@@ -1298,6 +1417,15 @@ export function evaluateSilverForecast(account, settings) {
     brews,
     brewCtPtsMin,
     brewCtPtsMax,
+    backlogPieces,
+    backlogSyncedLive: Boolean(account.gear_backlog_synced_live),
+    backlogPts,
+    backlogSilverSavedM,
+    netCostPerGeM,
+    fusionCraftFeeM,
+    potionsEntered,
+    potionsFusionReady,
+    missingKeeps,
     verdict: currentM >= comfortM ? "COMFORTABLE" : currentM >= floorM ? "FUSION SAFE" : "HOLD ROLLS — REBUILD SILVER",
     verdictClass: currentM >= comfortM ? "pass" : currentM >= floorM ? "info" : "fail",
     scenarios
@@ -1405,7 +1533,8 @@ export function buildDailyPlan(db, nowInput = null) {
     modeDescription = `One or more Fusion Readiness Floors are below minimum (${readiness.failedChecks.map(f => f.label).join(", ")}). Spend ZERO shards, gems, inbox refills, or off-event silver.`;
   }
 
-  const energy = computeEnergyWaterfall(account, utc, operatingMode, overlaps, db.roster_champions, now);
+  const dungeonMode = evaluateDungeonEfficiencyMode(operatingMode, readiness, account, settings);
+  const energy = computeEnergyWaterfall(account, utc, operatingMode, overlaps, db.roster_champions, now, dungeonMode);
   const doomTower = computeDoomTowerSummary(account, db.roster_champions);
   const liveCbKeys = (() => {
     const rawFloat = account.cb_keys_float;
@@ -1425,7 +1554,8 @@ export function buildDailyPlan(db, nowInput = null) {
     eval: evaluateProgressionBlocker(b, account, settings, overlaps, now)
   }));
   const borgothPlan = buildBorgothRecommendations(db.roster_champions, db.live_borgoth_assets, blockerReports[0]?.blocker);
-  const speedGuard = evaluateSpeedTuneGuard(db.roster_champions, db.speed_locks || []);
+  const speedGuard = evaluateSpeedTuneGuard(db.roster_champions, db.speed_locks || [], db.book_roi_queue || [], db.account_walls || []);
+  const roadmapReadiness = evaluateRoadmapReadiness(account, db.roster_champions || [], db.book_roi_queue || [], db.mission_holds || []);
   const silverForecast = evaluateSilverForecast(account, settings);
   const pullPlanner = evaluateMercyPullPlanner(account, utc, readiness);
 
@@ -1738,6 +1868,8 @@ export function buildDailyPlan(db, nowInput = null) {
     blockerReports,
     borgothPlan,
     speedGuard,
+    roadmapReadiness,
+    dungeonMode,
     silverForecast,
     pullPlanner,
     criticalAlerts,

@@ -1317,10 +1317,24 @@ function renderReadiness(plan) {
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Silver Burn Forecast vs. ${plan.silverForecast.floorM}M Floor</h2>
+            <h2 class="card-title">Silver Burn &amp; +12/+15 Gear Backlog Forecast (vs. ${plan.silverForecast.floorM}M Floor)</h2>
             <p class="card-subtitle">Current: <strong class="mono">${plan.silverForecast.currentM}M</strong> • Need <strong class="mono">${plan.silverForecast.toFloorM}M</strong> (${plan.silverForecast.spider20ToFloorRuns.toLocaleString()} Spider 20 runs / ${plan.silverForecast.spider20ToFloorEnergy.toLocaleString()} E) to reach 25M floor</p>
           </div>
           <span class="badge ${plan.silverForecast.verdictClass}">${esc(plan.silverForecast.verdict)}</span>
+        </div>
+        <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:8px 10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;font-size:12px;">
+          <div class="flex-row" style="gap:8px;">
+            <strong>+12/+15 5★–6★ Gear Backlog:</strong>
+            <input type="number" id="inp-gear-backlog" min="0" max="1500" value="${plan.silverForecast.backlogPieces}" style="width:74px;padding:3px 6px;" />
+            <span class="badge ${plan.silverForecast.backlogSyncedLive ? "pass" : "muted"}" style="font-size:10px;">${plan.silverForecast.backlogSyncedLive ? "LIVE • Direct Raid" : "MANUAL"}</span>
+            <span class="muted-text">≈ <strong class="mono">${plan.silverForecast.backlogPts.toLocaleString()} GE pts</strong> (saves ~${plan.silverForecast.backlogSilverSavedM}M)</span>
+          </div>
+          <div class="flex-row" style="gap:6px;">
+            <strong>Traditional Fusion Gate:</strong>
+            <span class="badge ${plan.silverForecast.potionsFusionReady ? "pass" : "warn"}" style="font-size:10px;">
+              ${plan.silverForecast.potionsFusionReady ? "POTIONS READY (+2.2M FEE)" : `POTIONS SHORT: ${esc(plan.silverForecast.missingKeeps.join(", ") || "Verify Bank")}`}
+            </span>
+          </div>
         </div>
         <div class="table-wrap">
           <table>
@@ -1342,8 +1356,18 @@ function renderReadiness(plan) {
               `).join("")}
             </tbody>
           </table>
-          <div class="muted-text" style="margin-top:8px;font-size:11px;">
-            <strong>Brew Efficiency (${plan.silverForecast.brews} Brews):</strong> Following 1–2 (3★) / 3–4 (4★) / 5–6 (5★) brew breakpoints yields ~<strong class="mono">${plan.silverForecast.brewCtPtsMin.toLocaleString()}–${plan.silverForecast.brewCtPtsMax.toLocaleString()}</strong> Champion Training pts. In Rebuild Mode, prefer <strong>Normal Stage 20</strong> (0.76 GH PPE) over Dragon Hard 3 / FK 21 (~0.68 PPE).
+          <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-top:8px;font-size:11px;">
+            <div class="muted-text">
+              <strong>Brew Efficiency (${plan.silverForecast.brews} Brews):</strong> 1–2 (3★) / 3–4 (4★) / 5–6 (5★) yields ~<strong class="mono">${plan.silverForecast.brewCtPtsMin.toLocaleString()}–${plan.silverForecast.brewCtPtsMax.toLocaleString()}</strong> CT pts.
+            </div>
+            <div class="flex-row" style="gap:6px;">
+              <strong style="font-size:11px;">Dungeon Mode:</strong>
+              <select id="sel-dungeon-mode" style="font-size:11px;padding:2px 6px;">
+                <option value="auto" ${(plan.dungeonMode?.configured || "auto") === "auto" ? "selected" : ""}>Auto (Stage 20 in Rebuild/Fusion)</option>
+                <option value="stage20" ${plan.dungeonMode?.configured === "stage20" ? "selected" : ""}>Force Normal Stage 20 (0.76 PPE)</option>
+                <option value="hard" ${plan.dungeonMode?.configured === "hard" ? "selected" : ""}>Force Hard Dungeons (~0.68 PPE)</option>
+              </select>
+            </div>
           </div>
         </div>
       </div>
@@ -1783,6 +1807,14 @@ function renderBlockers(plan) {
           </tbody>
         </table>
       </div>
+      <div class="form-grid" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+        <div class="field"><label>New Wall / Content</label><input type="text" id="inp-wall-name" placeholder="e.g. Hydra Brutal / Fire Knight Hard 5" /></div>
+        <div class="field"><label>Current / Test Team</label><input type="text" id="inp-wall-team" placeholder="e.g. Dorothy, Mavara, Thor..." /></div>
+        <div class="field"><label>Missing Stat / Unlock</label><input type="text" id="inp-wall-missing" placeholder="e.g. Need 320 ACC + Dec SPD" /></div>
+        <div class="field" style="display:flex;align-items:flex-end;">
+          <button class="btn btn-sm btn-primary" id="btn-add-wall" style="width:100%;">+ Log Wall</button>
+        </div>
+      </div>
     </div>
   ` : "";
 
@@ -2093,6 +2125,7 @@ function renderRoster(plan) {
   const bookQueue = store.db.book_roi_queue || [];
   const lockedTeams = store.db.locked_teams || [];
   const sg = plan.speedGuard;
+  const rm = plan.roadmapReadiness || {};
 
   const roadmapAndBooksHtml = (roadmap || bookQueue.length > 0 || lockedTeams.length > 0) ? `
     <div class="grid-2">
@@ -2100,16 +2133,28 @@ function renderRoster(plan) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Book ROI Breakpoint Tracker (Cooldowns First!)</h2>
-            <p class="card-subtitle">Stop booking once key cooldown breakpoints hit • Spend in PR CvC (3,000 pts/Leg, 1,000 pts/Epic) unless unlocking UNM CB/IT</p>
+            <p class="card-subtitle">Book ONE champ at a time • Spend in PR CvC (3,000 pts/Leg, 1,000 pts/Epic) unless unlocking UNM CB/IT</p>
+          </div>
+          <div class="flex-row" style="gap:6px;">
+            <span class="badge ${rm.canBookNextEpic ? "pass" : "void"}">Epic Tomes: ${rm.epicTomes ?? 0}</span>
+            <span class="badge ${rm.canBookNextLeg ? "pass" : "gold"}">Leg Tomes: ${rm.legTomes ?? 0}</span>
           </div>
         </div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Champion</th><th>Tier</th><th>Target Breakpoint</th><th>Progress</th><th>Action</th></tr></thead>
             <tbody>
-              ${bookQueue.map((bk, idx) => `
-                <tr class="${bk.done ? "" : (idx === 0 ? "highlight-row" : "")}">
-                  <td><strong>${esc(bk.champion)}</strong><div class="muted-text" style="font-size:11px;">${esc(bk.reason)}</div></td>
+              ${bookQueue.map((bk, idx) => {
+                const isNextEpic = rm.nextEpicBook && rm.nextEpicBook.champion === bk.champion;
+                const isNextLeg = rm.nextLegBook && rm.nextLegBook.champion === bk.champion;
+                const canBookNow = (isNextEpic && rm.canBookNextEpic) || (isNextLeg && rm.canBookNextLeg);
+                return `
+                <tr class="${bk.done ? "" : (canBookNow || idx === 0 ? "highlight-row" : "")}">
+                  <td>
+                    <strong>${esc(bk.champion)}</strong>
+                    ${canBookNow ? `<span class="badge pass" style="font-size:10px;margin-left:4px;">TOME ON HAND</span>` : ""}
+                    <div class="muted-text" style="font-size:11px;">${esc(bk.reason)}</div>
+                  </td>
                   <td><span class="badge ${bk.tier === "Legendary" ? "gold" : "void"}">${esc(bk.tier)}</span></td>
                   <td style="font-size:12px;">${esc(bk.breakpoint)}</td>
                   <td class="num">${bk.done ? `<span class="badge pass">DONE</span>` : `<strong>${bk.spent || 0} / ${bk.needed}</strong>`}</td>
@@ -2120,7 +2165,8 @@ function renderRoster(plan) {
                     </div>
                   </td>
                 </tr>
-              `).join("")}
+              `;
+              }).join("")}
             </tbody>
           </table>
         </div>
@@ -2130,10 +2176,22 @@ function renderRoster(plan) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Speed-Tune &amp; Core-Lock Guard</h2>
-            <p class="card-subtitle">Monitors live Gestal SPDs on your Demon Lord &amp; Arena core — alerts immediately if a gear swap isn't restored</p>
+            <p class="card-subtitle">Protects Demon Lord &amp; Arena speeds — plus Block Damage book gate &amp; Borgoth shield-gap check</p>
           </div>
           <span class="badge ${sg?.hasDrift ? "fail" : "pass"}">${sg?.hasDrift ? "DRIFT DETECTED!" : "ALL LOCKS INTACT"}</span>
         </div>
+        ${sg?.blockDamageGateNote ? `
+          <div class="alert ${sg.pendingBlockDamageBooks ? "warn" : "pass"}" style="margin-bottom:8px;padding:7px 10px;">
+            <div class="alert-title">${sg.pendingBlockDamageBooks ? "Pending Block Damage Tune Lock" : "Block Damage Tune Unlocked"}</div>
+            <div class="alert-body">${esc(sg.blockDamageGateNote)}</div>
+          </div>
+        ` : ""}
+        ${sg?.borgothSpeedGapNote ? `
+          <div class="alert info" style="margin-bottom:8px;padding:7px 10px;">
+            <div class="alert-title">Borgoth Hard F50 Speed-Gap Detector</div>
+            <div class="alert-body">${esc(sg.borgothSpeedGapNote)}</div>
+          </div>
+        ` : ""}
         <div class="table-wrap">
           <table>
             <thead><tr><th>Locked Champion</th><th>Team</th><th>Locked SPD</th><th>Live SPD</th><th>Status</th></tr></thead>
@@ -2162,8 +2220,18 @@ function renderRoster(plan) {
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Account Roadmap &amp; Strict Rules</h2>
-            <p class="card-subtitle">Next 6★, Masteries (1 at a time), Great Hall &amp; Area Bonus priorities</p>
+            <h2 class="card-title">Account Roadmap, 6★ Readiness &amp; Arbiter Guard</h2>
+            <p class="card-subtitle">Next 6★, Masteries (1 at a time), Great Hall, Area Bonus &amp; Progress Mission holds</p>
+          </div>
+          <span class="badge ${rm.readyForSixStar ? "pass" : "info"}">${rm.readyForSixStar ? "READY TO 6★ NOW" : `5★ Food: ${rm.fiveStarTotal ?? 0}/5`}</span>
+        </div>
+        <div style="margin-bottom:10px;padding:8px 10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;">
+          <div class="flex-between" style="font-size:12px;margin-bottom:4px;">
+            <span><strong>Next 6★ Food Readiness</strong> (${rm.fiveStarFood ?? 0} food + ${rm.fiveStarChickens ?? 0} chickens = <strong>${rm.fiveStarTotal ?? 0}/5</strong> 5★)</span>
+            <span class="muted-text">4★ Ready: <strong>${rm.fourStarTotal ?? 0}</strong> (${rm.fourStarFood ?? 0} max + ${rm.fourStarChickens ?? 0} chickens)</span>
+          </div>
+          <div class="progress-track" style="height:8px;">
+            <div class="progress-fill ${rm.readyForSixStar ? "pass" : "info"}" style="width:${rm.fiveStarPct ?? 0}%"></div>
           </div>
         </div>
         <div style="display:grid;gap:8px;font-size:12px;">
@@ -2172,9 +2240,15 @@ function renderRoster(plan) {
           <div><strong>Great Hall Goal:</strong> ${esc(roadmap.great_hall_goal || "")}</div>
           <div><strong>Live Arena Area Bonus:</strong> ${esc(roadmap.area_bonus_goal || "")}</div>
           <div><strong>Roster Lock Rules:</strong> ${esc(roadmap.roster_rules || "")}</div>
-          ${(store.db.mission_holds || []).filter(m => m.active).map(m => `
-            <div class="alert warn" style="margin:2px 0;padding:7px 10px;">
-              <div class="alert-title">Mission Hold: ${esc(m.title)}</div>
+          ${(store.db.mission_holds || []).map((m, mIdx) => `
+            <div class="alert ${m.active ? "warn" : "pass"}" style="margin:2px 0;padding:7px 10px;">
+              <div class="flex-between">
+                <div class="alert-title">
+                  ${m.active ? "Mission Hold Active" : "Mission Cleared"}: ${esc(m.title)}
+                  ${/demytha/i.test(m.title) && rm.demythaAscension !== null ? `<span class="badge void" style="font-size:10px;margin-left:6px;">Live: ${rm.demythaAscension}★ Ascended</span>` : ""}
+                </div>
+                <button class="btn btn-xs" data-toggle-mission="${mIdx}">${m.active ? "Mark Cleared" : "Re-Enable Hold"}</button>
+              </div>
               <div class="alert-body">${esc(m.detail)}</div>
             </div>
           `).join("")}
@@ -2345,12 +2419,21 @@ function renderPlaybook(plan) {
           <h2 class="card-title">Interactive Dungeon Stage Energy &amp; Gem Efficiency Comparator</h2>
           <p class="card-subtitle">Enter remaining event points to see exact runs, energy, and gem-refill cost across stages</p>
         </div>
-        <div class="flex-row">
+        <div class="flex-row" style="flex-wrap:wrap;gap:8px;">
+          <select id="sel-dungeon-mode-pb" style="font-size:12px;">
+            <option value="auto" ${(plan.dungeonMode?.configured || "auto") === "auto" ? "selected" : ""}>Mode: Auto (Stage 20 in Rebuild)</option>
+            <option value="stage20" ${plan.dungeonMode?.configured === "stage20" ? "selected" : ""}>Mode: Force Stage 20 (Peak PPE)</option>
+            <option value="hard" ${plan.dungeonMode?.configured === "hard" ? "selected" : ""}>Mode: Force Hard (Mythical Hunt)</option>
+          </select>
           <span class="muted-text">DT Target Pts:</span>
           <input type="number" id="inp-calc-dt" value="${dungeonCalcDtPts}" style="width:90px;" />
           <span class="muted-text">GH Target Pts:</span>
           <input type="number" id="inp-calc-gh" value="${dungeonCalcGhPts}" style="width:90px;" />
         </div>
+      </div>
+      <div class="alert ${plan.dungeonMode?.preferStage20 ? "pass" : "info"}" style="margin-bottom:10px;padding:7px 10px;">
+        <div class="alert-title">${esc(plan.dungeonMode?.activeLabel || "Normal Stage 20")}</div>
+        <div class="alert-body">${esc(plan.dungeonMode?.reason || "")}</div>
       </div>
       <div class="table-wrap">
         <table>
@@ -2934,6 +3017,64 @@ function bindViewEvents(plan) {
       await store.save(store.db);
       render();
       showToast(`Locked ${lock.name} new baseline SPD = ${row.currentSpd}`);
+    });
+  });
+
+  // Arbiter / Progress Mission Hold toggle
+  document.querySelectorAll("[data-toggle-mission]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const m = store.db.mission_holds?.[Number(btn.dataset.toggleMission)];
+      if (!m) return;
+      m.active = !m.active;
+      await store.save(store.db);
+      render();
+      showToast(m.active ? `Re-enabled hold: ${m.title}` : `Cleared mission hold: ${m.title}`);
+    });
+  });
+
+  // Log New Progression Wall
+  const btnAddWall = $("#btn-add-wall");
+  if (btnAddWall) {
+    btnAddWall.addEventListener("click", async () => {
+      const name = ($("#inp-wall-name")?.value || "").trim();
+      if (!name) { showToast("Enter a wall/content name first."); return; }
+      store.db.account_walls = store.db.account_walls || [];
+      store.db.account_walls.push({
+        name,
+        status: "ACTIVE",
+        attempts: 0,
+        team: ($("#inp-wall-team")?.value || "").trim() || "TBD",
+        missing: ($("#inp-wall-missing")?.value || "").trim() || "Testing needed",
+        notes: ""
+      });
+      await store.save(store.db);
+      render();
+      showToast(`Added progression wall: ${name}`);
+    });
+  }
+
+  // +12/+15 Gear Backlog manual adjustment
+  const inpGearBacklog = $("#inp-gear-backlog");
+  if (inpGearBacklog) {
+    inpGearBacklog.addEventListener("change", async () => {
+      store.db.account_snapshot.gear_backlog_12_15 = Math.max(0, Number(inpGearBacklog.value) || 0);
+      store.db.account_snapshot.gear_backlog_synced_live = false;
+      await store.save(store.db);
+      render();
+      showToast(`Updated +12/+15 gear backlog to ${store.db.account_snapshot.gear_backlog_12_15} pieces`);
+    });
+  }
+
+  // Stage 20 vs. Hard Dungeon Efficiency Mode Toggle
+  ["#sel-dungeon-mode", "#sel-dungeon-mode-pb"].forEach(selId => {
+    const el = $(selId);
+    if (!el) return;
+    el.addEventListener("change", async () => {
+      store.db.settings = store.db.settings || {};
+      store.db.settings.dungeon_efficiency_mode = el.value;
+      await store.save(store.db);
+      render();
+      showToast(`Dungeon efficiency mode set to: ${el.value.toUpperCase()}`);
     });
   });
 

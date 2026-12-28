@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "meta": {
-    "profile_name": "Main F2P Account (Seed — Dec 2026)",
+    "profile_name": "Main F2P Account (Seed \u2014 Dec 2026)",
     "is_seed_data": true,
     "last_updated_utc": "2026-12-26T23:40:00Z",
     "last_sync_source": "Pre-seeded Dec 2026 Context (Jaxios Zale + Borgoth Hard 50)"
@@ -28,7 +28,8 @@
     "cvc_anchor_is_pr": true,
     "two_x_anchor_friday_utc": "2026-12-25T08:00:00Z",
     "two_x_anchor_type": "Ancient",
-    "adv_quest_cap": 275
+    "adv_quest_cap": 275,
+    "dungeon_efficiency_mode": "auto"
   },
   "account_snapshot": {
     "snapshot_utc": "2026-12-26T23:40:00Z",
@@ -69,11 +70,31 @@
       "prism_crystals_banked": 0
     },
     "potions": {
-      "arcane": { "lesser": 95, "greater": 118, "superior": 19 },
-      "magic": { "lesser": 140, "greater": 122, "superior": 24 },
-      "spirit": { "lesser": 155, "greater": 136, "superior": 21 },
-      "force": { "lesser": 132, "greater": 110, "superior": 18 },
-      "void": { "lesser": 48, "greater": 42, "superior": 7 }
+      "arcane": {
+        "lesser": 95,
+        "greater": 118,
+        "superior": 19
+      },
+      "magic": {
+        "lesser": 140,
+        "greater": 122,
+        "superior": 24
+      },
+      "spirit": {
+        "lesser": 155,
+        "greater": 136,
+        "superior": 21
+      },
+      "force": {
+        "lesser": 132,
+        "greater": 110,
+        "superior": 18
+      },
+      "void": {
+        "lesser": 48,
+        "greater": 42,
+        "superior": 7
+      }
     },
     "dt_rotation": 1,
     "dt_cycle_end_utc": "2027-01-05T00:00:00Z",
@@ -125,7 +146,7 @@
     "gem_mine_level": 3,
     "sparring_pit_slots": 5,
     "fusion_committed": false,
-    "target_fusion_name": "Jaxios Zale (Skipped — Rebuilding)"
+    "target_fusion_name": "Jaxios Zale (Skipped \u2014 Rebuilding)"
   },
   "snapshot_history": [
     {
@@ -168,7 +189,12 @@
       "masteries_done": true,
       "booked_pct": 100,
       "has_bloodshield": true,
-      "role_tags": ["scarab_solo", "shield", "cleanser", "hydra"],
+      "role_tags": [
+        "scarab_solo",
+        "shield",
+        "cleanser",
+        "hydra"
+      ],
       "locked_core": true,
       "notes": "Can A1-only solo Borgoth in Regen + Immortal + Bloodshield Ring (~325 RES)."
     },
@@ -183,7 +209,12 @@
       "masteries_done": false,
       "booked_pct": 100,
       "has_bloodshield": true,
-      "role_tags": ["scarab_solo", "poisoner", "minotaur_queue", "dragon_solo"],
+      "role_tags": [
+        "scarab_solo",
+        "poisoner",
+        "minotaur_queue",
+        "dragon_solo"
+      ],
       "locked_core": false,
       "notes": "Strong affinity (Spirit) vs Force Borgoth. Needs Warmaster/RES masteries in Minotaur 15."
     },
@@ -198,7 +229,12 @@
       "masteries_done": true,
       "booked_pct": 100,
       "has_bloodshield": true,
-      "role_tags": ["scarab_solo", "shield", "poisoner", "unm_cb"],
+      "role_tags": [
+        "scarab_solo",
+        "shield",
+        "poisoner",
+        "unm_cb"
+      ],
       "locked_core": true,
       "notes": "Core Clan Boss; use Gestal Snapshot before borrowing gear for Scarab."
     },
@@ -213,7 +249,11 @@
       "masteries_done": false,
       "booked_pct": 40,
       "has_bloodshield": false,
-      "role_tags": ["scarab_solo", "destroy_hp", "minotaur_queue"],
+      "role_tags": [
+        "scarab_solo",
+        "destroy_hp",
+        "minotaur_queue"
+      ],
       "locked_core": false,
       "notes": "Classic Destroy + Immortal Scarab soloer (Strong Spirit affinity). Candidate for Tier 4 evaluation."
     },
@@ -228,7 +268,11 @@
       "masteries_done": true,
       "booked_pct": 100,
       "has_bloodshield": false,
-      "role_tags": ["res_aura", "reviver", "hydra"],
+      "role_tags": [
+        "res_aura",
+        "reviver",
+        "hydra"
+      ],
       "locked_core": true,
       "notes": "+55 RES aura + +50 Veil RES passive massively lowers Scarab RES gearing threshold."
     },
@@ -243,7 +287,11 @@
       "masteries_done": false,
       "booked_pct": 100,
       "has_bloodshield": true,
-      "role_tags": ["poisoner", "scarab_solo", "minotaur_queue"],
+      "role_tags": [
+        "poisoner",
+        "scarab_solo",
+        "minotaur_queue"
+      ],
       "locked_core": false,
       "notes": "Priority Minotaur 15 queue for Warmaster & Support masteries."
     },
@@ -258,7 +306,11 @@
       "masteries_done": true,
       "booked_pct": 0,
       "has_bloodshield": true,
-      "role_tags": ["tm_control", "fire_knight", "scarab_tm"],
+      "role_tags": [
+        "tm_control",
+        "fire_knight",
+        "scarab_tm"
+      ],
       "locked_core": false,
       "notes": "Turn meter lock option alongside Armiger + AoE Shielder."
     },
@@ -273,7 +325,11 @@
       "masteries_done": true,
       "booked_pct": 100,
       "has_bloodshield": true,
-      "role_tags": ["tm_control", "destroy_hp", "scarab_tm"],
+      "role_tags": [
+        "tm_control",
+        "destroy_hp",
+        "scarab_tm"
+      ],
       "locked_core": false,
       "notes": "Strong affinity TM control + Destroy set holder for Borgoth."
     },
@@ -288,7 +344,12 @@
       "masteries_done": true,
       "booked_pct": 100,
       "has_bloodshield": true,
-      "role_tags": ["spider_solo", "ice_golem_solo", "hydra", "food_farmer"],
+      "role_tags": [
+        "spider_solo",
+        "ice_golem_solo",
+        "hydra",
+        "food_farmer"
+      ],
       "locked_core": true,
       "notes": "Solo+food Stage 20 Spider/Ice Golem triple-dipper during fusions."
     },
@@ -303,7 +364,12 @@
       "masteries_done": true,
       "booked_pct": 100,
       "has_bloodshield": true,
-      "role_tags": ["destroy_hp", "tm_control", "spider", "fire_knight"],
+      "role_tags": [
+        "destroy_hp",
+        "tm_control",
+        "spider",
+        "fire_knight"
+      ],
       "locked_core": false,
       "notes": "Destroy/Lifedrain nuke to crack Borgoth's 30% MAX HP shell."
     }
@@ -405,7 +471,7 @@
     {
       "blocker_id": "dt-hard-50-borgoth",
       "mode": "Doom Tower Hard",
-      "stage_name": "Floor 50 — Borgoth the Scarab King (Rotation 1: Frost Spider)",
+      "stage_name": "Floor 50 \u2014 Borgoth the Scarab King (Rotation 1: Frost Spider)",
       "affinity": "Force (Spirit Strong)",
       "daily_keys_at_risk": 10,
       "cycle_end_utc": "2027-01-05T00:00:00Z",
@@ -437,6 +503,212 @@
         "ehp": "40k-60k+ HP & 3,000-4,000+ DEF on solo tanks"
       },
       "notes": "Boss takes 90% reduced direct damage until 30% MAX HP destroyed (Poison/Burn bypasses). Counterattacks with Provoke when hit by unshielded champs. Use Permanent Free Gear Removal + Gestal Snapshot + Bloodshield / Golden Elixir / Lifedrain first."
+    }
+  ],
+  "locked_teams": [
+    {
+      "mode": "Demon Lord CB",
+      "lineup": "Dorothy (L), Mavara, Pelops, Kael, Fahrakin",
+      "note": "NM 1-key Ultimate, UNM Celestial. Change ONLY when Demytha/Warcaster booked + speed-tuned."
+    },
+    {
+      "mode": "Hydra",
+      "lineup": "Dorothy (L), Mavara, Pelops, Thor, Kael, Geomancer",
+      "note": ""
+    },
+    {
+      "mode": "Chimera",
+      "lineup": "Dorothy (L), Mavara, Pelops, Kael, Fayne",
+      "note": ""
+    },
+    {
+      "mode": "Dragon & Fire Knight",
+      "lineup": "Dorothy (L), Mavara, Pelops, Thor, Kael",
+      "note": ""
+    },
+    {
+      "mode": "Spider",
+      "lineup": "Dorothy (L), Mavara, Pelops, Thor, Geomancer",
+      "note": ""
+    },
+    {
+      "mode": "Classic Arena Def / Live Draft",
+      "lineup": "Def: Mavara (L), Dorothy, Deacon, Thor | Live: Valeria (L), Deacon, Pelops, Fayne, Thor",
+      "note": "DO NOT TOUCH Deacon Arena speed build!"
+    },
+    {
+      "mode": "Tag Arena & Siege (3 Teams)",
+      "lineup": "T1: Mavara/Pelops/Thor/Fayne \u2022 T2: Dorothy/Kael/Fahrakin/Warcaster \u2022 T3: Valeria/Geomancer/Deacon/Miscreated",
+      "note": "Relics fixed; presets borrow vault gear."
+    }
+  ],
+  "book_roi_queue": [
+    {
+      "champion": "Demytha",
+      "tier": "Epic",
+      "breakpoint": "A3 ONLY (1 tome \u2014 skip A1!)",
+      "spent": 0,
+      "needed": 1,
+      "done": false,
+      "reason": "Highest ROI: unlocks UNM Demon Lord & Iron Twins"
+    },
+    {
+      "champion": "Warcaster",
+      "tier": "Epic",
+      "breakpoint": "Cooldown breakpoints (A3)",
+      "spent": 0,
+      "needed": 4,
+      "done": false,
+      "reason": "Paired with Demytha for UNM CB & Iron Twins"
+    },
+    {
+      "champion": "Thor Faehammer",
+      "tier": "Legendary",
+      "breakpoint": "Finish remaining tomes to 10",
+      "spent": 0,
+      "needed": 5,
+      "done": false,
+      "reason": "Primary DPS across Hydra, Dungeons & Arena"
+    },
+    {
+      "champion": "Valeria",
+      "tier": "Legendary",
+      "breakpoint": "Cooldown breakpoints",
+      "spent": 0,
+      "needed": 8,
+      "done": false,
+      "reason": "Live Arena lead + Hydra/PvE support"
+    },
+    {
+      "champion": "Admiral Blacktusk",
+      "tier": "Legendary",
+      "breakpoint": "After Valeria",
+      "spent": 0,
+      "needed": 8,
+      "done": false,
+      "reason": "Support depth"
+    }
+  ],
+  "account_roadmap": {
+    "next_6_star": [
+      "1. Rector Drath (revive/veil) or Tagoar (revive/heal/SPD)",
+      "2. Stonebound Thisbe (L40 vault, Hydra Hex/Dec ATK/Block Buffs)",
+      "3. Matriarch Zarguna (parked)"
+    ],
+    "mastery_order": [
+      "1. Valeria (PvE w/o Conan)",
+      "2. Deephook Nagis (General PvE)",
+      "3. Admiral Blacktusk (General PvE) \u2014 batch during CvC #146 (Dec 29)!"
+    ],
+    "great_hall_goal": "Classic Gold III (winnable only) \u2192 Magic ACC to 10 (curr 6), then Spirit ACC (curr 4)",
+    "area_bonus_goal": "Live Silver II \u2192 Demon Lord ACC Lv 3 first (300 \u2192 600 Silver crests), then Doom Tower / Iron Twins ACC",
+    "roster_rules": "Platinum Raid Card only \u2022 NEVER feed Epics \u2022 Lock Pain Keeper, Renegade, Kurzad, Stonebound Thisbe \u2022 Vault/FW-only (no queue jump): Dark Athel, Dexikos, Dirandil, Hotatsu \u00d72, Aina, Magnarr, Nogdar \u2022 Book 1 champ at a time \u2022 No off-event rolls or 1\u00d7 Sacred pulls",
+    "gear_priority": [
+      "Mavara",
+      "Dorothy",
+      "Pelops",
+      "Thor",
+      "Kael",
+      "Geomancer",
+      "Fayne",
+      "Fahrakin",
+      "Valeria",
+      "Deacon",
+      "Miscreated",
+      "Demytha",
+      "Warcaster",
+      "Nagis",
+      "Blacktusk",
+      "Rector"
+    ]
+  },
+  "mission_holds": [
+    {
+      "id": "arbiter-void-asc6",
+      "active": true,
+      "title": "HOLD Demytha 6th Void Ascension (Currently 4\u2605 Ascended)",
+      "detail": "Do NOT finish Demytha's 6th Void ascension early \u2014 save it for the Arbiter 'Ascend a Void Champion to Level 6' Progress Mission!"
+    }
+  ],
+  "speed_locks": [
+    {
+      "name": "Deacon Armstrong",
+      "team": "Arena Speed Build (DO NOT TOUCH)",
+      "locked_spd": 247,
+      "tolerance": 0
+    },
+    {
+      "name": "Mavara the Web Diviner",
+      "team": "Demon Lord / Core",
+      "locked_spd": 207,
+      "tolerance": 0
+    },
+    {
+      "name": "Dorothy Gale",
+      "team": "Demon Lord Lead / Core",
+      "locked_spd": 203,
+      "tolerance": 0
+    },
+    {
+      "name": "Pelops the Victor",
+      "team": "Demon Lord / Core",
+      "locked_spd": 190,
+      "tolerance": 0
+    },
+    {
+      "name": "Kael",
+      "team": "Demon Lord / Core",
+      "locked_spd": 192,
+      "tolerance": 0
+    },
+    {
+      "name": "Fahrakin the Fat",
+      "team": "Demon Lord / Core",
+      "locked_spd": 184,
+      "tolerance": 0
+    }
+  ],
+  "account_walls": [
+    {
+      "name": "Doom Tower Hard F50 \u2014 Borgoth",
+      "blocker_id": "dt-hard-50-borgoth",
+      "status": "WAIT",
+      "attempts": 1,
+      "team": "Core + Demytha/Warcaster",
+      "missing": "Speed gap (MM 214 / Deacon 247 / Thor 211 / Fayne 210 outrun Demytha 138 SPD \u2192 Provoke counters) + books/gear depth. Push CvC #146 for Bloodshield!",
+      "notes": "Core/Demytha/Warcaster smoked. Do not force off-event."
+    },
+    {
+      "name": "Iron Twins (Stage 12 Ceiling)",
+      "status": "ACTIVE",
+      "attempts": 0,
+      "team": "Target Block Damage: Demytha + Warcaster + Pain Keeper + Geomancer + Kurzad (Test: Mavara/Dorothy/Thor/Geo/Fahrakin)",
+      "missing": "Stages 13\u201315 spike to 250+ SPD / 375\u2013555+ ACC / 505\u2013705+ RES & ignore Unkillable <40% HP \u2014 needs Demytha + Warcaster booked & tuned",
+      "notes": "Highest recurring Soulstone/Essence unlock once tuned."
+    },
+    {
+      "name": "Sand Devil Stage 16",
+      "status": "WAIT",
+      "attempts": 0,
+      "team": "Stage 15 Farm Team",
+      "missing": "Survivability \u2014 Stage 16 one-shots",
+      "notes": "Capped at Stage 15 for now."
+    },
+    {
+      "name": "Live Arena",
+      "status": "ACTIVE",
+      "attempts": 0,
+      "team": "Valeria (L), Deacon, Pelops, Fayne, Thor",
+      "missing": "Loses speed race, Thor banned/nuked \u2014 needs 6\u2605 Rector Drath revive + second DPS depth",
+      "notes": "Goal: 300 \u2192 600 Silver crests for Demon Lord ACC Area Bonus."
+    },
+    {
+      "name": "Ice Golem Hard",
+      "status": "WAIT",
+      "attempts": 0,
+      "team": "Normal 20 reliable (Core team)",
+      "missing": "Hard deaths from Frigid Vengeance counterattacks \u2014 stay on Normal 20 for peak event PPE until Rector Drath 6* / sustain depth",
+      "notes": "Normal 20 is reliable and gives better DD/GH PPE than Hard anyway."
     }
   ]
 }
