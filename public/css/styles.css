@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg-root: #0b0e14;
   --bg-surface: #121722;
   --bg-elevated: #192130;
@@ -6,9 +7,9 @@
   --border: #263248;
   --border-strong: #374866;
 
-  --text-primary: #eef2f9;
-  --text-secondary: #9fb0cc;
-  --text-muted: #6c7f9e;
+  --text-primary: #f1f5fb;
+  --text-secondary: #b4c3dc;
+  --text-muted: #8a9db9;
 
   --accent-gold: #f5b942;
   --accent-gold-dim: rgba(245, 185, 66, 0.14);
@@ -42,9 +43,144 @@ html, body {
   background: var(--bg-root);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 14.5px;
+  line-height: 1.58;
   -webkit-font-smoothing: antialiased;
+}
+
+abbr[title] {
+  text-decoration: underline dotted var(--text-muted);
+  cursor: help;
+}
+
+/* Calm Hero "DO THIS NEXT" Focus Card */
+.focus-hero {
+  background: linear-gradient(135deg, rgba(25, 33, 48, 0.96) 0%, rgba(18, 23, 34, 0.98) 100%);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--accent-gold);
+  border-radius: var(--radius-lg);
+  padding: 18px 22px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.focus-hero.urgency-fail { border-left-color: var(--status-fail); background: linear-gradient(135deg, rgba(248, 113, 113, 0.10) 0%, var(--bg-surface) 70%); }
+.focus-hero.urgency-pass { border-left-color: var(--status-pass); background: linear-gradient(135deg, rgba(52, 211, 153, 0.09) 0%, var(--bg-surface) 70%); }
+.focus-hero.urgency-info { border-left-color: var(--status-info); }
+.focus-hero-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+.focus-hero-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+.focus-hero-detail {
+  margin: 5px 0 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  max-width: 78ch;
+}
+
+/* Clean Collapsible Progressive-Disclosure Drawers */
+details.clean-drawer {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 16px;
+  margin-bottom: 14px;
+}
+details.clean-drawer > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  user-select: none;
+}
+details.clean-drawer > summary::-webkit-details-marker { display: none; }
+details.clean-drawer > summary::after {
+  content: "▸ Show";
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+details.clean-drawer[open] > summary::after {
+  content: "▾ Hide";
+}
+details.clean-drawer[open] > summary {
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Account Stage Strip */
+.stage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  margin-bottom: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+
+/* Starter Milestone Checklist */
+.starter-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.starter-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.starter-num {
+  flex: 0 0 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent-gold-dim);
+  color: var(--accent-gold);
+  font-weight: 800;
+  font-size: 12px;
+  display: grid;
+  place-items: center;
+}
+
+.nav-tab.tab-hidden { display: none; }
+.nav-tab-toggle {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 600;
 }
 
 /* Top Bar */
@@ -192,29 +328,32 @@ html, body {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 16px 18px;
+  padding: 18px 20px;
   box-shadow: var(--shadow);
 }
 
 .card-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .card-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--text-primary);
+  letter-spacing: 0.1px;
 }
 
 .card-subtitle {
-  margin: 2px 0 0;
-  font-size: 12px;
+  margin: 3px 0 0;
+  font-size: 12.5px;
   color: var(--text-muted);
+  line-height: 1.45;
 }
 
 .kpi-card {

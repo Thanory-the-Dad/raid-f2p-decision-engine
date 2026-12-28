@@ -16,6 +16,9 @@ internal static class Program
     private static readonly Dictionary<string, byte[]> EmbeddedAssets = new(StringComparer.OrdinalIgnoreCase);
 
     private static string DataDir = "";
+    private static string AccountsDir = "";
+    private static string ActiveAccountFile = "";
+    private static string ActiveAccountId = "default";
     private static string DbPath = "";
     private static string HistoryPath = "";
     private static string YamlPath = "";
@@ -154,11 +157,33 @@ internal static class Program
         if (string.IsNullOrEmpty(appData))
             appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".raid-f2p-decision-engine");
         DataDir = Path.Combine(appData, "RaidF2PDecisionEngine");
+        AccountsDir = Path.Combine(DataDir, "accounts");
         Directory.CreateDirectory(DataDir);
-
-        DbPath = Path.Combine(DataDir, "db.json");
-        HistoryPath = Path.Combine(DataDir, "history.json");
+        Directory.CreateDirectory(AccountsDir);
+        ActiveAccountFile = Path.Combine(DataDir, "active_account.txt");
         YamlPath = Path.Combine(DataDir, "active_events.yaml");
+
+        // Seamlessly migrate legacy single-account db.json on first multi-account launch
+        string legacyDb = Path.Combine(DataDir, "db.json");
+        string defaultAcctDb = Path.Combine(AccountsDir, "default.json");
+        if (File.Exists(legacyDb) && !File.Exists(defaultAcctDb))
+        {
+            try
+            {
+                var oldObj = JObject.Parse(File.ReadAllText(legacyDb, Encoding.UTF8));
+                long oldId = oldObj["meta"]?.Value<long?>("plarium_global_id") ?? 0;
+                string migratedId = oldId > 0 ? oldId.ToString() : "default";
+                File.Copy(legacyDb, Path.Combine(AccountsDir, $"{migratedId}.json"), overwrite: false);
+                File.WriteAllText(ActiveAccountFile, migratedId, Encoding.UTF8);
+            }
+            catch { }
+        }
+
+        ActiveAccountId = File.Exists(ActiveAccountFile)
+            ? File.ReadAllText(ActiveAccountFile, Encoding.UTF8).Trim()
+            : "default";
+        if (string.IsNullOrWhiteSpace(ActiveAccountId)) ActiveAccountId = "default";
+        SelectAccountPaths(ActiveAccountId);
 
         if (!File.Exists(DbPath) && EmbeddedAssets.TryGetValue("data/seed_db.json", out var seedBytes))
             File.WriteAllBytes(DbPath, seedBytes);
@@ -177,6 +202,44 @@ internal static class Program
             }
             catch { }
         }
+    }
+
+    private static void SelectAccountPaths(string accountId)
+    {
+        lock (DbLock)
+        {
+            string safeId = string.Concat(accountId.Where(c => char.IsLetterOrDigit(c) || c == '_' || c == '-'));
+            if (string.IsNullOrEmpty(safeId)) safeId = "default";
+            ActiveAccountId = safeId;
+            DbPath = Path.Combine(AccountsDir, $"{safeId}.json");
+            HistoryPath = Path.Combine(AccountsDir, $"{safeId}.history.json");
+            if (!File.Exists(DbPath) && EmbeddedAssets.TryGetValue("data/seed_db.json", out var seedBytes))
+                File.WriteAllBytes(DbPath, seedBytes);
+            try { File.WriteAllText(ActiveAccountFile, safeId, Encoding.UTF8); } catch { }
+        }
+    }
+
+    private static List<object> ListAccounts()
+    {
+        var list = new List<object>();
+        if (!Directory.Exists(AccountsDir)) return list;
+        foreach (string file in Directory.GetFiles(AccountsDir, "*.json"))
+        {
+            if (file.EndsWith(".history.json", StringComparison.OrdinalIgnoreCase)) continue;
+            string id = Path.GetFileNameWithoutExtension(file);
+            try
+            {
+                var obj = JObject.Parse(File.ReadAllText(file, Encoding.UTF8));
+                string name = obj["meta"]?.Value<string>("profile_name") ?? id;
+                int lvl = obj["account_snapshot"]?.Value<int?>("account_level") ?? 0;
+                bool isSeed = obj["meta"]?.Value<bool?>("is_seed_data") ?? false;
+                if (isSeed && id == "default" && Directory.GetFiles(AccountsDir, "*.json").Count(f => !f.EndsWith(".history.json")) > 1)
+                    continue;
+                list.Add(new { id, name, level = lvl, is_seed = isSeed, active = string.Equals(id, ActiveAccountId, StringComparison.OrdinalIgnoreCase) });
+            }
+            catch { }
+        }
+        return list;
     }
 
     private static JObject LoadDb()
@@ -326,6 +389,17 @@ internal static class Program
             if (snap.Warnings.Count > 0)
                 Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Partial sync notes: {string.Join(" | ", snap.Warnings)}");
 
+            // Automatically switch/create per-account profile by PlariumGlobalId so main & alt accounts never mix!
+            if (snap.PlariumGlobalId > 0)
+            {
+                string acctKey = snap.PlariumGlobalId.ToString();
+                if (!string.Equals(ActiveAccountId, acctKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Detected Raid account '{snap.AccountName}' (ID {acctKey}) — switching profile.");
+                    SelectAccountPaths(acctKey);
+                }
+            }
+
             var payloadObj = JObject.FromObject(DecisionEnginePayloadBuilder.BuildPushPayload(snap));
             var db = LoadDb();
             DecisionEnginePayloadBuilder.MergeIntoDb(db, payloadObj);
@@ -411,6 +485,12 @@ internal static class Program
                 if (path == "/api/state")
                 {
                     await WriteJsonAsync(resp, 200, LoadDb());
+                    return;
+                }
+
+                if (path == "/api/accounts")
+                {
+                    await WriteJsonAsync(resp, 200, new { ok = true, active_id = ActiveAccountId, accounts = ListAccounts() });
                     return;
                 }
 
@@ -580,6 +660,15 @@ internal static class Program
                         errors = ok ? Array.Empty<string>() : new[] { msg },
                         db,
                     });
+                    return;
+                }
+
+                if (path == "/api/accounts/switch")
+                {
+                    var reqObj = JObject.Parse(body);
+                    string targetId = reqObj.Value<string>("id") ?? "default";
+                    SelectAccountPaths(targetId);
+                    await WriteJsonAsync(resp, 200, new { ok = true, active_id = ActiveAccountId, db = LoadDb(), accounts = ListAccounts() });
                     return;
                 }
 

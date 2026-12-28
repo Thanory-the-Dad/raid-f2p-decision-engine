@@ -14,7 +14,8 @@
         <h1>Raid F2P Daily Decision Engine</h1>
         <div class="brand-sub">
           <span id="profile-label">Loading profile...</span>
-          <span>•</span>
+          <span id="stage-pill" class="badge muted" style="font-size:10px;">Detecting Stage...</span>
+          <select id="sel-account-switch" style="display:none;font-size:11px;padding:2px 6px;" title="Switch between synced Raid accounts"></select>
           <span id="storage-badge" class="badge muted">Connecting...</span>
         </div>
       </div>
@@ -39,12 +40,13 @@
   <nav class="nav-tabs" id="nav-tabs">
     <button class="nav-tab active" data-tab="dashboard">Command Center</button>
     <button class="nav-tab" data-tab="bank">Resource Bank</button>
-    <button class="nav-tab" data-tab="readiness">Fusion Audit &amp; Mercy</button>
-    <button class="nav-tab" data-tab="blockers">Doom Tower &amp; Blockers</button>
+    <button class="nav-tab" data-tab="readiness" data-min-stage="mid">Fusion Audit &amp; Mercy</button>
+    <button class="nav-tab" data-tab="blockers" data-min-stage="early">Doom Tower &amp; Blockers</button>
     <button class="nav-tab" data-tab="schedule">UTC Clocks &amp; Events</button>
-    <button class="nav-tab" data-tab="roster">Roster &amp; Minotaur Queue</button>
+    <button class="nav-tab" data-tab="roster">Roster &amp; Priorities</button>
     <button class="nav-tab" data-tab="playbook">Playbook &amp; Calculators</button>
-    <button class="nav-tab" data-tab="sync">Profile, Sync &amp; Check-In</button>
+    <button class="nav-tab" data-tab="sync">Profile &amp; Sync</button>
+    <button class="nav-tab nav-tab-toggle" id="btn-toggle-all-tabs" style="display:none;" title="Show or hide mid/endgame tabs">+ Show All Tabs</button>
   </nav>
 
   <main class="container" id="app-root">

@@ -160,6 +160,7 @@ public static class DecisionEnginePayloadBuilder
                 meta = new
                 {
                     profile_name = $"{s.AccountName} (Lvl {s.AccountLevel} Direct Live)",
+                    plarium_global_id = s.PlariumGlobalId,
                 },
                 account_snapshot = new
                 {
@@ -312,6 +313,8 @@ public static class DecisionEnginePayloadBuilder
         db["meta"] = meta;
         if (pushedDb["meta"]?["profile_name"] != null)
             meta["profile_name"] = pushedDb["meta"]!["profile_name"]!.DeepClone();
+        if (pushedDb["meta"]?["plarium_global_id"] != null)
+            meta["plarium_global_id"] = pushedDb["meta"]!["plarium_global_id"]!.DeepClone();
         meta["is_seed_data"] = false;
         meta["last_updated_utc"] = DateTime.UtcNow.ToString("o");
         meta["last_sync_source"] = pushedPayload.Value<string>("source_label") ?? "Raid.F2P.LiveSync (Direct)";

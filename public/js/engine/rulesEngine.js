@@ -471,7 +471,108 @@ export function applyAutomaticRollovers(db, now) {
   return mutated;
 }
 
-export function computeEnergyWaterfall(account, utcState, mode, overlapState, roster, now = new Date(), dungeonMode = null) {
+export function getUnlockedModes(accountLevel = 60) {
+  const lvl = Number(accountLevel || 1);
+  return {
+    factionWars: lvl >= 10,
+    tagArena: lvl >= 35,
+    doomTower: lvl >= 40,
+    ironTwins: lvl >= 42,
+    hydra: lvl >= 45,
+    chimera: lvl >= 45,
+    liveArena: lvl >= 50,
+    cursedCity: lvl >= 52,
+    grimForest: lvl >= 55
+  };
+}
+
+export function detectAccountStage(account, roster = [], settings = {}) {
+  const override = settings?.account_stage_override || "auto";
+  const level = Number(account?.account_level || 1);
+  const sixStars = (roster || []).filter(c => Number(c.rank || 0) >= 6).length;
+  const stage20 = account?.stage20_dungeons || {};
+  const stage20Count = ["dragon", "spider", "fire_knight", "ice_golem"].filter(k => stage20[k]).length;
+  const dtHard = Number(account?.dt_hard_floor || 0);
+
+  let detectedId = "mid";
+  if (level < 40 || (sixStars === 0 && level < 55)) {
+    detectedId = "starter";
+  } else if (sixStars < 5 || level < 55) {
+    detectedId = "early";
+  } else if ((dtHard >= 40 && sixStars >= 12) || (stage20Count >= 4 && sixStars >= 15)) {
+    detectedId = "endgame";
+  } else {
+    detectedId = "mid";
+  }
+
+  const id = override !== "auto" && ["starter", "early", "mid", "endgame"].includes(override) ? override : detectedId;
+  const meta = {
+    starter: {
+      id: "starter",
+      label: "Day-1 Starter",
+      badgeClass: "pass",
+      headline: "Focus 100% on your first 6★ Campaign Farmer (Lvl 60 in Brutal 12-3) & first 800 Gems for Masteries",
+      summary: "Skip Fusions, Hydra, Iron Twins, and high dungeons for now. One Level 60 starter with Warmaster/Giant Slayer + Lifesteal gear unlocks the entire early game.",
+      milestones: [
+        "Take your Starter (e.g., Kael/Wukong/Alice) to 6★ Level 60 before building any other 5★s",
+        "Save your first 800 Gems to buy full Masteries on your Starter (best 800 Gems you'll ever spend)",
+        "Unlock all 12 Market slots + upgrade Gem Mine to Level 3",
+        "Follow Arbiter Progress Missions & spend Clan Boss keys daily on Easy/Normal",
+        "Save Ancient/Void/Sacred shards for 2× weekends — NEVER feed Epic or Void Rare champions"
+      ]
+    },
+    early: {
+      id: "early",
+      label: "Early Climb",
+      badgeClass: "info",
+      headline: "Build your core 5-man 6★ team for Minotaur 15, Dragon 20 & Nightmare Clan Boss",
+      summary: "Hold shards for 2× events, skip Fusions until Stage 20 Dungeons are reliable, and save 40-Gem energy refills until Account Level 60 (130 Energy cap).",
+      milestones: [
+        "Finish a 5-champion 6★ core with full Masteries (farm Minotaur 15 instead of spending 800 Gems)",
+        "Climb Dragon 13 → 16 → 20 for 5★/6★ Speed & Lifesteal gear",
+        "Push Brutal → Nightmare Clan Boss (top chest daily)",
+        "Reach Account Level 60 for max 130 Energy Cap before spending Gems on refills"
+      ]
+    },
+    mid: {
+      id: "mid",
+      label: "Mid-Game",
+      badgeClass: "gold",
+      headline: "Lock Stage 20 Dungeons, push UNM Clan Boss & hoard for F2P Fusions",
+      summary: "Maintain Fusion floors (25M Silver, 3,500 Summon Rush, 1,500+ Gems), double-dip Dungeon Tournament + Gear Hunters on Stage 20, and clear Normal Doom Tower.",
+      milestones: [
+        "Unlock Ultra-Nightmare Clan Boss top chest (biggest Sacred & Legendary Tome faucet)",
+        "Keep 25M Silver & 6+ Sacreds ready for S-tier Fusions",
+        "Farm Minotaur 15 & Potion Buffers with expiring off-season natural energy"
+      ]
+    },
+    endgame: {
+      id: "endgame",
+      label: "Late / Endgame",
+      badgeClass: "void",
+      headline: "Optimize UNM 1-Key, Doom Tower Hard, Hydra, Chimera, Iron Twins & Hard Dungeons",
+      summary: "Full strategic engine active: Speed-Tune Drift Guard, Stage 20 vs. Hard Dungeon toggle, Secret Rooms Portal Bank, and Progression Wall Escalation.",
+      milestones: [
+        "Protect locked Demon Lord / Arena speed tunes across gear swaps",
+        "Clear Doom Tower Hard rotations & Secret Rooms for free Champ Chase Portal Bank",
+        "Run Sunday Void Iron Twins, weekly Hydra/Chimera, and Cursed City"
+      ]
+    }
+  }[id];
+
+  return {
+    ...meta,
+    detectedId,
+    override,
+    level,
+    sixStars,
+    isStarter: id === "starter",
+    isEarly: id === "early",
+    unlockedModes: getUnlockedModes(level)
+  };
+}
+
+export function computeEnergyWaterfall(account, utcState, mode, overlapState, roster, now = new Date(), dungeonMode = null, accountStage = null) {
   const live = computeLiveEnergy(account, now);
   const cap = live.cap;
   const curr = live.liveEnergy;
@@ -483,6 +584,69 @@ export function computeEnergyWaterfall(account, utcState, mode, overlapState, ro
   const minoQueue = (roster || []).filter(c =>
     c.rank >= 6 && !c.masteries_done || (c.role_tags || []).includes("minotaur_queue")
   );
+
+  // Day-1 Starter Waterfall (clean, zero endgame jargon!)
+  if (accountStage?.isStarter) {
+    const starterWaterfall = [
+      {
+        priority: 1,
+        title: "Campaign Stage 12-3 (Normal → Hard → Brutal) — Build Your First 6★!",
+        activeToday: true,
+        status: "TOP PRIORITY",
+        energyCost: "All natural energy (<cap)",
+        reason: "Stage 12-3 gives the best XP + Silver (Shields sell highest). Focus 100% on taking your Starter to 6★ Level 60 before leveling side champs."
+      },
+      {
+        priority: 2,
+        title: `Ascension Potion Keep (${utcState.todayAffinity.keepOpen}) — Starter Only`,
+        activeToday: false,
+        status: "As Needed for Starter",
+        energyCost: "Only what Starter needs",
+        reason: "Farm just enough potions to ascend your Starter to 6★ (unlocks Banner & Amulet slots). Don't over-farm low keep stages."
+      },
+      {
+        priority: 3,
+        title: "Arbiter Progress Missions (Free Gems, Energy & Shards)",
+        activeToday: false,
+        status: "Follow Mission Tracker",
+        energyCost: "Low energy",
+        reason: "Progress Missions pay back huge Energy, Silver, Gems, and Shards early on — always check your next mission before burning energy."
+      },
+      {
+        priority: 4,
+        title: "Campaign Stage 9 (Warmaiden) / Stage 6 (Speed Boots)",
+        activeToday: false,
+        status: "Optional Early Upgrade",
+        energyCost: "Surplus energy",
+        reason: "Farming a free Warmaiden (AoE Decrease DEF) + Speed main-stat boots in Campaign gives a massive early Arena & Dungeon boost."
+      }
+    ];
+    return {
+      curr,
+      cap,
+      isOvercapped,
+      isNearCap: live.isNearCap,
+      nearCapThreshold: live.nearCapThreshold,
+      gainedSinceSnapshot: live.gainedSinceSnapshot,
+      timeToCapText: live.timeToCapText,
+      expiringEnergy,
+      overcapLossGemsPerDay: Math.round(480 * GEM_EQ.GEMS_PER_ENERGY),
+      minoQueue,
+      voidDeficit: false,
+      todayKeepDeficit: false,
+      waterfall: starterWaterfall,
+      topActiveStep: starterWaterfall[0],
+      recommendedDrain: {
+        stage: "Campaign 12-3 (First 6★ Food)",
+        energyPerRun: 8,
+        suggestedRuns: Math.max(0, Math.ceil(Math.max(0, curr - Math.max(0, cap - 15)) / 8)),
+        targetDropEnergy: Math.max(0, cap - 15),
+        note: "Farm highest 12-3 difficulty your Starter can solo with 3 food champs"
+      }
+    };
+  }
+
+  const unlocked = accountStage?.unlockedModes || getUnlockedModes(account.account_level || 60);
 
   const potionsEntered = Boolean(account.potions_synced_live || account.manual_bank_verified?.potions);
   const voidPotion = account.potions?.void || { lesser: 0, greater: 0, superior: 0 };
@@ -502,14 +666,14 @@ export function computeEnergyWaterfall(account, utcState, mode, overlapState, ro
   );
 
   const waterfall = [
-    {
+    ...(unlocked.ironTwins ? [{
       priority: 1,
       title: "Sunday Void Iron Twins (6 Free Keys)",
       activeToday: utcState.isSundayVoid,
       status: utcState.isSundayVoid ? "DO TODAY (2x REWARDS)" : "Inactive (Sunday Only)",
       energyCost: utcState.isSundayVoid ? "120 E (6 keys)" : "0 E",
       reason: "Double/boosted Soul Coins & Essence occur ONLY on Sundays UTC. Skip 150-gem refill unless Gems > 2,000."
-    },
+    }] : []),
     {
       priority: 2,
       title: "Minotaur Stage 15 (Masteries + Passive XP + ~1M Silver)",
@@ -1261,13 +1425,16 @@ export function evaluateSpeedTuneGuard(roster = [], speedLocks = [], bookQueue =
     };
   });
 
-  // Pending UNM/Iron Twins Block Damage book gate
+  // Pending UNM/Iron Twins Block Damage book gate (only shown when those champs are in the user's queue!)
   const demythaBk = (bookQueue || []).find(b => /demytha/i.test(b.champion || ""));
   const warcasterBk = (bookQueue || []).find(b => /warcaster/i.test(b.champion || ""));
+  const hasBlockDamageQueue = Boolean(demythaBk || warcasterBk);
   const pendingBlockDamageBooks = Boolean((demythaBk && !demythaBk.done) || (warcasterBk && !warcasterBk.done));
-  const blockDamageGateNote = pendingBlockDamageBooks
-    ? `HOLD Demytha/Warcaster UNM & Iron Twins speed re-gear until cooldown books land (${!demythaBk?.done ? "Demytha A3 pending" : "Demytha ready"} • ${!warcasterBk?.done ? "Warcaster A3 pending" : "Warcaster ready"}).`
-    : "Demytha & Warcaster cooldown books complete — ready to lock UNM 1-key & Iron Twins 13–15 Block Damage speeds!";
+  const blockDamageGateNote = !hasBlockDamageQueue
+    ? null
+    : (pendingBlockDamageBooks
+        ? `HOLD Demytha/Warcaster UNM & Iron Twins speed re-gear until cooldown books land (${!demythaBk?.done ? "Demytha A3 pending" : "Demytha ready"} • ${!warcasterBk?.done ? "Warcaster A3 pending" : "Warcaster ready"}).`
+        : "Demytha & Warcaster cooldown books complete — ready to lock UNM 1-key & Iron Twins 13–15 Block Damage speeds!");
 
   // Borgoth Hard F50 shield-outrun speed gap detector
   const borgothWall = (accountWalls || []).find(w => /borgoth/i.test(w.name || ""));
@@ -1510,6 +1677,8 @@ export function buildDailyPlan(db, nowInput = null) {
   const settings = db.settings;
 
   const utc = computeUtcSchedule(now, settings);
+  const accountStage = detectAccountStage(account, db.roster_champions || [], settings);
+  const unlocked = accountStage.unlockedModes;
   const ccFusions = evaluateRepeatableCcFusions(account, db.live_cc_fusions);
   const readiness = evaluateFusionReadiness(account, settings, db.live_cc_fusions);
   const overlaps = detectEventOverlaps(db.calendar_events, now);
@@ -1518,8 +1687,12 @@ export function buildDailyPlan(db, nowInput = null) {
   // Determine Operating Mode (Stage 2)
   let operatingMode = "OFF_SEASON_BUILD";
   let modeLabel = "OFF-SEASON BUILD & REBUILD MODE";
-  let modeDescription = "Drain natural daily energy below 130 cap on zero-conflict sinks while protecting hoardable reserves.";
-  if (availMinutes <= 25) {
+  let modeDescription = "Drain natural daily energy below cap on zero-conflict sinks while protecting hoardable reserves.";
+  if (accountStage.isStarter) {
+    operatingMode = "STARTER_CAMPAIGN";
+    modeLabel = "DAY-1 STARTER MODE (FIRST 6★ FOCUS)";
+    modeDescription = accountStage.headline;
+  } else if (availMinutes <= 25) {
     operatingMode = "WEEKEND_TRIAGE";
     modeLabel = "WEEKEND TRIAGE MODE (15–25 MIN)";
     modeDescription = "Protect Demon Lord, Monthly Sacred streak, DT Gold Keys & Sunday Void IT. Drop low-ROI chores guilt-free.";
@@ -1527,6 +1700,10 @@ export function buildDailyPlan(db, nowInput = null) {
     operatingMode = "FUSION_EXECUTION";
     modeLabel = "FUSION EXECUTION MODE";
     modeDescription = "Execute strictly during double-dip overlap windows on Stage 20 Normal; stop the instant milestone is claimed.";
+  } else if (accountStage.isEarly) {
+    operatingMode = "EARLY_CLIMB";
+    modeLabel = "EARLY CLIMB (DUNGEONS & CB)";
+    modeDescription = "Focus on 5× 6★ core, Minotaur 15, Dragon 20 & Nightmare Clan Boss — skip Fusions until Stage 20 is reliable.";
   } else if (readiness.hoardLock) {
     operatingMode = "REBUILD_HOARD_LOCK";
     modeLabel = "REBUILD MODE (HOARD-LOCK ACTIVE)";
@@ -1534,7 +1711,7 @@ export function buildDailyPlan(db, nowInput = null) {
   }
 
   const dungeonMode = evaluateDungeonEfficiencyMode(operatingMode, readiness, account, settings);
-  const energy = computeEnergyWaterfall(account, utc, operatingMode, overlaps, db.roster_champions, now, dungeonMode);
+  const energy = computeEnergyWaterfall(account, utc, operatingMode, overlaps, db.roster_champions, now, dungeonMode, accountStage);
   const doomTower = computeDoomTowerSummary(account, db.roster_champions);
   const liveCbKeys = (() => {
     const rawFloat = account.cb_keys_float;
@@ -1581,11 +1758,18 @@ export function buildDailyPlan(db, nowInput = null) {
       });
     }
   }
-  if ((account.account_level || 60) < 60 || (account.energy_cap || 130) < 130) {
+  if (accountStage.isStarter && (account.gems || 0) >= 800 && accountStage.sixStars <= 1) {
+    criticalAlerts.push({
+      severity: "pass",
+      title: `STARTER MILESTONE: ${(account.gems || 0).toLocaleString()} Gems Ready — Buy Full Masteries on Your Starter!`,
+      detail: "Buying your FIRST champion's full Masteries for 800 Gems (Warmaster/Giant Slayer) dramatically accelerates Campaign 12-3, Clan Boss, and Dragon. After your first 1–2 champs, farm Minotaur 15 instead."
+    });
+  }
+  if (!accountStage.isStarter && ((account.account_level || 60) < 60 || (account.energy_cap || 130) < 130)) {
     criticalAlerts.push({
       severity: "info",
       title: `ACCOUNT LEVEL ${account.account_level || "<60"} (${account.energy_cap || 128} ENERGY CAP)`,
-      detail: "Per F2P Playbook Module 2: avoid spending 40-gem energy refills until Level 60 (130 cap) so you get full 130 E value per refill."
+      detail: "Avoid spending 40-gem energy refills until Level 60 (130 cap) so you get full 130 E value per refill."
     });
   }
 
@@ -1593,17 +1777,21 @@ export function buildDailyPlan(db, nowInput = null) {
     criticalAlerts.push({
       severity: "fail",
       title: `DAILY RESET IN ${formatDuration(utc.msToDailyReset)} (00:00 UTC)`,
-      detail: "Claim all completed Daily/Advanced Quest rewards and spend remaining Doom Tower Gold Keys before they vanish!"
+      detail: unlocked.doomTower
+        ? "Claim all completed Daily/Advanced Quest rewards and spend remaining Doom Tower Gold Keys before they vanish!"
+        : "Claim all completed Daily Quest rewards before 00:00 UTC!"
     });
   }
   if (energy.isOvercapped) {
     criticalAlerts.push({
       severity: "fail",
       title: `ENERGY OVERCAPPED (${energy.curr}/${energy.cap}) — Passive Regen Stopped!`,
-      detail: `Sitting over ${energy.cap} forfeits 20 Energy/hr (~480 E/day = ${energy.overcapLossGemsPerDay} Gems/day). Drain active bar immediately via Mino 15 or Super Raids.`
+      detail: accountStage.isStarter
+        ? `Sitting over ${energy.cap} stops free energy regen (20 E/hr). Run Campaign 12-3 to level food for your first 6★!`
+        : `Sitting over ${energy.cap} forfeits 20 Energy/hr (~480 E/day = ${energy.overcapLossGemsPerDay} Gems/day). Drain active bar immediately via Mino 15 or Super Raids.`
     });
   }
-  if (utc.isSundayVoid) {
+  if (utc.isSundayVoid && unlocked.ironTwins) {
     criticalAlerts.push({
       severity: "warn",
       title: "SUNDAY VOID DAY — Void Iron Twins (2x Rewards) & Void Keep ONLY Open Today!",
@@ -1611,21 +1799,21 @@ export function buildDailyPlan(db, nowInput = null) {
     });
   }
   const aqCap = settings.adv_quest_cap || 275;
-  if ((account.adv_quest_cumulative || 0) >= aqCap - 10) {
+  if (!accountStage.isStarter && (account.adv_quest_cumulative || 0) >= aqCap - 10) {
     criticalAlerts.push({
       severity: "warn",
       title: `ADVANCED QUEST RESET TRAP ALERT (${account.adv_quest_cumulative}/${aqCap})`,
       detail: `Any completions above ${aqCap} are PERMANENTLY ERASED when the Legendary Tome bar resets! Claim the final milestone immediately upon hitting ${aqCap} before turning in extra quests.`
     });
   }
-  if (utc.dow === 2 && (account.hydra_keys_remaining || 0) > 0) {
+  if (unlocked.hydra && utc.dow === 2 && (account.hydra_keys_remaining || 0) > 0) {
     criticalAlerts.push({
       severity: "warn",
       title: `HYDRA FINAL SAFE DAY (${account.hydra_keys_remaining} keys left)`,
       detail: "Hydra resets Wednesday 08:00–13:00 UTC. Spend remaining keys today."
     });
   }
-  if (utc.chimera.urgent && (account.chimera_keys_remaining || 0) > 0) {
+  if (unlocked.chimera && utc.chimera.urgent && (account.chimera_keys_remaining || 0) > 0) {
     criticalAlerts.push({
       severity: "warn",
       title: `CHIMERA CLOSING SOON (${account.chimera_keys_remaining} keys left)`,
@@ -1644,9 +1832,64 @@ export function buildDailyPlan(db, nowInput = null) {
     }
   }
 
-  // Build Candidate Daily Tasks (Stage 1 + Stage 5 Knapsack)
+  // Build Candidate Daily Tasks (Starter-adapted + Level-Gated Stage 1 + Stage 5 Knapsack)
   const completedSet = new Set(db.daily_task_state?.date_utc === utc.dateUtc ? (db.daily_task_state.completed_ids || []) : []);
-  const candidateTasks = [
+  const rawTasks = accountStage.isStarter ? [
+    {
+      id: "task-starter-campaign",
+      title: `Campaign 12-3 Food Farm — Build Your First 6★ (${energy.curr}/${energy.cap} E)`,
+      tier: "A_CORE",
+      estMinutes: 10,
+      gemEqValue: 260,
+      resetLabel: "20 E/hr continuous regen",
+      reason: "Every spare point of energy goes into taking your Starter to 6★ Level 60 (farm highest 12-3 stage your Starter can solo with 3 food champs)."
+    },
+    {
+      id: "task-starter-missions",
+      title: "Advance Arbiter Progress Missions (Free Shards, Energy & Gems)",
+      tier: "A_CORE",
+      estMinutes: 8,
+      gemEqValue: 210,
+      resetLabel: "Always active",
+      reason: "Arbiter Missions hand out huge early rewards and guide you step-by-step into Dungeons & Arena."
+    },
+    {
+      id: "task-daily-7",
+      title: "7 Daily Quests (Free Energy, Silver & Monthly Sacred Streak)",
+      tier: "A_CORE",
+      estMinutes: 5,
+      gemEqValue: 185,
+      resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
+      reason: "Protects your 30-day Monthly Sacred + Void Shard streak + daily free Energy refill."
+    },
+    {
+      id: "task-demon-lord",
+      title: "Clan Boss Keys (Easy / Normal Demon Lord)",
+      tier: "A_CORE",
+      estMinutes: 4,
+      gemEqValue: 190,
+      resetLabel: `Resets in ${formatDuration(utc.msToCbReset)}`,
+      reason: "Join any active starter Clan and spend your regenerating keys daily for free Shards, Books & Cruel/Immortal gear."
+    },
+    {
+      id: "task-starter-arena",
+      title: "Classic Arena Tokens (Start Great Hall ACC Bonus)",
+      tier: "B_WEEKEND",
+      estMinutes: 6,
+      gemEqValue: 95,
+      resetLabel: "Refills hourly",
+      reason: "Fight easy 1-man defenses to earn medals for your Great Hall (prioritize Accuracy on your Starter's affinity!)."
+    },
+    {
+      id: "task-bastion-sweep",
+      title: "Bastion Sweep: Market Shards, Free Shop Pack & Gem Mine",
+      tier: "B_WEEKEND",
+      estMinutes: 2,
+      gemEqValue: 65,
+      resetLabel: "Market refreshes hourly",
+      reason: "Buy every Mystery Shard & up to 5 Ancient Shards/month from the Market. Unlock Gem Mine Lv 3 after Starter's 800-Gem Masteries."
+    }
+  ] : [
     {
       id: "task-demon-lord",
       title: `Demon Lord Clan Boss (${account.cb_tier || "UNM + NM"} Quick Battles)`,
@@ -1672,7 +1915,7 @@ export function buildDailyPlan(db, nowInput = null) {
         if (!dq) return "Protects 30-day Monthly Sacred + Void streak + 10 Gems + 130 E Arena refill.";
         const rem = (dq.remainingQuests || []).join(", ") || "All complete!";
         const claim = (dq.readyToClaimQuests || []).join(", ");
-        return `Live from RSLTools — Remaining: ${rem}.${claim ? ` Ready to claim: ${claim}.` : ""}`;
+        return `Remaining: ${rem}.${claim ? ` Ready to claim: ${claim}.` : ""}`;
       })()
     },
     {
@@ -1682,24 +1925,24 @@ export function buildDailyPlan(db, nowInput = null) {
       estMinutes: 2,
       gemEqValue: 65,
       resetLabel: "Daily + Market hourly",
-      reason: "Collect 15 Gems/day (Lvl 3 Mine), sweep all 5 monthly Market Ancients & Mystery Shards, click 5x 4★ Sparring Pit slots."
+      reason: "Collect 15 Gems/day (Lvl 3 Mine), sweep all 5 monthly Market Ancients & Mystery Shards, click Sparring Pit slots."
     },
-    {
+    ...(unlocked.doomTower ? [{
       id: "task-dt-gold-keys",
       title: blockerReports.length > 0
         ? (doomTower.normComplete
             ? `Doom Tower Hard F${doomTower.hardFloor} Attempt (DT Normal 120/120 Done — Push Hard Before Cutoff!)`
-            : "Doom Tower Background Auto-Climb (10 Gold Keys — Use Normal Fallback if Stuck on Hard 50!)")
+            : "Doom Tower Background Auto-Climb (10 Gold Keys — Use Normal Fallback if Stuck!)")
         : "Doom Tower Background Auto-Climb (10 Gold Keys)",
       tier: "A_CORE",
       estMinutes: 2,
       gemEqValue: 150,
       resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
       reason: doomTower.normComplete
-        ? `DT Normal is 120/120 complete, so Gold Keys can only advance Hard F${doomTower.hardFloor}–F120 (failed attempts cost 0 keys).`
-        : "Zero-energy passive climb. Failing Hard F50 costs 0 keys; dump unused keys into DT Normal so zero keys vanish."
-    },
-    ...(doomTower.totalRemainingUnlocked > 0 ? [{
+        ? `DT Normal is 120/120 complete, so Gold Keys advance Hard F${doomTower.hardFloor}–F120 (failed attempts cost 0 keys).`
+        : "Zero-energy passive climb. Failing a floor costs 0 keys; dump unused keys into Normal so zero keys vanish."
+    }] : []),
+    ...(unlocked.doomTower && doomTower.totalRemainingUnlocked > 0 ? [{
       id: "task-dt-secret-rooms",
       title: `Doom Tower Secret Rooms (0 Gold Keys — ${doomTower.normRemainingUnlocked} Normal & ${doomTower.hardRemainingUnlocked} Hard unlocked left)`,
       tier: "B_WEEKEND",
@@ -1719,7 +1962,7 @@ export function buildDailyPlan(db, nowInput = null) {
       resetLabel: "20 E/hr continuous regen",
       reason: "Keeps 480 E/day passive regen ticking (~148 Gems/day value). Launch Background Multi-Battles."
     },
-    ...(utc.isSundayVoid ? [{
+    ...(unlocked.ironTwins && utc.isSundayVoid ? [{
       id: "task-sunday-void-it",
       title: "SUNDAY ONLY: 6 Free Void Iron Twins Keys (Double Rewards) + Void Keep Check",
       tier: "A_CORE",
@@ -1728,7 +1971,7 @@ export function buildDailyPlan(db, nowInput = null) {
       resetLabel: `Ends in ${formatDuration(utc.msToDailyReset)}`,
       reason: "Void Iron Twins pays double/boosted Soul Essence ONLY on Sundays UTC. Void Keep also ONLY opens Sundays."
     }] : []),
-    {
+    ...(unlocked.factionWars ? [{
       id: "task-fw-super",
       title: "Faction Wars Crypts (3x Super Raids = 12 Keys)",
       tier: "B_WEEKEND",
@@ -1736,16 +1979,16 @@ export function buildDailyPlan(db, nowInput = null) {
       gemEqValue: 85,
       resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
       reason: "Maintains maxed Forge material buffer for Perception/Resilience silver generation during fusions + Glyphs for PR CvC."
-    },
-    {
+    }] : []),
+    ...(unlocked.doomTower ? [{
       id: "task-dt-silver-keys",
-      title: "Doom Tower 10 Silver Keys (Auto Highest Cleared Hard Boss / Dark Fae Lethal)",
+      title: "Doom Tower 10 Silver Keys (Auto Highest Cleared Boss)",
       tier: "B_WEEKEND",
       estMinutes: 3,
       gemEqValue: 70,
       resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
       reason: "Farms Lethal / Guardian / Untouchable Forge materials and satisfies Silver Key Advanced Quest."
-    },
+    }] : []),
     ...(utc.dow === 2 ? [{
       id: "task-clan-quests",
       title: "Tuesday Clan Quests & Clan Shop Check (1,000 Energy / Void / Relics)",
@@ -1755,7 +1998,7 @@ export function buildDailyPlan(db, nowInput = null) {
       resetLabel: "Refreshed Tue 08:00 UTC",
       reason: "Grab 3 clean Clan Quests early and check Clan Shop for 1,000 Energy."
     }] : []),
-    {
+    ...(unlocked.hydra ? [{
       id: "task-hydra-chimera",
       title: `Weekly Clan Bosses: Hydra (${account.hydra_keys_remaining || 0} keys) & Chimera Quick Battle (${account.chimera_keys_remaining || 0} keys)`,
       tier: "B_WEEKEND",
@@ -1763,7 +2006,7 @@ export function buildDailyPlan(db, nowInput = null) {
       gemEqValue: 180,
       resetLabel: utc.chimera.isOpen ? utc.chimera.countdownText : "Hydra open",
       reason: "Hold 1 key late-week if needed for Advanced Quest; secures Mithrala/Embrys/Relics/Stoneskin."
-    },
+    }] : []),
     {
       id: "task-adv-quests-fast",
       title: "Fast Advanced Quests + 1/Day Free Reroll (Enforce 40-Gem Abort Rule)",
@@ -1773,7 +2016,7 @@ export function buildDailyPlan(db, nowInput = null) {
       resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
       reason: "Collect easy individual rewards (5 Gems, 50 E) & 130 E completion bonus. Abort cleanly at 9/10 if final quest costs >40 Gems."
     },
-    {
+    ...(unlocked.liveArena ? [{
       id: "task-live-arena",
       title: "Live Arena (~3 Quick Wins/Day for Primal Quartz Chest)",
       tier: "C_FULL",
@@ -1781,17 +2024,17 @@ export function buildDailyPlan(db, nowInput = null) {
       gemEqValue: 95,
       resetLabel: utc.liveArena.countdownText,
       reason: "35 wins/chest nets ~3–4 Primal Shards/month. Skip guilt-free on busy weekends."
-    },
-    {
+    }] : []),
+    ...(unlocked.tagArena ? [{
       id: "task-tta-bazaar",
-      title: "Tag Team Arena Tokens (Maintain Silver+ for Weekly 300 Bazaar Energy & Void)",
+      title: "Tag Team Arena Tokens (Weekly 300 Bazaar Energy & Void)",
       tier: "C_FULL",
       estMinutes: 10,
       gemEqValue: 55,
       resetLabel: "Weekly Mon 06:00 UTC",
       reason: "Funds 300 Energy/week & Void Shard every 14 days. Skip grind on busy weekends once safe in yellow/green."
-    },
-    {
+    }] : []),
+    ...(unlocked.cursedCity ? [{
       id: "task-cursed-city-grim",
       title: "Cursed City (Sintranos) & Grim Forest (Park Energy Tiles for Fusions!)",
       tier: "C_FULL",
@@ -1799,8 +2042,9 @@ export function buildDailyPlan(db, nowInput = null) {
       gemEqValue: 75,
       resetLabel: "Monthly cycle",
       reason: "Leave stage-clear energy tiles unclaimed off-season as an on-demand fusion battery. First item dropped in Weekend Triage."
-    }
-  ].map(t => ({
+    }] : [])
+  ];
+  const candidateTasks = rawTasks.map(t => ({
     ...t,
     gemEqPerMin: Number((t.gemEqValue / Math.max(1, t.estMinutes)).toFixed(1)),
     completed: completedSet.has(t.id)
@@ -1854,6 +2098,7 @@ export function buildDailyPlan(db, nowInput = null) {
   return {
     nowIso: now.toISOString(),
     utc,
+    accountStage,
     operatingMode,
     modeLabel,
     modeDescription,

@@ -146,6 +146,30 @@ export class DataStore {
     return data;
   }
 
+  async getAccounts() {
+    if (this.mode !== "local_server") return { ok: false, accounts: [] };
+    try {
+      const res = await fetch("/api/accounts", { cache: "no-store" });
+      if (res.ok) return res.json();
+    } catch {}
+    return { ok: false, accounts: [] };
+  }
+
+  async switchAccount(id) {
+    if (this.mode !== "local_server") return { ok: false };
+    const res = await fetch("/api/accounts/switch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id })
+    });
+    const data = await res.json();
+    if (data.ok && data.db) {
+      this.db = data.db;
+      try { localStorage.setItem(LS_KEY, JSON.stringify(this.db)); } catch {}
+    }
+    return data;
+  }
+
   async getHistory(range = "7d") {
     if (this.mode === "local_server") {
       try {

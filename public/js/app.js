@@ -40,6 +40,8 @@ let dungeonCalcDtPts = 2250;
 let dungeonCalcGhPts = 3700;
 let detectedSources = null;
 let folderFiles = [];
+let savedAccounts = [];
+let showAllTabs = false;
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "")
@@ -211,12 +213,46 @@ function render() {
   document.body.classList.toggle("hud-mode", hudMode);
 
   $("#profile-label").textContent = store.db.meta?.profile_name || "Raid F2P Account";
+  const stagePill = $("#stage-pill");
+  if (stagePill && plan.accountStage) {
+    stagePill.className = `badge ${plan.accountStage.badgeClass}`;
+    stagePill.textContent = `${plan.accountStage.label} • Lvl ${plan.accountStage.level}`;
+  }
+  const acctSel = $("#sel-account-switch");
+  if (acctSel) {
+    if (savedAccounts.length > 1) {
+      acctSel.style.display = "inline-block";
+      acctSel.innerHTML = savedAccounts.map(a =>
+        `<option value="${esc(a.id)}" ${a.active ? "selected" : ""}>${esc(a.name)} (Lvl ${a.level})</option>`
+      ).join("");
+    } else {
+      acctSel.style.display = "none";
+    }
+  }
+  // Adapt nav tabs cleanly so Day-1 Starters aren't overwhelmed by endgame tabs
+  const stageOrder = { starter: 0, early: 1, mid: 2, endgame: 3 };
+  const curRank = stageOrder[plan.accountStage?.id || "mid"] ?? 2;
+  let hiddenCount = 0;
+  document.querySelectorAll(".nav-tab[data-min-stage]").forEach(btn => {
+    const req = stageOrder[btn.dataset.minStage] ?? 0;
+    const shouldHide = !showAllTabs && curRank < req;
+    btn.classList.toggle("tab-hidden", shouldHide);
+    if (shouldHide) hiddenCount++;
+  });
+  const toggleAllBtn = $("#btn-toggle-all-tabs");
+  if (toggleAllBtn) {
+    toggleAllBtn.style.display = (hiddenCount > 0 || showAllTabs) && curRank < 2 ? "inline-flex" : "none";
+    toggleAllBtn.textContent = showAllTabs ? "− Hide Endgame Tabs" : `+ Show All Tabs (${hiddenCount})`;
+  }
+
   const badge = $("#storage-badge");
   if (store.mode === "local_server") {
     badge.className = "badge pass";
-    badge.textContent = mcpStatus.rsltools_configured
-      ? `LIVE SQLITE + MCP SYNC`
-      : (autoSyncState.watchedCount > 0 ? `Auto-Sync Active (${autoSyncState.watchedCount} files)` : "Local Server (SQLite)");
+    badge.textContent = mcpStatus.direct_raid_configured
+      ? "LIVE • Direct Raid"
+      : mcpStatus.rsltools_configured
+        ? "LIVE SQLITE + MCP SYNC"
+        : (autoSyncState.watchedCount > 0 ? `Auto-Sync Active (${autoSyncState.watchedCount} files)` : "Local Server (SQLite)");
   } else {
     badge.className = "badge warn";
     badge.textContent = "Browser LocalStorage";
@@ -514,21 +550,37 @@ function renderSidekickHud(plan) {
 // VIEW 1: COMMAND CENTER (TODAY'S PLAN)
 // =========================================================================
 function renderDashboard(plan) {
+  const stage = plan.accountStage || { id: "mid", label: "Mid-Game", badgeClass: "gold", isStarter: false, level: 60, sixStars: 0, milestones: [] };
   const modeClass =
-    plan.operatingMode === "FUSION_EXECUTION" ? "pass" :
+    plan.operatingMode === "FUSION_EXECUTION" || plan.operatingMode === "STARTER_CAMPAIGN" ? "pass" :
     plan.operatingMode === "WEEKEND_TRIAGE" ? "void" :
     plan.operatingMode === "REBUILD_HOARD_LOCK" ? "warn" : "info";
 
-  const alertsHtml = plan.criticalAlerts.length > 0
-    ? `<div class="alerts-stack">
-        ${plan.criticalAlerts.map(a => `
+  // Show at most 2 highest-priority alerts directly; tuck extra advisories cleanly in a drawer so screen stays calm!
+  const sevRank = { fail: 0, warn: 1, pass: 2, info: 3 };
+  const sortedAlerts = [...plan.criticalAlerts].sort((a, b) => (sevRank[a.severity] ?? 3) - (sevRank[b.severity] ?? 3));
+  const topAlerts = sortedAlerts.slice(0, 2);
+  const extraAlerts = sortedAlerts.slice(2);
+  const alertsHtml = (topAlerts.length > 0 ? `
+    <div class="alerts-stack">
+      ${topAlerts.map(a => `
+        <div class="alert ${a.severity}">
+          <div class="alert-title">${esc(a.title)}</div>
+          <div class="alert-body">${esc(a.detail)}</div>
+        </div>
+      `).join("")}
+    </div>` : "") + (extraAlerts.length > 0 ? `
+    <details class="clean-drawer">
+      <summary><span>Additional Advisories &amp; Guardrails</span><span class="badge muted">${extraAlerts.length} more</span></summary>
+      <div class="alerts-stack" style="margin-bottom:0;">
+        ${extraAlerts.map(a => `
           <div class="alert ${a.severity}">
             <div class="alert-title">${esc(a.title)}</div>
             <div class="alert-body">${esc(a.detail)}</div>
           </div>
         `).join("")}
-      </div>`
-    : "";
+      </div>
+    </details>` : "");
 
   const overlapHtml = plan.overlaps.recommendations.length > 0
     ? plan.overlaps.recommendations.map(r => `
@@ -537,7 +589,7 @@ function renderDashboard(plan) {
           <div class="alert-body">${esc(r.detail)}</div>
         </div>
       `).join("")
-    : `<div class="muted-text">No active event overlaps detected in the next 48 hours. Follow the Off-Season Energy Waterfall below.</div>`;
+    : `<div class="muted-text">No active event overlaps detected in the next 48 hours. Follow the Energy Waterfall below.</div>`;
 
   const completedCount = plan.selectedTasks.filter(t => t.completed).length;
   const orderedTasks = [
@@ -545,22 +597,52 @@ function renderDashboard(plan) {
     ...plan.selectedTasks.filter(t => t.completed)
   ];
   const topActiveWf = plan.energy.waterfall.find(w => w.activeToday);
+  const nba = plan.nextBestAction;
 
   return `
+    <div class="focus-hero urgency-${esc(nba.urgency || "gold")}">
+      <div>
+        <div class="focus-hero-eyebrow">Your #1 Priority Right Now • ${esc(stage.label)}</div>
+        <h2 class="focus-hero-title">${esc(nba.label)}</h2>
+        <p class="focus-hero-detail">${esc(nba.detail)}</p>
+      </div>
+      <div class="flex-row" style="gap:8px;">
+        <span class="badge ${modeClass}">${esc(plan.modeLabel)}</span>
+      </div>
+    </div>
+
+    <div class="stage-bar">
+      <div class="flex-row" style="gap:8px;flex-wrap:wrap;">
+        <span class="badge ${stage.badgeClass}">${esc(stage.label)}</span>
+        <span style="color:var(--text-secondary);">Account Lvl <strong>${stage.level}</strong> • <strong>${stage.sixStars}×</strong> 6★ Champs</span>
+        <span class="muted-text">— ${esc(stage.summary)}</span>
+      </div>
+      <div class="flex-row" style="gap:6px;">
+        <label for="sel-account-stage" class="muted-text" style="font-size:12px;">Stage:</label>
+        <select id="sel-account-stage" style="font-size:12px;padding:3px 8px;">
+          <option value="auto" ${(stage.override || "auto") === "auto" ? "selected" : ""}>Auto-Detect (${esc(stage.detectedId || stage.id)})</option>
+          <option value="starter" ${stage.override === "starter" ? "selected" : ""}>Day-1 Starter</option>
+          <option value="early" ${stage.override === "early" ? "selected" : ""}>Early Climb</option>
+          <option value="mid" ${stage.override === "mid" ? "selected" : ""}>Mid-Game</option>
+          <option value="endgame" ${stage.override === "endgame" ? "selected" : ""}>Late / Endgame</option>
+        </select>
+      </div>
+    </div>
+
     ${alertsHtml}
 
     <div class="grid-4">
       <div class="kpi-card">
-        <div class="kpi-label">Operating Mode (Stage 2)</div>
+        <div class="kpi-label">Operating Mode</div>
         <div style="margin:6px 0;"><span class="badge ${modeClass}">${esc(plan.modeLabel)}</span></div>
         <div class="kpi-foot">${esc(plan.modeDescription)}</div>
       </div>
 
       <div class="kpi-card">
         <div class="flex-between">
-          <div class="kpi-label">Live Auto-Regen Energy (20 E/hr)</div>
+          <div class="kpi-label">Live Energy (20 E/hr)</div>
           <div class="flex-row" style="gap:4px;">
-            <button class="btn btn-xs" data-toggle-cap-alert title="Chime + alert when Energy reaches ${plan.energy.nearCapThreshold}/${plan.energy.cap}">${capAlertEnabled ? "🔔 Cap Alert: ON" : "🔕 Cap Alert: OFF"}</button>
+            <button class="btn btn-xs" data-toggle-cap-alert title="Chime + alert when Energy reaches ${plan.energy.nearCapThreshold}/${plan.energy.cap}">${capAlertEnabled ? "🔔 Cap: ON" : "🔕 Cap: OFF"}</button>
             <button class="btn btn-xs" id="btn-test-cap-ping" title="Test the near-cap chime">Test</button>
           </div>
         </div>
@@ -570,33 +652,45 @@ function renderDashboard(plan) {
         <div class="kpi-foot">
           ${plan.energy.isOvercapped
             ? `OVERCAPPED! Losing 20 E/hr (~${plan.energy.overcapLossGemsPerDay} Gems/day)`
-            : `Caps in ${plan.energy.timeToCapText} ${plan.energy.gainedSinceSnapshot > 0 ? `(+${plan.energy.gainedSinceSnapshot} auto)` : ""} • Alert at ${plan.energy.nearCapThreshold}+ E`}
+            : `Caps in ${plan.energy.timeToCapText} ${plan.energy.gainedSinceSnapshot > 0 ? `(+${plan.energy.gainedSinceSnapshot} auto)` : ""}`}
         </div>
         <div class="hud-quick-btns">
+          <button class="btn btn-xs" data-energy-delta="-8">-8</button>
           <button class="btn btn-xs" data-energy-delta="-14">-14</button>
           <button class="btn btn-xs" data-energy-delta="-16">-16</button>
-          <button class="btn btn-xs" data-energy-delta="-32">-32</button>
           <button class="btn btn-xs" data-energy-set="0">0</button>
-          <button class="btn btn-xs" data-energy-delta="130">+130</button>
+          <button class="btn btn-xs" data-energy-delta="${plan.energy.cap || 130}">+${plan.energy.cap || 130}</button>
         </div>
       </div>
 
+      ${stage.isStarter ? `
+      <div class="kpi-card">
+        <div class="kpi-label">Starter Mastery &amp; 6★ Goal</div>
+        <div class="kpi-value num" style="color:${(store.db.account_snapshot.gems || 0) >= 800 ? "var(--status-pass)" : "var(--accent-gold)"}">
+          ${(store.db.account_snapshot.gems || 0).toLocaleString()} / 800 Gems
+        </div>
+        <div class="kpi-foot">
+          ${(store.db.account_snapshot.gems || 0) >= 800 ? "Ready to buy Starter's full Masteries!" : "Save first 800 Gems for Starter Masteries"} • 6★ Champs: <strong>${stage.sixStars}</strong>
+        </div>
+      </div>
+      ` : `
       <div class="kpi-card">
         <div class="kpi-label">Fusion Readiness Gate</div>
         <div style="margin:6px 0;"><span class="badge ${plan.readiness.verdictClass}">${esc(plan.readiness.verdict)}</span></div>
         <div class="kpi-foot">
-          SR: <strong class="mono">${plan.readiness.srPoints.toLocaleString()}</strong>/3,500 •
+          <abbr title="Summon Rush points (Sacred=500, Primal=200, Void=120, Ancient=20, Mystery=1)">SR</abbr>: <strong class="mono">${plan.readiness.srPoints.toLocaleString()}</strong>/3,500 •
           Silver: <strong class="mono">${store.db.account_snapshot.silver_m}M</strong>/25M •
           Gems: <strong class="mono">${store.db.account_snapshot.gems.toLocaleString()}</strong>/1,500
         </div>
       </div>
+      `}
 
       <div class="kpi-card">
         <div class="kpi-label">Today's UTC Affinity (${esc(plan.utc.dayName)})</div>
         <div class="kpi-value" style="font-size:18px;color:${plan.utc.isSundayVoid ? "var(--accent-void)" : "var(--accent-gold)"}">
           ${esc(plan.utc.todayAffinity.keepOpen)}
         </div>
-        <div class="kpi-foot">${esc(plan.utc.todayAffinity.itNote)}</div>
+        <div class="kpi-foot">${stage.isStarter ? "Farm only the potions your Starter needs to ascend" : esc(plan.utc.todayAffinity.itNote)}</div>
       </div>
     </div>
 
@@ -605,12 +699,12 @@ function renderDashboard(plan) {
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Today's Priority Queue (Time-Budget Knapsack: ${plan.usedMinutes}m / ${plan.availMinutes}m)</h2>
-              <p class="card-subtitle">Ranked by Irreversible Decay (Stage 1) &amp; Gem-Equivalent Value per Minute (Stage 5) • ${completedCount}/${plan.selectedTasks.length} completed</p>
+              <h2 class="card-title">Today's Checklist (${completedCount}/${plan.selectedTasks.length} Done • ${plan.usedMinutes}m / ${plan.availMinutes}m)</h2>
+              <p class="card-subtitle">Check items off as you go — completed tasks automatically move to the bottom</p>
             </div>
             <div class="flex-row">
-              <button class="btn btn-sm" data-preset-min="20">Weekend (20m)</button>
-              <button class="btn btn-sm" data-preset-min="90">Standard (90m)</button>
+              <button class="btn btn-sm" data-preset-min="20">Quick 20m</button>
+              <button class="btn btn-sm" data-preset-min="90">Full 90m</button>
             </div>
           </div>
 
@@ -621,10 +715,9 @@ function renderDashboard(plan) {
                 <div class="task-title">${esc(t.title)}</div>
                 <div class="task-meta">
                   <span class="badge ${t.tier === "A_CORE" ? "gold" : t.tier === "B_WEEKEND" ? "info" : "muted"}">
-                    ${t.tier === "A_CORE" ? "TIER A: NEVER SKIP" : t.tier === "B_WEEKEND" ? "TIER B: HIGH ROI" : "TIER C: FULL SESSION"}
+                    ${t.tier === "A_CORE" ? "PRIORITY" : t.tier === "B_WEEKEND" ? "HIGH VALUE" : "OPTIONAL"}
                   </span>
                   <span class="badge muted mono">${t.estMinutes}m</span>
-                  <span class="badge pass mono">~${t.gemEqPerMin} gem-eq/m</span>
                   <span class="muted-text">${esc(t.resetLabel)}</span>
                 </div>
                 <div class="task-reason">${esc(t.reason)}</div>
@@ -633,44 +726,55 @@ function renderDashboard(plan) {
           `).join("")}
 
           ${plan.deferredTasks.length > 0 ? `
-            <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);">
-              <div class="flex-between" style="margin-bottom:8px;">
-                <strong style="font-size:13px;color:var(--text-secondary);">Safe to Skip Guilt-Free Today (Outside ${plan.availMinutes}m Budget)</strong>
-                <span class="badge void">${plan.deferredTasks.length} deferred</span>
-              </div>
+            <details class="clean-drawer" style="margin-top:14px;margin-bottom:0;">
+              <summary><span>Safe to Skip Guilt-Free Today (Outside ${plan.availMinutes}m Budget)</span><span class="badge void">${plan.deferredTasks.length} deferred</span></summary>
               ${plan.deferredTasks.map(t => `
-                <div class="task-item" style="opacity:0.7;background:var(--bg-root);">
+                <div class="task-item" style="opacity:0.78;background:var(--bg-root);">
                   <div class="task-body">
                     <div class="flex-between">
-                      <span style="font-weight:600;font-size:12px;">${esc(t.title)}</span>
-                      <span class="muted-text mono">${t.estMinutes}m • ~${t.gemEqValue} gem-eq</span>
+                      <span style="font-weight:600;font-size:13px;">${esc(t.title)}</span>
+                      <span class="muted-text mono">${t.estMinutes}m</span>
                     </div>
                     <div class="muted-text">${esc(t.reason)}</div>
                   </div>
                 </div>
               `).join("")}
-            </div>
+            </details>
           ` : ""}
         </div>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:16px;">
+        ${stage.isStarter ? `
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Event Overlap &amp; Double-Dip Radar (Stage 3)</h2>
+              <h2 class="card-title">Day-1 Starter Golden Rules</h2>
+              <p class="card-subtitle">Follow these 5 steps to rocket through early game without wasting rare resources</p>
+            </div>
+          </div>
+          <ul class="starter-list">
+            ${(stage.milestones || []).map((m, i) => `<li><span class="starter-num">${i + 1}</span><span>${esc(m)}</span></li>`).join("")}
+          </ul>
+        </div>
+        ` : `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Event Overlap &amp; Double-Dip Radar</h2>
               <p class="card-subtitle">Live and next-48h fusion / tournament windows</p>
             </div>
             <button class="btn btn-sm" data-goto-tab="schedule">Edit Events</button>
           </div>
           ${overlapHtml}
         </div>
+        `}
 
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Expiring Natural Energy Waterfall (Stage 4)</h2>
-              <p class="card-subtitle">Route leftover daily energy (<130 cap) in strict zero-conflict order</p>
+              <h2 class="card-title">Where to Spend Expiring Energy</h2>
+              <p class="card-subtitle">Always spend natural energy on the highlighted #1 active sink below</p>
             </div>
           </div>
           ${plan.energy.waterfall.map(w => {
@@ -680,7 +784,7 @@ function renderDashboard(plan) {
               <div class="wf-num" style="${isTopSink ? "background:var(--status-pass);color:#0b0e14;border-color:var(--status-pass);" : ""}">${w.priority}</div>
               <div style="flex:1;">
                 <div class="flex-between">
-                  <strong style="font-size:13px;">${esc(w.title)}</strong>
+                  <strong style="font-size:13.5px;">${esc(w.title)}</strong>
                   <div class="flex-row" style="gap:5px;">
                     ${isTopSink ? `<span class="badge pass">DO THIS NOW</span>` : ""}
                     <span class="badge ${isTopSink ? "gold" : w.activeToday ? "info" : "muted"}">${esc(w.status)}</span>
@@ -689,7 +793,7 @@ function renderDashboard(plan) {
                 <div class="muted-text" style="margin-top:3px;">${esc(w.reason)}</div>
                 ${isTopSink && plan.energy.rslRunPlan ? `
                   <div style="margin-top:6px;padding:6px 9px;border-radius:6px;background:var(--bg-root);border:1px solid rgba(52,211,153,0.4);font-size:12px;">
-                    <strong style="color:var(--status-pass);">RSLTools Run Plan:</strong> ${esc(plan.energy.rslRunPlan.summaryText)}
+                    <strong style="color:var(--status-pass);">Suggested Run Plan:</strong> ${esc(plan.energy.rslRunPlan.summaryText)}
                     <span class="muted-text"> • ${esc(plan.energy.rslRunPlan.note)}</span>
                   </div>
                 ` : ""}
@@ -699,14 +803,14 @@ function renderDashboard(plan) {
           }).join("")}
         </div>
 
-        ${plan.blockerReports.length > 0 ? `
+        ${!stage.isStarter && stage.unlockedModes?.doomTower && plan.blockerReports.length > 0 ? `
           <div class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">Doom Tower &amp; Active Blocker (Stage 6)</h2>
+                <h2 class="card-title">Doom Tower &amp; Active Blocker</h2>
                 <p class="card-subtitle">Normal: <strong>${plan.doomTower.normFloor}/120</strong> (SR ${plan.doomTower.normCleared}/12) • Hard: <strong>F${plan.doomTower.hardFloor}/120</strong> (SR ${plan.doomTower.hardCleared}/${plan.doomTower.hardUnlocked} unlocked)</p>
               </div>
-              <button class="btn btn-primary btn-sm" data-goto-tab="blockers">Track Secret Rooms &amp; Gates</button>
+              <button class="btn btn-primary btn-sm" data-goto-tab="blockers">Open Blockers</button>
             </div>
             <div class="alert info">
               <div class="alert-title">${esc(plan.blockerReports[0].blocker.stage_name)} — ${esc(plan.blockerReports[0].eval.selectedTier.id)}</div>
@@ -1683,7 +1787,60 @@ function renderBlockers(plan) {
     </div>
   `;
 
-  if (!report) return secretRoomsCard + `<div class="card section-gap">No active progression blockers configured.</div>`;
+  const wallTrackerCard = `
+    <div class="card section-gap">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Account Progression Wall Tracker (Attempts, Teams &amp; Missing Pieces)</h2>
+          <p class="card-subtitle">Track any boss or dungeon wall — marking a wall <strong>WAIT</strong> silences urgent alerts while you build depth</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Wall / Content</th>
+              <th>Status</th>
+              <th>Current / Test Team</th>
+              <th>Missing Stat / Piece</th>
+              <th>Attempts</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${(store.db.account_walls || []).length === 0 ? `<tr><td colspan="5" class="muted-text">No walls logged yet — add any boss or dungeon bottleneck below!</td></tr>` : ""}
+            ${(store.db.account_walls || []).map((w, idx) => `
+              <tr>
+                <td><strong>${esc(w.name)}</strong><div class="muted-text" style="font-size:11px;">${esc(w.notes || "")}</div></td>
+                <td>
+                  <button class="btn btn-sm" data-wall-status="${idx}">
+                    <span class="badge ${w.status === "SOLVED" ? "pass" : w.status === "WAIT" ? "muted" : "warn"}">${esc(w.status)}</span>
+                  </button>
+                </td>
+                <td style="font-size:12px;">${esc(w.team)}</td>
+                <td style="font-size:12px;color:var(--text-secondary);">${esc(w.missing)}</td>
+                <td class="num">
+                  <div class="flex-row" style="gap:4px;">
+                    <strong>${w.attempts || 0}</strong>
+                    <button class="btn btn-xs" data-wall-attempt="${idx}">+1</button>
+                  </div>
+                </td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+      <div class="form-grid" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+        <div class="field"><label>New Wall / Content</label><input type="text" id="inp-wall-name" placeholder="e.g. Dragon 20 / Hydra Normal / DT Boss" /></div>
+        <div class="field"><label>Current / Test Team</label><input type="text" id="inp-wall-team" placeholder="e.g. Starter, Warmaiden, Apothecary..." /></div>
+        <div class="field"><label>Missing Stat / Unlock</label><input type="text" id="inp-wall-missing" placeholder="e.g. Need 200 ACC or Lifesteal gear" /></div>
+        <div class="field" style="display:flex;align-items:flex-end;">
+          <button class="btn btn-sm btn-primary" id="btn-add-wall" style="width:100%;">+ Log Wall</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  if (!report) return secretRoomsCard + wallTrackerCard;
   const b = report.blocker;
   const ev = report.eval;
   const bpData = plan.borgothPlan;
@@ -1763,58 +1920,6 @@ function renderBlockers(plan) {
           </div>
         </div>
       ` : ""}
-    </div>
-  ` : "";
-
-  const wallTrackerCard = (store.db.account_walls || []).length > 0 ? `
-    <div class="card section-gap">
-      <div class="card-header">
-        <div>
-          <h2 class="card-title">Account Progression Wall Tracker (Attempts, Teams &amp; Missing Pieces)</h2>
-          <p class="card-subtitle">Track every active or waiting wall — marking a wall <strong>WAIT</strong> silences urgent push alerts while you build depth</p>
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Wall / Content</th>
-              <th>Status</th>
-              <th>Current / Test Team</th>
-              <th>Missing Stat / Piece</th>
-              <th>Attempts</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${(store.db.account_walls || []).map((w, idx) => `
-              <tr>
-                <td><strong>${esc(w.name)}</strong><div class="muted-text" style="font-size:11px;">${esc(w.notes || "")}</div></td>
-                <td>
-                  <button class="btn btn-sm" data-wall-status="${idx}">
-                    <span class="badge ${w.status === "SOLVED" ? "pass" : w.status === "WAIT" ? "muted" : "warn"}">${esc(w.status)}</span>
-                  </button>
-                </td>
-                <td style="font-size:12px;">${esc(w.team)}</td>
-                <td style="font-size:12px;color:var(--text-secondary);">${esc(w.missing)}</td>
-                <td class="num">
-                  <div class="flex-row" style="gap:4px;">
-                    <strong>${w.attempts || 0}</strong>
-                    <button class="btn btn-xs" data-wall-attempt="${idx}">+1</button>
-                  </div>
-                </td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-      </div>
-      <div class="form-grid" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
-        <div class="field"><label>New Wall / Content</label><input type="text" id="inp-wall-name" placeholder="e.g. Hydra Brutal / Fire Knight Hard 5" /></div>
-        <div class="field"><label>Current / Test Team</label><input type="text" id="inp-wall-team" placeholder="e.g. Dorothy, Mavara, Thor..." /></div>
-        <div class="field"><label>Missing Stat / Unlock</label><input type="text" id="inp-wall-missing" placeholder="e.g. Need 320 ACC + Dec SPD" /></div>
-        <div class="field" style="display:flex;align-items:flex-end;">
-          <button class="btn btn-sm btn-primary" id="btn-add-wall" style="width:100%;">+ Log Wall</button>
-        </div>
-      </div>
     </div>
   ` : "";
 
@@ -2162,14 +2267,26 @@ function renderRoster(plan) {
                     <div class="flex-row" style="gap:4px;">
                       <button class="btn btn-xs" data-book-inc="${idx}">+1</button>
                       <button class="btn btn-xs" data-book-done="${idx}">${bk.done ? "Undo" : "Done"}</button>
+                      <button class="btn btn-xs" data-book-del="${idx}" title="Remove">×</button>
                     </div>
                   </td>
                 </tr>
               `;
               }).join("")}
+              ${bookQueue.length === 0 ? `<tr><td colspan="5" class="muted-text">No book targets yet — add your #1 Epic or Legendary cooldown target below!</td></tr>` : ""}
             </tbody>
           </table>
         </div>
+        <details class="clean-drawer" style="margin-top:10px;margin-bottom:0;">
+          <summary>+ Add Book Priority Target</summary>
+          <div class="form-grid">
+            <div class="field"><label>Champion</label><input type="text" id="inp-book-champ" placeholder="e.g. Kael / Demytha" /></div>
+            <div class="field"><label>Tier</label><select id="sel-book-tier"><option value="Epic">Epic</option><option value="Legendary">Legendary</option><option value="Rare">Rare</option></select></div>
+            <div class="field"><label>Target Breakpoint</label><input type="text" id="inp-book-bp" placeholder="e.g. A3 cooldown" /></div>
+            <div class="field"><label>Tomes Needed</label><input type="number" id="inp-book-need" min="1" value="3" /></div>
+            <div class="field" style="display:flex;align-items:flex-end;"><button class="btn btn-sm btn-primary" id="btn-add-book" style="width:100%;">Add Target</button></div>
+          </div>
+        </details>
       </div>
 
       <div class="card">
@@ -2260,17 +2377,30 @@ function renderRoster(plan) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Locked Core Teams (Do Not Break)</h2>
-            <p class="card-subtitle">Presets borrow vault gear; relics stay fixed; never break Deacon Arena speed build</p>
+            <p class="card-subtitle">Track your proven Clan Boss, Dungeon, Hydra &amp; Arena teams so you never accidentally strip key builds</p>
           </div>
         </div>
-        <div style="display:grid;gap:6px;font-size:12px;">
-          ${lockedTeams.map(t => `
-            <div style="padding:6px 8px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;">
-              <strong>${esc(t.mode)}:</strong> <span style="color:var(--text-secondary);">${esc(t.lineup)}</span>
-              ${t.note ? `<div class="muted-text" style="font-size:11px;">${esc(t.note)}</div>` : ""}
+        <div style="display:grid;gap:6px;font-size:12.5px;">
+          ${lockedTeams.length === 0 ? `<div class="muted-text">No locked teams saved yet — add your Clan Boss or main Dungeon team below!</div>` : ""}
+          ${lockedTeams.map((t, tIdx) => `
+            <div class="flex-between" style="padding:7px 10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;gap:8px;">
+              <div>
+                <strong>${esc(t.mode)}:</strong> <span style="color:var(--text-secondary);">${esc(t.lineup)}</span>
+                ${t.note ? `<div class="muted-text" style="font-size:11px;">${esc(t.note)}</div>` : ""}
+              </div>
+              <button class="btn btn-xs" data-team-del="${tIdx}" title="Remove team">×</button>
             </div>
           `).join("")}
         </div>
+        <details class="clean-drawer" style="margin-top:10px;margin-bottom:0;">
+          <summary>+ Add Locked Team</summary>
+          <div class="form-grid">
+            <div class="field"><label>Mode</label><input type="text" id="inp-team-mode" placeholder="e.g. Demon Lord CB" /></div>
+            <div class="field"><label>Champions</label><input type="text" id="inp-team-lineup" placeholder="e.g. Kael, Warmaiden, Apothecary..." /></div>
+            <div class="field"><label>Note (Optional)</label><input type="text" id="inp-team-note" placeholder="e.g. Do not change SPD" /></div>
+            <div class="field" style="display:flex;align-items:flex-end;"><button class="btn btn-sm btn-primary" id="btn-add-team" style="width:100%;">Add Team</button></div>
+          </div>
+        </details>
       </div>
     </div>
     ` : ""}
@@ -2567,6 +2697,22 @@ function renderSyncHub(plan) {
             <div class="muted-text">Shards Owned, All Mercy Counters, Full Lvl 50–60 Roster, Bloodshield &amp; Relics</div>
           </div>
           <span class="badge ${mcpStatus.gestal_configured ? "pass" : "muted"}">${mcpStatus.gestal_configured ? "READY" : "NOT FOUND"}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Profile Backup, Transfer &amp; Direct Live Sync</h2>
+          <p class="card-subtitle">Export your strategy profile (.json) to back up or transfer between PCs, or import a saved profile anytime</p>
+        </div>
+        <div class="flex-row" style="gap:8px;">
+          <button class="btn btn-sm" id="btn-export-profile-json">Download Backup (.json)</button>
+          <label class="btn btn-sm" style="cursor:pointer;">
+            Import Profile (.json)
+            <input type="file" id="inp-import-profile-json" accept=".json,application/json" style="display:none;" />
+          </label>
         </div>
       </div>
     </div>
@@ -3077,6 +3223,107 @@ function bindViewEvents(plan) {
       showToast(`Dungeon efficiency mode set to: ${el.value.toUpperCase()}`);
     });
   });
+
+  // Account Stage Selector (Auto / Day-1 Starter / Early / Mid / Endgame)
+  const selStage = $("#sel-account-stage");
+  if (selStage) {
+    selStage.addEventListener("change", async () => {
+      store.db.settings = store.db.settings || {};
+      store.db.settings.account_stage_override = selStage.value;
+      await store.save(store.db);
+      render();
+      showToast(`Account stage set to: ${selStage.value === "auto" ? "Auto-Detect" : selStage.value.toUpperCase()}`);
+    });
+  }
+
+  // Self-editable Book ROI queue & Locked Teams
+  const btnAddBook = $("#btn-add-book");
+  if (btnAddBook) {
+    btnAddBook.addEventListener("click", async () => {
+      const champion = ($("#inp-book-champ")?.value || "").trim();
+      if (!champion) { showToast("Enter a champion name first."); return; }
+      store.db.book_roi_queue = store.db.book_roi_queue || [];
+      store.db.book_roi_queue.push({
+        champion,
+        tier: $("#sel-book-tier")?.value || "Epic",
+        breakpoint: ($("#inp-book-bp")?.value || "").trim() || "Key cooldowns",
+        spent: 0,
+        needed: Math.max(1, Number($("#inp-book-need")?.value) || 3),
+        done: false,
+        reason: "Added manually"
+      });
+      await store.save(store.db);
+      render();
+      showToast(`Added ${champion} to Book ROI queue`);
+    });
+  }
+  document.querySelectorAll("[data-book-del]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const idx = Number(btn.dataset.bookDel);
+      store.db.book_roi_queue?.splice(idx, 1);
+      await store.save(store.db);
+      render();
+    });
+  });
+
+  const btnAddTeam = $("#btn-add-team");
+  if (btnAddTeam) {
+    btnAddTeam.addEventListener("click", async () => {
+      const mode = ($("#inp-team-mode")?.value || "").trim();
+      const lineup = ($("#inp-team-lineup")?.value || "").trim();
+      if (!mode || !lineup) { showToast("Enter both Mode and Champions."); return; }
+      store.db.locked_teams = store.db.locked_teams || [];
+      store.db.locked_teams.push({
+        mode,
+        lineup,
+        note: ($("#inp-team-note")?.value || "").trim()
+      });
+      await store.save(store.db);
+      render();
+      showToast(`Locked team saved: ${mode}`);
+    });
+  }
+  document.querySelectorAll("[data-team-del]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const idx = Number(btn.dataset.teamDel);
+      store.db.locked_teams?.splice(idx, 1);
+      await store.save(store.db);
+      render();
+    });
+  });
+
+  // Profile Backup Export / Import JSON
+  const btnExpProfile = $("#btn-export-profile-json");
+  if (btnExpProfile) {
+    btnExpProfile.addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(store.db, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      const slug = (store.db.meta?.profile_name || "raid-profile").replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+      a.download = `${slug}-backup.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast("Downloaded profile backup JSON!");
+    });
+  }
+  const inpImpProfile = $("#inp-import-profile-json");
+  if (inpImpProfile) {
+    inpImpProfile.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (!parsed || typeof parsed !== "object" || !parsed.account_snapshot) {
+          throw new Error("File is not a valid Raid F2P Decision Engine profile JSON.");
+        }
+        await store.save(parsed);
+        render();
+        showToast(`Imported profile: ${parsed.meta?.profile_name || file.name}`);
+      } catch (err) {
+        showToast(`Import failed: ${err.message}`);
+      }
+    });
+  }
 
   // Doom Tower Progress & Secret Rooms controls
   const btnSaveDtMeta = $("#btn-save-dt-meta");
@@ -3661,6 +3908,27 @@ async function init() {
     });
   }
 
+  const toggleAllTabsBtn = $("#btn-toggle-all-tabs");
+  if (toggleAllTabsBtn) {
+    toggleAllTabsBtn.addEventListener("click", () => {
+      showAllTabs = !showAllTabs;
+      render();
+    });
+  }
+
+  const acctSwitchEl = $("#sel-account-switch");
+  if (acctSwitchEl) {
+    acctSwitchEl.addEventListener("change", async () => {
+      const res = await store.switchAccount(acctSwitchEl.value);
+      if (res?.ok) {
+        savedAccounts = res.accounts || savedAccounts;
+        historyData = await store.getHistory(historyRange);
+        render();
+        showToast(`Switched profile to ${store.db.meta?.profile_name || acctSwitchEl.value}`);
+      }
+    });
+  }
+
   await store.load();
   // Never overwrite disk with stale seed rollover if we are still waiting on the first live sync
   if (!store.db?.meta?.is_seed_data && applyAutomaticRollovers(store.db, getEffectiveNow())) {
@@ -3668,6 +3936,8 @@ async function init() {
   }
   autoSyncState.lastMtimeUtc = store.db?.meta?.last_updated_utc || "";
   mcpStatus = { ...mcpStatus, ...(await store.getMcpStatus()) };
+  const acctInfo = await store.getAccounts();
+  if (acctInfo?.ok && Array.isArray(acctInfo.accounts)) savedAccounts = acctInfo.accounts;
   historyData = await store.getHistory(historyRange);
   render();
 
