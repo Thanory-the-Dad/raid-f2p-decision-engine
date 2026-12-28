@@ -1,0 +1,62 @@
+name: Build Windows Standalone App (.NET 8)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+
+      - name: Restore & Build Native Solution
+        run: |
+          dotnet restore native\RaidF2PDecisionEngine.sln
+          dotnet build native\RaidF2PDecisionEngine.sln -c Release --no-restore
+
+      - name: Publish Standalone Decision Engine (.exe)
+        run: |
+          dotnet publish native\Raid.F2P.DecisionEngine\Raid.F2P.DecisionEngine.csproj -c Release -r win-x64 -p:SelfContained=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false -o publish\decision-engine
+
+      - name: Publish Standalone CLI LiveSync (.exe)
+        run: |
+          dotnet publish native\Raid.F2P.LiveSync\Raid.F2P.LiveSync.csproj -c Release -r win-x64 -p:SelfContained=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false -o publish\livesync
+
+      - name: Package Windows Zip Releases
+        shell: pwsh
+        run: |
+          Copy-Item -Force "native\Raid.F2P.DecisionEngine\README.txt" "publish\decision-engine\README.txt"
+          Copy-Item -Force "LICENSE" "publish\decision-engine\LICENSE.txt"
+          Copy-Item -Force "THIRD-PARTY-NOTICES.md" "publish\decision-engine\THIRD-PARTY-NOTICES.md"
+          Compress-Archive -Path "publish\decision-engine\*" -DestinationPath "publish\RaidF2P-DecisionEngine-win-x64.zip" -Force
+          Compress-Archive -Path "publish\livesync\*" -DestinationPath "publish\RaidF2P-LiveSync-win-x64.zip" -Force
+
+      - name: Upload Standalone Decision Engine Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RaidF2P-DecisionEngine-win-x64
+          path: publish/RaidF2P-DecisionEngine-win-x64.zip
+          retention-days: 30
+
+      - name: Upload CLI LiveSync Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RaidF2P-LiveSync-win-x64
+          path: publish/RaidF2P-LiveSync-win-x64.zip
+          retention-days: 30

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>RaidF2PDecisionEngine</AssemblyName>
+    <RootNamespace>Raid.F2P.DecisionEngine</RootNamespace>
+    <Platforms>x64;AnyCPU</Platforms>
+    <PublishTrimmed>false</PublishTrimmed>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Raid.F2P.LiveSync\Raid.F2P.LiveSync.csproj" />
+  </ItemGroup>
+
+  <!-- Single source of truth: embed web UI and seed defaults directly from repo root -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\public\**\*">
+      <LogicalName>Assets/public/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\data\seed_db.json">
+      <LogicalName>Assets/data/seed_db.json</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\data\active_events.yaml">
+      <LogicalName>Assets/data/active_events.yaml</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+</Project>

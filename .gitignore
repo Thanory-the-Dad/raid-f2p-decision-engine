@@ -1,0 +1,28 @@
+# Personal / live account state & local secrets (NEVER commit)
+data/db.json
+data/db.backup.json
+data/raid_engine.db
+data/raid_engine.db-shm
+data/raid_engine.db-wal
+data/mcp_secrets.local.json
+data/linux_sync_token.local.txt
+data/hud_browser_profile/
+*.local.json
+*.local.txt
+*.tmp
+
+# Proprietary game metadata samples (NEVER commit)
+.il2cpp-sample/
+*.dat
+*.dll
+
+# .NET build artifacts
+**/bin/
+**/obj/
+publish/
+
+# Python / OS artifacts
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
