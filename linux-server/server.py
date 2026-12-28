@@ -545,7 +545,7 @@ class RaidHandler(BaseHTTPRequestHandler):
                     live_keys = [
                         "account_level", "energy_curr", "energy_cap", "silver_m", "gems",
                         "shards_ancient", "shards_void", "shards_sacred", "shards_primal",
-                        "shards_mystery", "mysteries_synced_live", "remnant_fragments", "fragments_ready_count",
+                        "shards_mystery", "mysteries_synced_live", "remnant_fragments", "prism_crystals", "prism_jewels", "fragments_ready_count", "adv_quest_cumulative",
                         "mercy_anc_epic", "mercy_anc_leg", "mercy_void_epic", "mercy_void_leg",
                         "mercy_sac_leg", "mercy_pri_leg", "mercy_pri_myth",
                         "dt_gold_keys_today", "dt_silver_keys_today",

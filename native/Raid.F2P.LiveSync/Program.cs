@@ -147,13 +147,18 @@ internal static class Program
 
         Console.WriteLine($"\n[{DateTime.Now:HH:mm:ss}] LIVE SNAPSHOT — {s.AccountName} (Lvl {s.AccountLevel}, Power {s.AccountPower:N0})");
         Console.WriteLine($"  Core      : Energy {(int)Math.Floor(GetRes(s, 1))} | Silver {GetRes(s, 2) / 1_000_000.0:F2}M | Gems {(int)GetRes(s, 4):N0} | Multi-Battles {(int)GetRes(s, 400)}");
-        Console.WriteLine($"  Shards    : Mystery {s.Shards.GetValueOrDefault(1)} | Ancient {s.Shards.GetValueOrDefault(3)} | Void {s.Shards.GetValueOrDefault(6)} | Sacred {s.Shards.GetValueOrDefault(5)} | Primal {s.Shards.GetValueOrDefault(7)} | Ready Frags {s.FragmentsReadyCount}");
+        Console.WriteLine($"  Shards    : Mystery {s.Shards.GetValueOrDefault(1)} | Ancient {s.Shards.GetValueOrDefault(3)} | Void {s.Shards.GetValueOrDefault(6)} | Sacred {s.Shards.GetValueOrDefault(5)} | Primal {s.Shards.GetValueOrDefault(7)} | Remnants {(int)GetRes(s, 8100)}/100 | Prisms {GetBm(s, 10650)} | Ready Frags {s.FragmentsReadyCount}");
+        Console.WriteLine($"  Souls     : Mortal {GetBm(s, 12001)} | Immortal {GetBm(s, 12002)} | Eternal {GetBm(s, 12003)} | Prism Jewels {GetBm(s, 10700)}");
         Console.WriteLine($"  Brews     : Total {brewsTotal} (Magic {brewsMagic}, Force {brewsForce}, Spirit {brewsSpirit}, Void {brewsVoid}) | XP Barrels {xpBarrels}");
         Console.WriteLine($"  Chickens  : 2*={c2} | 3*={c3} | 4*={c4} | 5*={c5} | Feasts={feasts}");
         Console.WriteLine($"  Tomes     : Rare {bRare} | Epic {bEpic} | Legendary {bLeg} | Mythical {bMyth}");
         Console.WriteLine($"  Keys      : CB {GetRes(s, 300):F2} | Hydra {(int)GetRes(s, 1000)} | Chimera {(int)GetRes(s, 1050)} | IT {(int)GetRes(s, 1101)} | DT Gold {(int)GetRes(s, 700)}/Sil {(int)GetRes(s, 701)} | CC {(int)GetRes(s, 1301)} | Forest {(int)GetRes(s, 10000)} | Abyss {(int)GetRes(s, 8)}");
         Console.WriteLine($"  Roster    : {s.Heroes.Count} total champs | {sixStars}x 6* ({minoLeft} need Mino) | Bloodshield pieces: {s.BloodshieldAccessoriesOwned}");
-        Console.WriteLine($"  Quests    : {qDone}/{s.Quests.Count} periodic/advanced done | GlobalEventsJson: {(s.GlobalEventsDataJson?.Length ?? 0)} chars | DT Secret Rooms seen: {s.DoomTowerSeenSecretChambers}");
+        int dDone = s.Quests.Count(q => q.Group == "daily" && q.Completed);
+        int dTot = s.Quests.Count(q => q.Group == "daily");
+        int aDone = s.Quests.Count(q => q.Group == "advanced" && q.Completed);
+        int aTot = s.Quests.Count(q => q.Group == "advanced");
+        Console.WriteLine($"  Quests    : Daily {dDone}/{dTot} | Advanced {aDone}/{aTot} (Cum {s.AdvancedDailyCumulative}) | Total {qDone}/{s.Quests.Count} | GlobalEventsJson: {(s.GlobalEventsDataJson?.Length ?? 0)} chars | DT Secret Rooms seen: {s.DoomTowerSeenSecretChambers}");
         Console.WriteLine($"  Inbox     : {s.InboxItems.Count} total items | {inboxEnergyRefills} Energy Refills{(earliestEnergy != null ? $" (earliest expires in {earliestEnergy.HoursRemaining:F1}h)" : "")}");
     }
 }

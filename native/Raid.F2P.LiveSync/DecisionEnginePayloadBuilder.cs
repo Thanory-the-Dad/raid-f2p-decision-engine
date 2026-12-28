@@ -115,17 +115,60 @@ public static class DecisionEnginePayloadBuilder
             })
             .ToList();
 
-        // Live Quests summary
-        var dailyQuests = s.Quests.Where(q => q.CategoryId == 3).ToList();
-        var advQuests = s.Quests.Where(q => q.CategoryId == 16).ToList();
-        object? liveQuests = s.Quests.Count > 0 ? new
+        // Live Quests summary (structured into groups matching rulesEngine.js + app.js)
+        var questGroups = new List<object>();
+        foreach (var (grpKey, grpLabel) in new[] { ("daily", "Daily Quests"), ("advanced", "Advanced Quests"), ("weekly", "Weekly Quests"), ("monthly", "Monthly Quests") })
+        {
+            var items = s.Quests.Where(q => q.Group == grpKey).ToList();
+            if (items.Count == 0) continue;
+            var readyItems = items.Where(q => q.ReadyToClaim).ToList();
+            var remItems = items.Where(q => !q.Completed).ToList();
+            var claimedItems = items.Where(q => q.Claimed).ToList();
+            questGroups.Add(new
+            {
+                group = grpKey,
+                label = grpLabel,
+                completed = items.Count(q => q.Completed),
+                claimed = claimedItems.Count,
+                readyToClaim = readyItems.Count,
+                remaining = remItems.Count,
+                total = items.Count,
+                readyToClaimQuests = readyItems.Select(q => q.Name).ToList(),
+                remainingQuests = remItems.Select(q => q.Name).ToList(),
+                quests = items.Select(q => new
+                {
+                    id = q.QuestId,
+                    name = q.Name,
+                    description = q.Description,
+                    completed = q.Completed,
+                    readyToClaim = q.ReadyToClaim,
+                    claimed = q.Claimed,
+                    status = q.Claimed ? "claimed" : (q.ReadyToClaim ? "ready_to_claim" : "in_progress"),
+                }).ToList(),
+            });
+        }
+
+        var dailyQuests = s.Quests.Where(q => q.Group == "daily").ToList();
+        var advQuests = s.Quests.Where(q => q.Group == "advanced").ToList();
+        object? liveQuests = questGroups.Count > 0 ? new
         {
             synced_utc = s.SnapshotUtc.ToString("o"),
+            source = "Direct Raid 12.x",
+            adv_cumulative = s.AdvancedDailyCumulative > 0 ? (int?)s.AdvancedDailyCumulative : null,
             daily_done = dailyQuests.Count(q => q.Completed),
             daily_total = dailyQuests.Count,
             advanced_done = advQuests.Count(q => q.Completed),
             advanced_total = advQuests.Count,
-            quests = s.Quests.Select(q => new { id = q.QuestId, category = q.CategoryId == 16 ? "advanced" : "periodic", name = q.Name, completed = q.Completed }).ToList(),
+            groups = questGroups,
+            quests = s.Quests.Select(q => new
+            {
+                id = q.QuestId,
+                category = q.Group,
+                name = q.Name,
+                completed = q.Completed,
+                readyToClaim = q.ReadyToClaim,
+                claimed = q.Claimed,
+            }).ToList(),
         } : null;
 
         // Live Borgoth / Assets summary
@@ -190,6 +233,9 @@ public static class DecisionEnginePayloadBuilder
                     corehammer = (int)Math.Round(GetRes(s, 602)),
                     mythical_dust = (int)Math.Round(GetRes(s, 3000)),
                     alliance_coin = (int)Math.Round(GetRes(s, 800)),
+                    soulstone_mortal = GetBm(s, 12001),
+                    soulstone_immortal = GetBm(s, 12002),
+                    soulstone_eternal = GetBm(s, 12003),
                     soul_coins_mortal = (int)Math.Round(GetRes(s, 1111)),
                     soul_coins_immortal = (int)Math.Round(GetRes(s, 1112)),
                     soul_coins_eternal = (int)Math.Round(GetRes(s, 1113)),
@@ -207,7 +253,11 @@ public static class DecisionEnginePayloadBuilder
                     shards_sacred = s.Shards.GetValueOrDefault(5),
                     shards_void = s.Shards.GetValueOrDefault(6),
                     shards_primal = s.Shards.GetValueOrDefault(7),
+                    remnant_fragments = (int)Math.Round(GetRes(s, 8100)),
+                    prism_crystals = GetBm(s, 10650),
+                    prism_jewels = GetBm(s, 10700),
                     fragments_ready_count = s.FragmentsReadyCount,
+                    adv_quest_cumulative = s.AdvancedDailyCumulative > 0 ? (int?)s.AdvancedDailyCumulative : null,
                     potions_synced_live = true,
                     potions = new Dictionary<string, object>
                     {

@@ -83,10 +83,24 @@ public sealed class RaidMetadataOffsets
     public ulong QuestWrapper_QuestData { get; init; }
     public ulong QuestWrapper_Quests { get; init; }
     public ulong UserQuestData_OpenedStates { get; init; }
+    public ulong UserQuestData_PeriodicData { get; init; }
+    public ulong UserQuestData_AdvancedDailyData { get; init; }
+    public ulong UserQuestDataPeriodic_Groups { get; init; }
+    public ulong UserPeriodicQuestGroupData_GroupId { get; init; }
+    public ulong UserPeriodicQuestGroupData_PeriodicQuestsData { get; init; }
+    public ulong UserPeriodicQuestStateData_QuestId { get; init; }
+    public ulong UserPeriodicQuestStateData_QuestStateId { get; init; }
+    public ulong UserPeriodicQuestStateData_QuestState { get; init; }
+    public ulong UserPeriodicQuestStateData_GroupId { get; init; }
+    public ulong UserQuestAdvancedDailyData_CompletedThisPeriodDailyQuests { get; init; }
     public ulong QuestState_QuestId { get; init; }
+    public ulong QuestState_PrizeGiven { get; init; }
     public ulong QuestState_StateId { get; init; }
+    public ulong QuestState_PeriodicQuestGroupId { get; init; }
+    public ulong QuestState_AdvancedDailyTypeId { get; init; }
     public ulong Quest_CategoryId { get; init; }
     public ulong Quest_Name { get; init; }
+    public ulong Quest_Description { get; init; }
 
     // Global Events
     public ulong GlobalEventsWrapper_DataJson { get; init; }
@@ -226,10 +240,24 @@ public sealed class RaidMetadataOffsets
             QuestWrapper_QuestData = FieldOffset("Client.Model.Gameplay.Quests.QuestWrapper", "QuestData"),
             QuestWrapper_Quests = FieldOffset("Client.Model.Gameplay.Quests.QuestWrapper", "Quests"),
             UserQuestData_OpenedStates = FieldOffset("SharedModel.Meta.Quests.Data.UserQuestData", "OpenedStates"),
+            UserQuestData_PeriodicData = TryFieldOffset("SharedModel.Meta.Quests.Data.UserQuestData", "PeriodicData"),
+            UserQuestData_AdvancedDailyData = TryFieldOffset("SharedModel.Meta.Quests.Data.UserQuestData", "AdvancedDailyData"),
+            UserQuestDataPeriodic_Groups = TryFieldOffset("SharedModel.Meta.PeriodicQuests.Data.UserData.UserQuestDataPeriodic", "Groups"),
+            UserPeriodicQuestGroupData_GroupId = TryFieldOffset("SharedModel.Meta.PeriodicQuests.Data.UserData.UserPeriodicQuestGroupData", "GroupId"),
+            UserPeriodicQuestGroupData_PeriodicQuestsData = TryFieldOffset("SharedModel.Meta.PeriodicQuests.Data.UserData.UserPeriodicQuestGroupData", "PeriodicQuestsData"),
+            UserPeriodicQuestStateData_QuestId = TryFieldOffset("SharedModel.Meta.PeriodicQuests.Data.UserData.UserPeriodicQuestStateData", "QuestId"),
+            UserPeriodicQuestStateData_QuestStateId = TryFieldOffset("SharedModel.Meta.PeriodicQuests.Data.UserData.UserPeriodicQuestStateData", "QuestStateId"),
+            UserPeriodicQuestStateData_QuestState = TryFieldOffset("SharedModel.Meta.PeriodicQuests.Data.UserData.UserPeriodicQuestStateData", "QuestState"),
+            UserPeriodicQuestStateData_GroupId = TryFieldOffset("SharedModel.Meta.PeriodicQuests.Data.UserData.UserPeriodicQuestStateData", "GroupId"),
+            UserQuestAdvancedDailyData_CompletedThisPeriodDailyQuests = TryFieldOffset("SharedModel.Meta.Quests.Data.UserQuestAdvancedDailyData", "CompletedThisPeriodDailyQuests"),
             QuestState_QuestId = FieldOffset("SharedModel.Meta.Quests.Data.QuestState", "QuestId"),
+            QuestState_PrizeGiven = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "PrizeGiven"),
             QuestState_StateId = FieldOffset("SharedModel.Meta.Quests.Data.QuestState", "StateId"),
+            QuestState_PeriodicQuestGroupId = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "PeriodicQuestGroupId"),
+            QuestState_AdvancedDailyTypeId = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "AdvancedDailyTypeId"),
             Quest_CategoryId = FieldOffset("SharedModel.Meta.Quests.Data.Quest", "CategoryId"),
             Quest_Name = FieldOffset("SharedModel.Meta.Quests.Data.Quest", "Name"),
+            Quest_Description = TryFieldOffset("SharedModel.Meta.Quests.Data.Quest", "Description"),
 
             GlobalEventsWrapper_DataJson = FieldOffset("Client.Model.Gameplay.GlobalEvents.GlobalEventsWrapper", "DataJson"),
 
@@ -273,8 +301,12 @@ public sealed class LiveQuestEntry
 {
     public int QuestId { get; set; }
     public int CategoryId { get; set; }
+    public string Group { get; set; } = "daily"; // daily | weekly | monthly | advanced
     public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
     public bool Completed { get; set; }
+    public bool ReadyToClaim { get; set; }
+    public bool Claimed { get; set; }
 }
 
 public sealed class LiveRaidSnapshot
@@ -295,6 +327,7 @@ public sealed class LiveRaidSnapshot
     public int GearBacklog12To15 { get; set; }
     public bool GearBacklogScanned { get; set; }
     public List<LiveQuestEntry> Quests { get; set; } = new();
+    public int AdvancedDailyCumulative { get; set; }
     public string? GlobalEventsDataJson { get; set; }
     public Dictionary<int, int> DoomTowerStageIndicator { get; set; } = new();
     public int DoomTowerSeenSecretChambers { get; set; }
@@ -629,44 +662,176 @@ public static class RaidLiveExtractor
         }
         catch (Exception ex) { snap.Warnings.Add($"Inbox: {ex.Message}"); }
 
-        // 7. Live Quests (Daily / Periodic / Advanced)
+        // 7. Live Quests (Daily, Weekly, Monthly via PeriodicData + Advanced Daily via OpenedStates)
         try
         {
             ulong qWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Quests);
             if (qWrapper >= 0x10000)
             {
                 ulong qData = mem.ReadUInt64(qWrapper + off.QuestWrapper_QuestData);
-                var qDefMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(qWrapper + off.QuestWrapper_Quests), 3000);
+                var qDefMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(qWrapper + off.QuestWrapper_Quests), 5000);
+
+                (int catId, string name, string desc) ReadQuestMeta(int qId)
+                {
+                    if (!qDefMap.TryGetValue(qId, out ulong qDefPtr) || qDefPtr < 0x10000)
+                        return (0, $"Quest #{qId}", "");
+                    int cId = mem.ReadInt32(qDefPtr + off.Quest_CategoryId);
+                    string nm = "";
+                    ulong nPtr = mem.ReadUInt64(qDefPtr + off.Quest_Name);
+                    if (nPtr >= 0x10000)
+                        nm = mem.ReadManagedString(mem.ReadUInt64(nPtr + off.SharedLTextKey_DefaultValue));
+                    string ds = "";
+                    if (off.Quest_Description > 0)
+                    {
+                        ulong dPtr = mem.ReadUInt64(qDefPtr + off.Quest_Description);
+                        if (dPtr >= 0x10000)
+                            ds = mem.ReadManagedString(mem.ReadUInt64(dPtr + off.SharedLTextKey_DefaultValue));
+                    }
+                    string label = !string.IsNullOrWhiteSpace(nm) ? nm.Trim() : (!string.IsNullOrWhiteSpace(ds) ? ds.Trim() : $"Quest #{qId}");
+                    return (cId, label, ds.Trim());
+                }
+
                 if (qData >= 0x10000)
                 {
+                    var seenPeriodicIds = new HashSet<int>();
+
+                    // 7a. Advanced Daily cumulative milestone counter (towards 275 Legendary Tome)
+                    if (off.UserQuestData_AdvancedDailyData > 0 && off.UserQuestAdvancedDailyData_CompletedThisPeriodDailyQuests > 0)
+                    {
+                        try
+                        {
+                            ulong advDataPtr = mem.ReadUInt64(qData + off.UserQuestData_AdvancedDailyData);
+                            if (advDataPtr >= 0x10000)
+                            {
+                                int cum = mem.ReadInt32(advDataPtr + off.UserQuestAdvancedDailyData_CompletedThisPeriodDailyQuests);
+                                if (cum >= 0 && cum <= 1000)
+                                    snap.AdvancedDailyCumulative = cum;
+                            }
+                        }
+                        catch { }
+                    }
+
+                    // 7b. Structured Periodic Quests (Daily=1, Weekly=2, Monthly=3)
+                    if (off.UserQuestData_PeriodicData > 0 && off.UserQuestDataPeriodic_Groups > 0 && off.UserPeriodicQuestGroupData_PeriodicQuestsData > 0)
+                    {
+                        try
+                        {
+                            ulong perDataPtr = mem.ReadUInt64(qData + off.UserQuestData_PeriodicData);
+                            if (perDataPtr >= 0x10000)
+                            {
+                                foreach (ulong grpPtr in mem.ReadListPointers(mem.ReadUInt64(perDataPtr + off.UserQuestDataPeriodic_Groups), 16))
+                                {
+                                    int grpId = off.UserPeriodicQuestGroupData_GroupId > 0
+                                        ? mem.ReadInt32(grpPtr + off.UserPeriodicQuestGroupData_GroupId)
+                                        : 0;
+                                    string grpName = grpId switch { 1 => "daily", 2 => "weekly", 3 => "monthly", _ => "" };
+                                    if (string.IsNullOrEmpty(grpName)) continue;
+
+                                    foreach (ulong pStatePtr in mem.ReadListPointers(mem.ReadUInt64(grpPtr + off.UserPeriodicQuestGroupData_PeriodicQuestsData), 64))
+                                    {
+                                        int qId = mem.ReadInt32(pStatePtr + off.UserPeriodicQuestStateData_QuestId);
+                                        if (qId <= 0) continue;
+                                        int pStateId = mem.ReadInt32(pStatePtr + off.UserPeriodicQuestStateData_QuestStateId);
+                                        // PeriodicQuestStateId: New=5, Active=10, Completed=15 (Ready to Claim), Closed=20 (Claimed)
+                                        bool claimed = pStateId >= 20;
+                                        bool readyToClaim = pStateId == 15;
+                                        bool completed = pStateId >= 15;
+
+                                        // Cross-check underlying QuestState if linked
+                                        if (off.UserPeriodicQuestStateData_QuestState > 0)
+                                        {
+                                            ulong innerQs = mem.ReadUInt64(pStatePtr + off.UserPeriodicQuestStateData_QuestState);
+                                            if (innerQs >= 0x10000)
+                                            {
+                                                int stId = mem.ReadInt32(innerQs + off.QuestState_StateId);
+                                                bool prizeGiven = off.QuestState_PrizeGiven > 0 && mem.ReadBool(innerQs + off.QuestState_PrizeGiven);
+                                                if (stId >= 30)
+                                                {
+                                                    completed = true;
+                                                    claimed = claimed || prizeGiven;
+                                                    readyToClaim = !claimed;
+                                                }
+                                            }
+                                        }
+
+                                        var (catId, qName, qDesc) = ReadQuestMeta(qId);
+                                        seenPeriodicIds.Add(qId);
+                                        snap.Quests.Add(new LiveQuestEntry
+                                        {
+                                            QuestId = qId,
+                                            CategoryId = catId > 0 ? catId : 3,
+                                            Group = grpName,
+                                            Name = qName,
+                                            Description = qDesc,
+                                            Completed = completed,
+                                            ReadyToClaim = readyToClaim,
+                                            Claimed = claimed,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        catch (Exception ex) { snap.Warnings.Add($"PeriodicQuests: {ex.Message}"); }
+                    }
+
+                    // 7c. OpenedStates: Advanced Daily quests (CategoryId == 16) + fallback for Periodic (CategoryId == 3)
                     foreach (ulong stPtr in mem.ReadListPointers(mem.ReadUInt64(qData + off.UserQuestData_OpenedStates), 500))
                     {
                         int qId = mem.ReadInt32(stPtr + off.QuestState_QuestId);
+                        if (qId <= 0 || seenPeriodicIds.Contains(qId)) continue;
                         int stateId = mem.ReadInt32(stPtr + off.QuestState_StateId);
-                        int catId = 0;
-                        string qName = "";
-                        if (qDefMap.TryGetValue(qId, out ulong qDefPtr))
+                        bool prizeGiven = off.QuestState_PrizeGiven > 0 && mem.ReadBool(stPtr + off.QuestState_PrizeGiven);
+                        var (catId, qName, qDesc) = ReadQuestMeta(qId);
+
+                        if (catId == 16) // AdvancedDaily
                         {
-                            catId = mem.ReadInt32(qDefPtr + off.Quest_CategoryId);
-                            ulong nPtr = mem.ReadUInt64(qDefPtr + off.Quest_Name);
-                            if (nPtr >= 0x10000)
-                                qName = mem.ReadManagedString(mem.ReadUInt64(nPtr + off.SharedLTextKey_DefaultValue));
-                        }
-                        if (catId is 3 or 16) // Periodic (Daily/Weekly/Monthly) & AdvancedDaily
-                        {
+                            // Skip the Advanced Daily milestone progress bar entry (AdvancedDailyTypeId == 1)
+                            if (off.QuestState_AdvancedDailyTypeId > 0)
+                            {
+                                bool hasAdvType = mem.ReadBool(stPtr + off.QuestState_AdvancedDailyTypeId);
+                                int advType = mem.ReadInt32(stPtr + off.QuestState_AdvancedDailyTypeId + 4);
+                                if (hasAdvType && advType == 1) continue;
+                            }
+                            bool completed = stateId >= 30;
                             snap.Quests.Add(new LiveQuestEntry
                             {
                                 QuestId = qId,
                                 CategoryId = catId,
-                                Name = string.IsNullOrWhiteSpace(qName) ? $"Quest #{qId}" : qName,
-                                Completed = stateId >= 30,
+                                Group = "advanced",
+                                Name = qName,
+                                Description = qDesc,
+                                Completed = completed,
+                                ReadyToClaim = completed && !prizeGiven,
+                                Claimed = completed && prizeGiven,
+                            });
+                        }
+                        else if (catId == 3) // Fallback Periodic quest if not already captured by PeriodicData
+                        {
+                            string grpName = "daily";
+                            if (off.QuestState_PeriodicQuestGroupId > 0)
+                            {
+                                bool hasGrp = mem.ReadBool(stPtr + off.QuestState_PeriodicQuestGroupId);
+                                int pGrp = mem.ReadInt32(stPtr + off.QuestState_PeriodicQuestGroupId + 4);
+                                if (hasGrp) grpName = pGrp switch { 1 => "daily", 2 => "weekly", 3 => "monthly", _ => "daily" };
+                            }
+                            bool completed = stateId >= 30;
+                            snap.Quests.Add(new LiveQuestEntry
+                            {
+                                QuestId = qId,
+                                CategoryId = catId,
+                                Group = grpName,
+                                Name = qName,
+                                Description = qDesc,
+                                Completed = completed,
+                                ReadyToClaim = completed && !prizeGiven,
+                                Claimed = completed && prizeGiven,
                             });
                         }
                     }
                 }
             }
         }
-        catch { }
+        catch (Exception ex) { snap.Warnings.Add($"Quests: {ex.Message}"); }
 
         // 8. Live Global Events JSON
         try

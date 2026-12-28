@@ -1879,8 +1879,16 @@ export function buildDailyPlan(db, nowInput = null) {
     if (dailyQ && dailyQ.readyToClaim > 0) {
       criticalAlerts.push({
         severity: "warn",
-        title: `LIVE QUEST READY TO CLAIM (${dailyQ.readyToClaim} unclaimed daily reward)`,
+        title: `LIVE QUEST READY TO CLAIM (${dailyQ.readyToClaim} unclaimed daily reward${dailyQ.readyToClaim > 1 ? "s" : ""})`,
         detail: `Collect in-game before 00:00 UTC: ${(dailyQ.readyToClaimQuests || []).join(", ")}. (${dailyQ.completed}/${dailyQ.total} done, ${dailyQ.remaining} remaining: ${(dailyQ.remainingQuests || []).join(", ") || "none"}).`
+      });
+    }
+    const advQ = db.live_quests.groups.find(g => g.group === "advanced");
+    if (advQ && advQ.readyToClaim > 0) {
+      criticalAlerts.push({
+        severity: "warn",
+        title: `ADVANCED QUEST REWARD READY TO CLAIM (${advQ.readyToClaim} unclaimed)`,
+        detail: `Collect in-game before 00:00 UTC: ${(advQ.readyToClaimQuests || []).join(", ")}. (${advQ.completed}/${advQ.total} done).`
       });
     }
   }
@@ -2162,12 +2170,23 @@ export function buildDailyPlan(db, nowInput = null) {
     }] : []),
     {
       id: "task-adv-quests-fast",
-      title: "Fast Advanced Quests + 1/Day Free Reroll (Enforce 40-Gem Abort Rule)",
+      title: (() => {
+        const aq = db.live_quests?.groups?.find(g => g.group === "advanced");
+        if (!aq) return "Fast Advanced Quests + 1/Day Free Reroll (Enforce 40-Gem Abort Rule)";
+        return `Advanced Quests (${aq.completed}/${aq.total} done${aq.readyToClaim > 0 ? ` • ${aq.readyToClaim} CLAIM NOW` : ""})`;
+      })(),
       tier: "B_WEEKEND",
       estMinutes: 8,
       gemEqValue: 85,
       resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
-      reason: "Collect easy individual rewards (5 Gems, 50 E) & 130 E completion bonus. Abort cleanly at 9/10 if final quest costs >40 Gems."
+      reason: (() => {
+        const aq = db.live_quests?.groups?.find(g => g.group === "advanced");
+        if (!aq) return "Collect easy individual rewards (5 Gems, 50 E) & 130 E completion bonus. Abort cleanly at 9/10 if final quest costs >40 Gems.";
+        const rem = (aq.remainingQuests || []).slice(0, 5).join(", ") || "All complete!";
+        const more = (aq.remainingQuests || []).length > 5 ? ` (+${aq.remainingQuests.length - 5} more)` : "";
+        const claim = (aq.readyToClaimQuests || []).join(", ");
+        return `Remaining: ${rem}${more}.${claim ? ` Ready to claim: ${claim}.` : ""} Enforce 40-Gem abort rule.`;
+      })()
     },
     ...(unlocked.liveArena ? [{
       id: "task-live-arena",

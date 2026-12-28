@@ -224,7 +224,8 @@ export const BANK_CATALOG = {
     { key: "shards_ancient", label: "Ancient Shards", source: "live_gestal", min: 40, target: 80, unit: "", why: "Hold for 2× Ancient or 1+1 near mercy (20 SR pts)" },
     { key: "shards_primal", label: "Primal Shards", source: "live_gestal", min: 5, target: 15, unit: "", why: "Hold strictly for 2× Mythical Primal weekends (200 SR pts)" },
     { key: "shards_mystery", label: "Mystery Shards", source: "hybrid_mysteries", section: "mysteries", min: 1000, target: 1500, unit: "", why: "Flex Summon Rush points (1 pt each) + food fuel" },
-    { key: "remnant_fragments", label: "Remnant Summon Fragments", source: "live_gestal_opt", min: 100, target: 100, unit: "/100", why: "100 fragments = 1 Cursed City Remnant Summon (save for Champ Chase!)" }
+    { key: "remnant_fragments", label: "Remnant Summon Fragments", source: "live_gestal_opt", min: 100, target: 100, unit: "/100", why: "100 fragments = 1 Cursed City Remnant Summon (save for Champ Chase!)" },
+    { key: "prism_crystals", label: "Prism Crystals (Summon Pool)", source: "live_gestal_opt", min: 0, target: 40, unit: "", why: "Summon Pool currency (~35–40 per pull; unused crystals auto-pull when pool ends)" }
   ],
   upgradeVault: [
     { key: "books_myth", label: "Mythical Skill Tomes", source: "manual", section: "tomes", min: 2, target: 6, unit: "", why: "Hold for Personal Rewards CvC or core Mythicals" },
@@ -260,6 +261,7 @@ export const BANK_CATALOG = {
     { key: "soulstone_mortal", label: "Mortal Soulstones", source: "live_gestal_opt", min: 30, target: 80, unit: "", why: "Hold for 2× Soulstone or Soul Chase / Deck of Fate events" },
     { key: "soulstone_immortal", label: "Immortal Soulstones", source: "live_gestal_opt", min: 5, target: 15, unit: "", why: "High Soul Chase & Deck of Fate point value — never pull off-event" },
     { key: "soulstone_eternal", label: "Eternal Soulstones", source: "live_gestal_opt", min: 1, target: 3, unit: "", why: "Massive event currency (hold strictly for 2× / guaranteed Deck events)" },
+    { key: "prism_jewels", label: "Prism Jewels (Soul Pool)", source: "live_gestal_opt", min: 0, target: 40, unit: "", why: "Soul Summon Pool currency (Altar of Souls limited pool)" },
     { key: "soul_coins_mortal", label: "Mortal Soul Coins", source: "live_gestal_opt", min: 1000, target: 5000, unit: "", why: "1,000 coins = 1 Mortal Soulstone in Soul Merchant" },
     { key: "soul_coins_immortal", label: "Immortal Soul Coins", source: "live_gestal_opt", min: 1000, target: 3000, unit: "", why: "1,000 coins = 1 Immortal Soulstone or Soul Essence" },
     { key: "soul_coins_eternal", label: "Eternal Soul Coins", source: "live_gestal_opt", min: 1000, target: 2000, unit: "", why: "Save for Eternal Soulstones or 5★–6★ Split Souls in Merchant" },

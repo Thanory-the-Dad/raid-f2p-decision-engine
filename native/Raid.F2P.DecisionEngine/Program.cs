@@ -410,7 +410,13 @@ internal static class Program
             int refills = snap.InboxItems.Where(i => i.Kind == "energy_refill").Sum(i => i.Amount);
             int energy = (int)Math.Floor(snap.RawResources.GetValueOrDefault(1, 0));
             int cap = Math.Min(130, 70 + snap.AccountLevel);
-            LastSyncNote = $"Live Direct Sync OK — {snap.AccountName} Lvl {snap.AccountLevel} | {energy}/{cap} E | {snap.Heroes.Count} champs | {brews} brews | {refills} inbox refills";
+            int remnants = (int)Math.Round(snap.RawResources.GetValueOrDefault(8100, 0));
+            int prisms = snap.BlackMarketCounts.GetValueOrDefault(10650, 0);
+            int qDailyDone = snap.Quests.Count(q => q.Group == "daily" && q.Completed);
+            int qDailyTot = snap.Quests.Count(q => q.Group == "daily");
+            int qAdvDone = snap.Quests.Count(q => q.Group == "advanced" && q.Completed);
+            int qAdvTot = snap.Quests.Count(q => q.Group == "advanced");
+            LastSyncNote = $"Live Direct Sync OK — {snap.AccountName} Lvl {snap.AccountLevel} | {energy}/{cap} E | {snap.Heroes.Count} champs | {brews} brews | Rem {remnants}/100 | Prisms {prisms} | Q: D {qDailyDone}/{qDailyTot} A {qAdvDone}/{qAdvTot}";
             Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {LastSyncNote}");
 
             // Optional mirror push to Linux Mint 24/7 server

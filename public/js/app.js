@@ -106,7 +106,7 @@ function buildAiSnapshotMarkdown(plan) {
     `- **Extras:** Multi-Battles: ${acc.auto_battle_tickets ?? "?"} | Magisteel: ${acc.magisteel ?? "?"} | Corehammers: ${acc.corehammer ?? "?"} | Mythical Dust: ${acc.mythical_dust ?? "?"} | Clan Gold: ${acc.alliance_coin ?? "?"}`,
     ``,
     `## Shards, Mercy & Fusion Bank`,
-    `- **Owned Shards:** ${acc.shards_sacred || 0} Sacred | ${acc.shards_primal || 0} Primal | ${acc.shards_void || 0} Void | ${acc.shards_ancient || 0} Ancient | ${acc.shards_mystery || 0} Mystery`,
+    `- **Owned Shards:** ${acc.shards_sacred || 0} Sacred | ${acc.shards_primal || 0} Primal | ${acc.shards_void || 0} Void | ${acc.shards_ancient || 0} Ancient | ${acc.shards_mystery || 0} Mystery | Remnants: ${acc.remnant_fragments ?? 0}/100 | Prism Crystals: ${acc.prism_crystals ?? 0}`,
     `- **Summon Rush Bank:** ${plan.readiness.srPoints.toLocaleString()} / 3,500 pts | **Champ Chase (2x EV + Portal):** ${plan.readiness.ccTotal2x.toLocaleString()} / 3,000 pts`,
     `- **Mercy Counters:** Ancient Lego ${acc.mercy_anc_leg || 0}/200 | Void Lego ${acc.mercy_void_leg || 0}/200 | Sacred Lego ${acc.mercy_sac_leg || 0}/12 | Primal Lego ${acc.mercy_pri_leg || 0}/75 | Primal Myth ${acc.mercy_pri_myth || 0}/200`,
     ``,
@@ -444,6 +444,7 @@ function renderSidekickHud(plan) {
     `;
   } else {
     const dq = store.db.live_quests?.groups?.find(g => g.group === "daily");
+    const aq = store.db.live_quests?.groups?.find(g => g.group === "advanced");
     const wq = store.db.live_quests?.groups?.find(g => g.group === "weekly");
     const mq = store.db.live_quests?.groups?.find(g => g.group === "monthly");
     subBody = `
@@ -466,11 +467,12 @@ function renderSidekickHud(plan) {
         </div>
       </div>
 
-      ${dq ? `
+      ${(dq || aq || wq || mq) ? `
         <div class="hud-card">
-          <strong style="font-size:12px;">Live Quests (RSLTools)</strong>
+          <strong style="font-size:12px;">Live Quests (${esc(store.db.live_quests?.source || "Live Raid")})</strong>
           <div style="margin-top:6px;font-size:11px;display:grid;gap:4px;">
-            <div class="flex-between"><span>Daily Quests</span><strong class="mono">${dq.completed}/${dq.total} ${dq.readyToClaim > 0 ? `(${dq.readyToClaim} CLAIM!)` : ""}</strong></div>
+            ${dq ? `<div class="flex-between"><span>Daily Quests</span><strong class="mono">${dq.completed}/${dq.total} ${dq.readyToClaim > 0 ? `(${dq.readyToClaim} CLAIM!)` : ""}</strong></div>` : ""}
+            ${aq ? `<div class="flex-between"><span>Advanced Quests</span><strong class="mono">${aq.completed}/${aq.total} ${aq.readyToClaim > 0 ? `(${aq.readyToClaim} CLAIM!)` : ""}</strong></div>` : ""}
             ${wq ? `<div class="flex-between"><span>Weekly Quests</span><strong class="mono">${wq.completed}/${wq.total}</strong></div>` : ""}
             ${mq ? `<div class="flex-between"><span>Monthly Quests</span><strong class="mono">${mq.completed}/${mq.total}</strong></div>` : ""}
           </div>
@@ -742,6 +744,91 @@ function renderDashboard(plan) {
             </details>
           ` : ""}
         </div>
+
+        ${(() => {
+          const lq = store.db.live_quests;
+          const groups = Array.isArray(lq?.groups) ? lq.groups : [];
+          if (!groups.length) return "";
+          const totalClaimable = groups.reduce((s, g) => s + Number(g.readyToClaim || 0), 0);
+          const allClaimNames = groups.flatMap(g => (g.readyToClaimQuests || []).map(n => `${g.group.toUpperCase()}: ${n}`));
+          const dailyAdvRem = groups
+            .filter(g => g.group === "daily" || g.group === "advanced")
+            .reduce((s, g) => s + Number(g.remaining || 0) + Number(g.readyToClaim || 0), 0);
+          const advCum = lq.adv_cumulative || store.db.account_snapshot?.adv_quest_cumulative || 0;
+          const aqCap = store.db.settings?.adv_quest_cap || 275;
+          return `
+            <div class="card section-gap">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Live In-Game Quests Progress</h2>
+                  <p class="card-subtitle">Synced directly from Raid${lq.synced_utc ? ` (${esc(String(lq.synced_utc).slice(11, 19))} UTC)` : ""}${advCum > 0 ? ` • Advanced Milestone: <strong class="mono">${advCum}/${aqCap}</strong>` : ""}</p>
+                </div>
+                <span class="badge ${totalClaimable > 0 ? "gold" : "pass"}">${totalClaimable > 0 ? `${totalClaimable} CLAIM NOW` : "LIVE • DIRECT RAID"}</span>
+              </div>
+
+              ${totalClaimable > 0 ? `
+                <div class="alert warn" style="margin-bottom:10px;">
+                  <div class="alert-title">Collect ${totalClaimable} Completed Quest Reward${totalClaimable > 1 ? "s" : ""} Before 00:00 UTC</div>
+                  <div class="alert-body">${esc(allClaimNames.join(" • "))}</div>
+                </div>
+              ` : ""}
+
+              <div class="grid-4" style="gap:8px;margin-bottom:10px;">
+                ${groups.map(g => {
+                  const pct = g.total > 0 ? Math.min(100, Math.round((g.completed / g.total) * 100)) : 0;
+                  const allDone = g.total > 0 && g.completed >= g.total && !g.readyToClaim;
+                  const fillCls = g.readyToClaim > 0 ? "gold" : (allDone ? "pass" : "info");
+                  return `
+                    <div style="padding:10px;background:var(--bg-root);border:1px solid ${g.readyToClaim > 0 ? "var(--accent-gold)" : "var(--border)"};border-radius:var(--radius-sm);">
+                      <div class="flex-between" style="gap:4px;">
+                        <strong style="font-size:12px;text-transform:capitalize;">${esc(g.group)}</strong>
+                        <span class="badge ${g.readyToClaim > 0 ? "gold" : allDone ? "pass" : "muted"} mono" style="font-size:10px;">
+                          ${g.completed}/${g.total}
+                        </span>
+                      </div>
+                      <div class="progress-track" style="margin:6px 0 4px;">
+                        <div class="progress-fill ${fillCls}" style="width:${pct}%"></div>
+                      </div>
+                      <div class="muted-text" style="font-size:10.5px;">
+                        ${g.readyToClaim > 0 ? `<strong style="color:var(--accent-gold);">${g.readyToClaim} ready to claim!</strong>` : allDone ? "All complete ✓" : `${g.remaining} remaining`}
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+
+              <details class="clean-drawer" style="margin-bottom:0;" ${dailyAdvRem > 0 ? "open" : ""}>
+                <summary><span>Quest Breakdown (Remaining &amp; Unclaimed)</span><span class="badge muted">${groups.reduce((s, g) => s + Number(g.remaining || 0), 0)} remaining</span></summary>
+                <div style="display:grid;gap:10px;margin-top:8px;">
+                  ${groups.map(g => {
+                    const qList = Array.isArray(g.quests) && g.quests.length > 0
+                      ? g.quests
+                      : [
+                          ...(g.readyToClaimQuests || []).map(n => ({ name: n, status: "ready_to_claim" })),
+                          ...(g.remainingQuests || []).map(n => ({ name: n, status: "in_progress" }))
+                        ];
+                    const activeOnly = qList.filter(q => q.status !== "claimed");
+                    return `
+                      <div>
+                        <div class="flex-between" style="margin-bottom:4px;">
+                          <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.4px;color:var(--text-secondary);">${esc(g.label || g.group)} (${g.completed}/${g.total})</strong>
+                        </div>
+                        ${activeOnly.length === 0
+                          ? `<div class="muted-text" style="font-size:12px;padding-left:6px;">All ${esc(g.group)} quests claimed ✓</div>`
+                          : activeOnly.map(q => `
+                              <div class="flex-between" style="padding:5px 8px;margin-bottom:4px;background:var(--bg-root);border:1px solid ${q.status === "ready_to_claim" ? "rgba(245,185,66,0.5)" : "var(--border)"};border-radius:6px;font-size:12.5px;">
+                                <span>${esc(q.name)}${q.description && q.description !== q.name ? ` <span class="muted-text" style="font-size:11px;">— ${esc(q.description)}</span>` : ""}</span>
+                                <span class="badge ${q.status === "ready_to_claim" ? "gold" : "muted"}" style="font-size:10px;white-space:nowrap;">${q.status === "ready_to_claim" ? "CLAIM NOW" : "IN PROGRESS"}</span>
+                              </div>
+                            `).join("")}
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              </details>
+            </div>
+          `;
+        })()}
       </div>
 
       <div style="display:flex;flex-direction:column;gap:16px;">
@@ -1259,8 +1346,8 @@ function renderBank(plan) {
       </div>
     </div>
 
-    ${renderBankSection("Core Currencies & Energy", "Live from Gestal (Gems, Silver, Multi-Battles) + Inbox Energy Refills (manual)", BANK_CATALOG.currencies)}
-    ${renderBankSection("Summoning Shards", "All 5 shard types + Remnant Fragments synced live from Gestal", BANK_CATALOG.shards)}
+    ${renderBankSection("Core Currencies & Energy", isDirectLive ? "Synced live directly from Raid 12.x (Gems, Silver, Multi-Battles & Inbox Energy Refills)" : "Live from Gestal (Gems, Silver, Multi-Battles) + Inbox Energy Refills (manual)", BANK_CATALOG.currencies)}
+    ${renderBankSection("Summoning Shards, Remnants & Prisms", isDirectLive ? "All 5 shard types + Remnant Summon Fragments (100/summon) + Prism Crystals synced live from Raid 12.x" : "All 5 shard types + Remnant Fragments + Prism Crystals", BANK_CATALOG.shards)}
 
     ${showPotionsCard ? `
     <div class="card section-gap">
@@ -1362,9 +1449,9 @@ function renderBank(plan) {
     ${renderRepeatableCcFusionsCard(plan)}
     ` : ""}
 
-    ${renderBankSection("Daily & Weekly Keys", "All 12 keys & tokens synced live from Gestal — Doom Tower keys strictly cap at 10/day with no rollover", BANK_CATALOG.keys)}
-    ${renderBankSection("Soulstones, Soul Essence, Oils & Extracts", "Live from Gestal — hold Soulstones & Oils for 2× / Soul Chase / Gear Ascension events", BANK_CATALOG.soulsAndAscension)}
-    ${renderBankSection("Forge, Clan & Arena Materials", "Live from Gestal (Magisteel, Mythical Dust, Clan Gold, Tag Arena Gold Bars, Classic Arena Gold Medals)", BANK_CATALOG.forgeAndClan)}
+    ${renderBankSection("Daily & Weekly Keys", isDirectLive ? "All 12 keys & tokens synced live from Raid 12.x — Doom Tower keys strictly cap at 10/day with no rollover" : "All 12 keys & tokens synced live from Gestal — Doom Tower keys strictly cap at 10/day with no rollover", BANK_CATALOG.keys)}
+    ${renderBankSection("Soulstones, Soul Essence, Oils & Extracts", isDirectLive ? "Synced live from Raid 12.x — hold Soulstones, Prism Jewels & Oils for 2× / Soul Chase / Gear Ascension events" : "Live from Gestal — hold Soulstones & Oils for 2× / Soul Chase / Gear Ascension events", BANK_CATALOG.soulsAndAscension)}
+    ${renderBankSection("Forge, Clan & Arena Materials", isDirectLive ? "Synced live from Raid 12.x (Magisteel, Corehammers, Mythical Dust, Clan Gold, Tag Arena Gold Bars, Classic Arena Gold Medals)" : "Live from Gestal (Magisteel, Mythical Dust, Clan Gold, Tag Arena Gold Bars, Classic Arena Gold Medals)", BANK_CATALOG.forgeAndClan)}
 
     <div class="flex-between section-gap">
       <span class="muted-text">Tip: Click <strong>Save Manual Bank Counts</strong> anytime after updating Tomes, Chickens, Brews, Inbox Refills, or Portal Bank.</span>
