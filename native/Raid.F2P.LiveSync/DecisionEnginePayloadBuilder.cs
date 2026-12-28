@@ -261,8 +261,11 @@ public static class DecisionEnginePayloadBuilder
     {
         var pushedDb = pushedPayload["db"] as JObject ?? pushedPayload;
         var incomingAcc = pushedDb["account_snapshot"] as JObject;
-        var targetAcc = db["account_snapshot"] as JObject ?? new JObject();
-        db["account_snapshot"] = targetAcc;
+        if (db["account_snapshot"] is not JObject targetAcc)
+        {
+            targetAcc = new JObject();
+            db["account_snapshot"] = targetAcc;
+        }
 
         if (incomingAcc != null)
         {
@@ -272,8 +275,11 @@ public static class DecisionEnginePayloadBuilder
                 targetAcc[prop.Name] = prop.Value.DeepClone();
             }
 
-            var verified = targetAcc["manual_bank_verified"] as JObject ?? new JObject();
-            targetAcc["manual_bank_verified"] = verified;
+            if (targetAcc["manual_bank_verified"] is not JObject verified)
+            {
+                verified = new JObject();
+                targetAcc["manual_bank_verified"] = verified;
+            }
             if (incomingAcc.Value<bool?>("potions_synced_live") == true) verified["potions"] = true;
             if (incomingAcc.Value<bool?>("mysteries_synced_live") == true) verified["mysteries"] = true;
             if (incomingAcc.Value<bool?>("brews_synced_live") == true) { verified["brews_chickens"] = true; verified["vault"] = true; }
@@ -309,8 +315,11 @@ public static class DecisionEnginePayloadBuilder
             db["roster_champions"] = merged;
         }
 
-        var meta = db["meta"] as JObject ?? new JObject();
-        db["meta"] = meta;
+        if (db["meta"] is not JObject meta)
+        {
+            meta = new JObject();
+            db["meta"] = meta;
+        }
         if (pushedDb["meta"]?["profile_name"] != null)
             meta["profile_name"] = pushedDb["meta"]!["profile_name"]!.DeepClone();
         if (pushedDb["meta"]?["plarium_global_id"] != null)

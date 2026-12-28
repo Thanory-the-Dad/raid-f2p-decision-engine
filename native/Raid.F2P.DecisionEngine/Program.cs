@@ -389,15 +389,14 @@ internal static class Program
             if (snap.Warnings.Count > 0)
                 Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Partial sync notes: {string.Join(" | ", snap.Warnings)}");
 
-            // Automatically switch/create per-account profile by PlariumGlobalId so main & alt accounts never mix!
-            if (snap.PlariumGlobalId > 0)
+            // Automatically switch/create per-account profile by PlariumGlobalId (or AccountName fallback) so main & alt accounts never mix!
+            string acctKey = snap.PlariumGlobalId > 0
+                ? snap.PlariumGlobalId.ToString()
+                : (!string.IsNullOrWhiteSpace(snap.AccountName) ? snap.AccountName.Trim() : "");
+            if (!string.IsNullOrEmpty(acctKey) && !string.Equals(ActiveAccountId, acctKey, StringComparison.OrdinalIgnoreCase))
             {
-                string acctKey = snap.PlariumGlobalId.ToString();
-                if (!string.Equals(ActiveAccountId, acctKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Detected Raid account '{snap.AccountName}' (ID {acctKey}) — switching profile.");
-                    SelectAccountPaths(acctKey);
-                }
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Detected Raid account '{snap.AccountName}' (Profile {acctKey}) — switching profile.");
+                SelectAccountPaths(acctKey);
             }
 
             var payloadObj = JObject.FromObject(DecisionEnginePayloadBuilder.BuildPushPayload(snap));
