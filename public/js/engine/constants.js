@@ -461,3 +461,123 @@ export const GEM_HIERARCHY = [
   { step: 4, title: "Farm Minotaur 15 Instead of 800-Gem Buyouts", detail: "~2,050 E (~630 Gems in refills) saves ~160-180 Gems per champ + ~1M silver + XP 50->60. Free if done with off-season natural regen!" },
   { step: 5, title: "Energy Refills Exclusively During Committed Fusions (Lvl 60+)", detail: "Never buy Silver packs or 900-gem 11-Ancient packs (900 Gems = 2,925 E = 60.1% of Gear Hunters vs 220 SR pts)." }
 ];
+
+export const DAY_1_TO_90_PHASES = [
+  {
+    id: "phase-1",
+    dayRange: "Days 1–10",
+    minDay: 1,
+    maxDay: 10,
+    stageId: "starter",
+    title: "Phase 1: Starter Sprint & Campaign 12-3 Engine",
+    headline: "100% focus on ONE 6★ Level 60 Starter + first 800 Gems for Masteries",
+    achieves: [
+      "Take Starter (e.g., Kael or starter-code Lego) to 6★ Level 60 before building side 5★s",
+      "Buy full Masteries on Starter for 800 Gems (Warmaster/Giant Slayer transforms CB & Brutal 12-3)",
+      "Equip Day 7 free Lifesteal gear + farm Warmaiden (Campaign Ch. 9) for AoE Decrease DEF",
+      "Solo Brutal Campaign 12-3 (best XP + Silver from selling Shields)",
+      "Join an active Clan for daily Easy/Normal Demon Lord chests & push Arena Bronze → Silver"
+    ],
+    cadenceRule: "IGNORE monthly Fusions, Titan Events, and 10×/Progressive traps. Pull Ancient/Void/Sacred shards ONLY on a 2× weekend to build your early roster; grab freebie early Champion Training milestones naturally while leveling food.",
+    lookForwardTo: "Day 7 free Lifesteal gear set, your first 2× Shard Weekend (~every 14 days), and unlocking Brutal 12-3 solo farming."
+  },
+  {
+    id: "phase-2",
+    dayRange: "Days 11–30",
+    minDay: 11,
+    maxDay: 30,
+    stageId: "early",
+    title: "Phase 2: Core 5-Man Team, Minotaur 15 & High Khatun",
+    headline: "Build 3–5× 6★ core, unlock Minotaur 15 & Dragon 13–16, claim Day 30 High Khatun",
+    achieves: [
+      "Promote 2nd–4th 6★ champions (Promo Lego, AoE Dec DEF, Healer/Reviver/Speed Lead)",
+      "Unlock Gem Mine Level 3 + all 12 Market slots (buy every Mystery & 5 monthly Market Ancients)",
+      "Clear Minotaur 15 (stop buying 800-Gem masteries — farm Mino 15 for ~630 Gems worth of free energy!)",
+      "Push Dragon 13 → 16 for 5★/6★ Speed & Lifesteal gear + climb Hard → Brutal Clan Boss",
+      "Reach Classic Arena Gold I–III & claim Day 30 High Khatun (free Speed Lead + Turn Meter boost!)"
+    ],
+    cadenceRule: "Ride the 6-week 2× Shard Rotation (Ancient → Sacred → Void every 2nd Friday) to expand your Epic roster. Hold Books, Ascensions & Forge crafts for bi-weekly Tuesday CvC (especially Personal Rewards CvC every 4 weeks). Still SKIP Fusions!",
+    lookForwardTo: "Day 30 High Khatun, unlocking Doom Tower (Lvl 40), Iron Twins (Lvl 42), and Hydra (Lvl 45)."
+  },
+  {
+    id: "phase-3",
+    dayRange: "Days 31–60",
+    minDay: 31,
+    maxDay: 60,
+    stageId: "mid",
+    title: "Phase 3: Stage 20 Dungeons, NM Clan Boss & Diamond-Hands Hoard",
+    headline: "Lock Dragon/Spider 20, hit Nightmare CB, reach Lvl 60 (130 Energy Cap) & start hoarding",
+    achieves: [
+      "Complete 5× 6★ Masteried core + push Dragon 20 & Spider 16–20 on 100% Auto",
+      "Hit Nightmare Clan Boss top chest daily (2–3 key) for steady Ancient/Void/Sacred flow",
+      "Reach Account Level 60 (max 130 Energy Cap) before spending 40-Gem energy refills",
+      "Climb Doom Tower Normal (F50–120), run Sunday-Only Void Iron Twins & grab Hydra Normal 1st chest (Mithrala frags!)",
+      "Switch to 'Diamond Hands' hoarding: hold 4★/5★ rank-ups for CT, stop rolling junk gear off-event, bank Inbox refills"
+    ],
+    cadenceRule: "Transition from pulling every 2× to hoarding for your FIRST Fusion! Save Sacreds strictly for Summon Rush (500 pts each), farm dungeons ONLY during Dungeon Tournament + Gear Hunters double-dip overlaps, and build Potion Buffers off-season.",
+    lookForwardTo: "Account Level 60 (130 Cap), first Mithrala fragments from Hydra Normal, and crossing your first Fusion Readiness floors!"
+  },
+  {
+    id: "phase-4",
+    dayRange: "Days 61–90+",
+    minDay: 61,
+    maxDay: 999,
+    stageId: "endgame",
+    title: "Phase 4: First F2P Fusion, UNM Clan Boss Entry & Arbiter Push",
+    headline: "Clear all Stage 20 Dungeons, enter UNM Clan Boss, complete your first F2P Fusion & unlock Arbiter",
+    achieves: [
+      "Lock all 4 Stage 20 Normal Dungeons (Dragon/Spider/FK/IG) on reliable Auto (peak 1.113 DT / 0.76 GH PPE)",
+      "Enter Ultra-Nightmare Clan Boss (3–4 key → 2-key UNM + 1-key NM = ~11+ Sacreds & ~12 Voids/month!)",
+      "Complete your FIRST full F2P Monthly Fusion using hoarded Silver (25M+), Shards (6+ Sacreds), Gems (1,500+) & Inbox Energy",
+      "Clear Doom Tower Normal 120/120 + Secret Rooms for Free Champ Chase Portal Bank & push Gold IV–V Arena (Great Hall Lv 7–10)",
+      "Claim Day 90 Dark Elhain (Ice Golem / Tormin counter) & finish Arbiter Progress Missions"
+    ],
+    cadenceRule: "Execute Monthly Fusions strictly on Day-1 Go/No-Go math (all-or-nothing, never stop at 50%). Use fusion safety margins to skip expensive events, prep Broadmaw/Relickeeper Rares off-season for Champ Chase, and avoid Deck of Fate / Hero's Path traps.",
+    lookForwardTo: "Arbiter unlocked, UNM 1–2 Key daily double chests, Doom Tower Hard rotations, and Hard Dungeons!"
+  }
+];
+
+export const TYPICAL_EVENT_CADENCE = [
+  {
+    name: "2× Shard Rotation",
+    cadence: "Every 2 weeks (Fri–Mon) • 6-week full cycle",
+    pattern: "2× Ancient → 2× Sacred → 2× Void (repeats)",
+    starterAdvice: "PULL here (Days 1–45) to build your core Epic/Legendary roster. Never pull on 1× or 10×!",
+    midEndAdvice: "HOLD unless overlapping a Fusion Champion Chase or sitting above your 6+ Sacred / 3,500 SR floor."
+  },
+  {
+    name: "Clan vs. Clan (CvC)",
+    cadence: "Every 2 weeks (Tue–Thu/Sat)",
+    pattern: "Alternates Standard CvC ↔ Personal Rewards (PR) CvC every 4 weeks",
+    starterAdvice: "Save Skill Books, Ascensions, Great Hall & Forge crafts for Tuesday CvC for free milestone Energy & Rings!",
+    midEndAdvice: "Save big Book/Forge/Glyph dumps strictly for Personal Rewards CvC (Bloodshield accessories + Energy/Shards)."
+  },
+  {
+    name: "Monthly Fusion / Fragment",
+    cadence: "Once per month (~14–16 days)",
+    pattern: "Usually mid-to-late month: 1× Summon Rush, 1× Champ Chase, 2× Champ Training, 3× Gear Enhancement, 4× Dungeon Tourneys + 2–3× Gear Hunters",
+    starterAdvice: "SKIP completely Days 1–60! Grab only easy Tier-1 freebies while farming Campaign/Dragon.",
+    midEndAdvice: "Day-1 Go/No-Go audit (25M Silver, 3,500 SR, 3,000 CC, 1,500 Gems). Double-dip Stage 20 overlaps and use safety skips."
+  },
+  {
+    name: "Sunday Void Iron Twins & Void Keep",
+    cadence: "Every Sunday (00:00–24:00 UTC)",
+    pattern: "2× Soul Coins/Essence in Iron Twins + Void Potion Keep ONLY opens Sundays",
+    starterAdvice: "Before Lvl 42: farm only Void Keep potions if your Void starter/Rare needs ascension.",
+    midEndAdvice: "Never miss 6 free Sunday Void Iron Twins keys; maintain permanent Void Keep fusion potion buffer."
+  },
+  {
+    name: "Weekly Hydra & Chimera Resets",
+    cadence: "Hydra: Wed UTC • Chimera: Weekly",
+    pattern: "3 Hydra Keys/wk (Mithrala frags + Stoneskin) • 2 Chimera Keys/wk (Relics + Embrys)",
+    starterAdvice: "Unlocks at Level 45 — even 1.66M Normal Hydra bottom chest starts your 100-fragment Mithrala clock!",
+    midEndAdvice: "Spend all keys before Wednesday reset; hold 1 key late-week if needed for Advanced Quest."
+  },
+  {
+    name: "F2P Trap Events (10×, Progressive, Deck of Fate, Hero's Path, Titan)",
+    cadence: "Fillers between 2× weekends & fusions",
+    pattern: "Designed to drain shards/silver/energy right before the next monthly fusion",
+    starterAdvice: "HARD SKIP — base drop rates stay 0.5% (1×) on Progressive/10×!",
+    midEndAdvice: "HARD SKIP unless guaranteed Soul/Champion math beats a full fusion AND keeps you above all floors."
+  }
+];

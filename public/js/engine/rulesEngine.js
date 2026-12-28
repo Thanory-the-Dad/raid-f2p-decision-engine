@@ -10,7 +10,9 @@ import {
   DT_SECRET_ROOMS,
   BORGOTH_CHAMPS,
   REPEATABLE_CC_FUSIONS,
-  MERCY_TABLE
+  MERCY_TABLE,
+  DAY_1_TO_90_PHASES,
+  TYPICAL_EVENT_CADENCE
 } from "./constants.js";
 import { computeUtcSchedule, formatDuration } from "./utcSchedule.js";
 
@@ -1600,7 +1602,9 @@ export function evaluateSilverForecast(account, settings) {
 }
 
 export function evaluateMercyPullPlanner(account, utc, readiness) {
-  const next2x = utc?.nextTwoX || {};
+  const twoX = utc?.twoX || {};
+  const next2xType = twoX.shardType || "";
+  const next2xCountdown = twoX.countdownText || "";
   const plans = [
     {
       shard: "Sacred",
@@ -1609,7 +1613,7 @@ export function evaluateMercyPullPlanner(account, utc, readiness) {
       trigger: 12,
       nearAt: 12,
       srPts: Number(account.shards_sacred || 0) * 500,
-      isNext2x: next2x.type === "Sacred",
+      isNext2x: next2xType === "Sacred",
       rule: "Primary Fusion Summon Rush currency (500 pts). Hold at 12+ mercy for 1+1 Extra Legendary."
     },
     {
@@ -1619,7 +1623,7 @@ export function evaluateMercyPullPlanner(account, utc, readiness) {
       trigger: 200,
       nearAt: 170,
       srPts: Number(account.shards_void || 0) * 120,
-      isNext2x: next2x.type === "Void",
+      isNext2x: next2xType === "Void",
       rule: "Never pull on 1×. Save for 2× Void or Fusion Champ Chase (109 EV/shard on 2×)."
     },
     {
@@ -1629,7 +1633,7 @@ export function evaluateMercyPullPlanner(account, utc, readiness) {
       trigger: 200,
       nearAt: 170,
       srPts: Number(account.shards_ancient || 0) * 20,
-      isNext2x: next2x.type === "Ancient",
+      isNext2x: next2xType === "Ancient",
       rule: "Hold for 2× Ancient / Champ Chase; if mercy >= 170, strictly hold for 1+1 Extra Legendary."
     },
     {
@@ -1656,7 +1660,7 @@ export function evaluateMercyPullPlanner(account, utc, readiness) {
       action = p.owned < 6 ? `HOARD TO 6+ (${Math.max(0, 6 - p.owned)} needed for Fusion SR)` : "READY FOR FUSION SUMMON RUSH";
       badgeClass = p.owned >= 6 ? "pass" : "warn";
     } else if (!readiness.hoardLock && p.isNext2x && p.owned >= 10) {
-      action = `2× ${p.shard.toUpperCase()} UPCOMING (${next2x.countdown || "soon"})`;
+      action = `2× ${p.shard.toUpperCase()} UPCOMING (${next2xCountdown || "soon"})`;
       badgeClass = "pass";
     } else {
       action = `HOLD FOR 2× ${p.shard.toUpperCase()} / FUSION CHASE`;
@@ -1666,8 +1670,107 @@ export function evaluateMercyPullPlanner(account, utc, readiness) {
   });
 
   return {
-    nextTwoXLabel: next2x.type ? `Next 2×: ${next2x.type} (${next2x.countdown || ""})` : "Check 2× Calendar",
+    nextTwoXLabel: next2xType ? `Next 2×: ${next2xType} (${next2xCountdown || ""})` : "Check 2× Calendar",
     plans
+  };
+}
+
+export function evaluateAccountJourney(account, roster = [], utc = {}, readiness = {}, accountStage = {}, settings = {}) {
+  const manualDay = Number(settings?.account_day || 0);
+  const level = Number(account?.account_level || 1);
+  const sixStars = (roster || []).filter(c => Number(c.rank || 0) >= 6).length;
+  const masteriedSix = (roster || []).filter(c => Number(c.rank || 0) >= 6 && c.masteries_done).length;
+  const stage20 = account?.stage20_dungeons || {};
+  const stage20Count = ["dragon", "spider", "fire_knight", "ice_golem"].filter(k => stage20[k]).length;
+
+  // Estimate day if user hasn't entered their exact Login Day #
+  const estimatedDay = manualDay > 0
+    ? manualDay
+    : (accountStage.id === "starter" ? Math.max(1, Math.min(10, Math.round(level / 3)))
+      : accountStage.id === "early" ? Math.max(12, Math.min(30, 10 + sixStars * 4))
+      : accountStage.id === "mid" ? Math.max(35, Math.min(60, 30 + sixStars * 3))
+      : 75);
+
+  const activePhase = DAY_1_TO_90_PHASES.find(p => estimatedDay >= p.minDay && estimatedDay <= p.maxDay) || DAY_1_TO_90_PHASES[3];
+
+  // Auto-checked live milestone tracker from Day 1 to Day 90
+  const milestones = [
+    { id: "m-first-6", day: "Day 5–10", label: "First 6★ Campaign Farmer (Brutal 12-3)", done: sixStars >= 1, progress: `${sixStars}/1 6★` },
+    { id: "m-starter-mast", day: "Day 7–14", label: "First Champion Full Masteries (800 Gems)", done: masteriedSix >= 1, progress: `${masteriedSix}/1 masteried` },
+    { id: "m-core-5", day: "Day 25–45", label: "Core 5-Man 6★ Team (Mino 15 Unlocked)", done: sixStars >= 5, progress: `${Math.min(5, sixStars)}/5 6★` },
+    { id: "m-lvl-60", day: "Day 45–60", label: "Account Level 60 (Max 130 Energy Cap)", done: level >= 60, progress: `Lvl ${level}/60` },
+    { id: "m-stage-20", day: "Day 45–75", label: "All 4 Stage 20 Normal Dungeons on Auto", done: stage20Count >= 4, progress: `${stage20Count}/4 dungeons` },
+    { id: "m-fusion-ready", day: "Day 60–90", label: "First F2P Fusion Readiness Floors Met", done: Boolean(readiness?.allFloorsPass), progress: readiness?.allFloorsPass ? "READY!" : `${(readiness?.checks || []).filter(c => c.passed).length}/${(readiness?.checks || []).length} floors` }
+  ];
+  const nextMilestone = milestones.find(m => !m.done) || milestones[milestones.length - 1];
+
+  // Next Login Champion milestone based on Day #
+  const loginRewards = [
+    { day: 7, name: "Day 7 Free 4★/5★ Lifesteal Gear Set", tip: "Put straight onto your Starter for Brutal 12-3 & Clan Boss!" },
+    { day: 30, name: "Day 30 High Khatun (Free Speed Lead)", tip: "Instant Arena & Dungeon Speed Aura + Turn Meter boost." },
+    { day: 60, name: "Day 60 Yaga the Insatiable", tip: "Skip investing books/6★ — Kael or Frozen Banshee is much stronger!" },
+    { day: 90, name: "Day 90 Dark Elhain (Ice Golem / Freeze Counter)", tip: "Strong niche counter for Ice Golem & Tormin/freeze waves." },
+    { day: 180, name: "Day 180 Scyl of the Drakes (Account-Changing Reviver!)", tip: "S-tier Legendary reviver/stunner — carry for Doom Tower & Dungeons." }
+  ];
+  const nextLoginReward = loginRewards.find(r => r.day > estimatedDay) || null;
+
+  // Stage-aware upcoming Event Cadence forecast (what to look forward to + exact action!)
+  const isEarlyPullStage = accountStage.isStarter || accountStage.isEarly;
+  const twoX = utc?.twoX || {};
+  const cvc = utc?.cvc || {};
+  const upcomingCadence = [
+    {
+      label: `${twoX.isActive ? "LIVE NOW: " : "Next "}2× ${twoX.shardType || "Shard"} Summon Weekend`,
+      when: twoX.countdownText || "Every 2nd Friday",
+      badge: isEarlyPullStage ? "PULL ON 2×" : (readiness?.hoardLock ? "HOLD FOR FUSION" : "EVALUATE"),
+      badgeClass: isEarlyPullStage ? "pass" : (readiness?.hoardLock ? "warn" : "info"),
+      advice: isEarlyPullStage
+        ? `Early-game rule (Days 1–45): Save all ${twoX.shardType || ""} shards until this 2× goes live, then pull to build your core Epic/Legendary roster!`
+        : (readiness?.hoardLock
+            ? "Hoard-Lock active: hold shards for your next committed Fusion Summon Rush / Champ Chase unless sitting above floors."
+            : "Floors healthy — safe to pull if overlapping Champ Chase or hunting key roster upgrades.")
+    },
+    {
+      label: `${cvc.isActive ? "LIVE NOW: " : "Next "}CvC (${cvc.isPr ? "Personal Rewards!" : "Standard"})`,
+      when: cvc.countdownText || "Bi-weekly Tuesday",
+      badge: cvc.isPr ? "HOLD BOOKS & FORGE!" : "LOW-SPEND CvC",
+      badgeClass: cvc.isPr ? "gold" : "muted",
+      advice: cvc.isPr
+        ? "Personal Rewards CvC gives huge bonus Energy, Shards & Bloodshield rings — hold Skill Books, Forge crafts, Great Hall & Mino finish until Tuesday!"
+        : "Standard CvC (no personal rewards) — hit clan minimum with natural daily play only; save big Book & Forge dumps for Personal Rewards CvC in 2 weeks."
+    },
+    ...(nextLoginReward ? [{
+      label: `Upcoming Login Milestone: ${nextLoginReward.name}`,
+      when: `In ~${Math.max(1, nextLoginReward.day - estimatedDay)} days (Day ${nextLoginReward.day})`,
+      badge: "FREE REWARD",
+      badgeClass: "void",
+      advice: nextLoginReward.tip
+    }] : []),
+    {
+      label: "Monthly F2P Fusion Window",
+      when: "1 major fusion / month (~14–16 days)",
+      badge: isEarlyPullStage ? "SKIP FOR NOW" : (readiness?.allFloorsPass ? "READY TO GO!" : "HOARD & PREP"),
+      badgeClass: isEarlyPullStage ? "muted" : (readiness?.allFloorsPass ? "pass" : "warn"),
+      advice: isEarlyPullStage
+        ? "Skip full fusions until Days 60–90 (Stage 20 Dungeons + 25M Silver + 6+ Sacreds). Just grab easy freebie milestones naturally!"
+        : (readiness?.allFloorsPass
+            ? "All F2P fusion floors passed! Watch the next monthly fusion champion kit before committing Day 1."
+            : `Keep rebuilding before committing (${(readiness?.failedChecks || []).map(f => f.label).slice(0, 3).join(", ") || "check Fusion Audit"}).`)
+    }
+  ];
+
+  return {
+    manualDay,
+    estimatedDay,
+    dayIsEstimated: manualDay <= 0,
+    activePhase,
+    phases: DAY_1_TO_90_PHASES,
+    cadenceGuide: TYPICAL_EVENT_CADENCE,
+    milestones,
+    milestonesDone: milestones.filter(m => m.done).length,
+    nextMilestone,
+    nextLoginReward,
+    upcomingCadence
   };
 }
 
@@ -1735,6 +1838,7 @@ export function buildDailyPlan(db, nowInput = null) {
   const roadmapReadiness = evaluateRoadmapReadiness(account, db.roster_champions || [], db.book_roi_queue || [], db.mission_holds || []);
   const silverForecast = evaluateSilverForecast(account, settings);
   const pullPlanner = evaluateMercyPullPlanner(account, utc, readiness);
+  const journey = evaluateAccountJourney(account, db.roster_champions || [], utc, readiness, accountStage, settings);
 
   // Critical Alerts (Stage 1 Time-Decay + Trap Guards + Speed-Tune Drift + Arbiter Mission Holds + Live MCP Alerts)
   const criticalAlerts = [...speedGuard.alerts];
@@ -2117,6 +2221,7 @@ export function buildDailyPlan(db, nowInput = null) {
     dungeonMode,
     silverForecast,
     pullPlanner,
+    journey,
     criticalAlerts,
     selectedTasks,
     deferredTasks,

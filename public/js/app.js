@@ -803,6 +803,29 @@ function renderDashboard(plan) {
           }).join("")}
         </div>
 
+        ${plan.journey?.upcomingCadence?.length ? `
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">What to Look Forward To (Event Cadence)</h2>
+                <p class="card-subtitle">Day ${plan.journey.dayIsEstimated ? "~" : ""}${plan.journey.estimatedDay} • Next Milestone: <strong>${esc(plan.journey.nextMilestone?.label || "Endgame")}</strong></p>
+              </div>
+              <button class="btn btn-sm" data-goto-tab="playbook">Day 1–90 Guide →</button>
+            </div>
+            <div style="display:grid;gap:8px;">
+              ${plan.journey.upcomingCadence.map(item => `
+                <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+                  <div class="flex-between" style="gap:8px;">
+                    <strong style="font-size:13px;">${esc(item.label)}</strong>
+                    <span class="badge ${item.badgeClass}" style="font-size:10px;">${esc(item.badge)}</span>
+                  </div>
+                  <div class="muted-text" style="font-size:11.5px;margin-top:2px;">${esc(item.when)} — ${esc(item.advice)}</div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        ` : ""}
+
         ${!stage.isStarter && stage.unlockedModes?.doomTower && plan.blockerReports.length > 0 ? `
           <div class="card">
             <div class="card-header">
@@ -2503,7 +2526,94 @@ function renderPlaybook(plan) {
   const aqCap = store.db.settings?.adv_quest_cap || 275;
   const aqPct = Math.min(100, Math.round(((acc.adv_quest_cumulative || 0) / aqCap) * 100));
 
+  const j = plan.journey;
+
   return `
+    ${j ? `
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Day 1–90 F2P Progression Roadmap &amp; Event Cadence</h2>
+          <p class="card-subtitle">What an F2P account can achieve from Day 1 to First Fusion + how to ride Raid's recurring event schedule without falling into traps</p>
+        </div>
+        <div class="flex-row" style="gap:8px;flex-wrap:wrap;">
+          <label for="inp-account-day" class="muted-text" style="font-size:12px;">My Login Day #:</label>
+          <input type="number" id="inp-account-day" min="0" max="999" value="${j.manualDay || ""}" placeholder="Auto (~${j.estimatedDay})" style="width:92px;padding:3px 7px;" />
+          <span class="badge ${j.milestonesDone >= 6 ? "pass" : "gold"}">${j.milestonesDone} / ${j.milestones.length} Milestones</span>
+        </div>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:14px;">
+        ${j.milestones.map(m => `
+          <div style="padding:9px 11px;background:var(--bg-root);border:1px solid ${m.done ? "rgba(52,211,153,0.45)" : (j.nextMilestone?.id === m.id ? "var(--accent-gold)" : "var(--border)")};border-radius:var(--radius-sm);">
+            <div class="flex-between" style="gap:6px;">
+              <span class="badge ${m.done ? "pass" : j.nextMilestone?.id === m.id ? "gold" : "muted"}" style="font-size:10px;">${m.done ? "✓ DONE" : esc(m.day)}</span>
+              <span class="mono muted-text" style="font-size:11px;">${esc(m.progress)}</span>
+            </div>
+            <div style="font-weight:700;font-size:12.5px;margin-top:5px;color:${m.done ? "var(--status-pass)" : "var(--text-primary)"};">${esc(m.label)}</div>
+          </div>
+        `).join("")}
+      </div>
+
+      <div style="display:grid;gap:8px;margin-bottom:14px;">
+        ${j.phases.map(ph => {
+          const isCurrent = ph.id === j.activePhase?.id;
+          return `
+          <details class="clean-drawer" ${isCurrent ? "open" : ""} style="margin-bottom:0;${isCurrent ? "border-color:var(--accent-gold);" : ""}">
+            <summary>
+              <span class="flex-row" style="gap:8px;">
+                <span class="badge ${isCurrent ? "gold" : "muted"}">${esc(ph.dayRange)}</span>
+                <strong style="color:var(--text-primary);">${esc(ph.title)}</strong>
+                ${isCurrent ? `<span class="badge pass" style="font-size:10px;">YOUR CURRENT PHASE</span>` : ""}
+              </span>
+            </summary>
+            <div style="display:grid;gap:10px;font-size:13px;">
+              <div style="color:var(--accent-gold);font-weight:700;">${esc(ph.headline)}</div>
+              <div>
+                <strong>What You Can Achieve:</strong>
+                <ul class="starter-list" style="margin-top:6px;">
+                  ${ph.achieves.map((a, idx) => `<li><span class="starter-num">${idx + 1}</span><span>${esc(a)}</span></li>`).join("")}
+                </ul>
+              </div>
+              <div class="alert info" style="margin:0;padding:8px 12px;">
+                <div class="alert-title">Event Cadence Rule (${esc(ph.dayRange)})</div>
+                <div class="alert-body">${esc(ph.cadenceRule)}</div>
+              </div>
+              <div class="muted-text" style="font-size:12.5px;"><strong>Look Forward To:</strong> ${esc(ph.lookForwardTo)}</div>
+            </div>
+          </details>
+        `;
+        }).join("")}
+      </div>
+
+      <details class="clean-drawer" style="margin-bottom:0;">
+        <summary><span>Typical Raid Event Cadence Cheat Sheet (2× Rotation, PR CvC, Monthly Fusions &amp; Traps)</span><span class="badge info">Reference</span></summary>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Event Cycle</th>
+                <th>Typical Timing</th>
+                <th>Days 1–45 (Early)</th>
+                <th>Days 45–90+ (Fusion / Endgame)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${j.cadenceGuide.map(c => `
+                <tr>
+                  <td><strong>${esc(c.name)}</strong><div class="muted-text" style="font-size:11px;">${esc(c.pattern)}</div></td>
+                  <td style="font-size:12px;">${esc(c.cadence)}</td>
+                  <td style="font-size:12px;color:var(--text-secondary);">${esc(c.starterAdvice)}</td>
+                  <td style="font-size:12px;color:var(--text-secondary);">${esc(c.midEndAdvice)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+    ` : ""}
+
     <div class="card">
       <div class="card-header">
         <div>
@@ -3233,6 +3343,19 @@ function bindViewEvents(plan) {
       await store.save(store.db);
       render();
       showToast(`Account stage set to: ${selStage.value === "auto" ? "Auto-Detect" : selStage.value.toUpperCase()}`);
+    });
+  }
+
+  // Optional Login Day # for Day 1-90 Journey tracker
+  const inpAccountDay = $("#inp-account-day");
+  if (inpAccountDay) {
+    inpAccountDay.addEventListener("change", async () => {
+      store.db.settings = store.db.settings || {};
+      const val = Math.max(0, Math.min(999, Number(inpAccountDay.value) || 0));
+      store.db.settings.account_day = val;
+      await store.save(store.db);
+      render();
+      showToast(val > 0 ? `Updated Login Day to Day ${val}` : "Reset Login Day to Auto-Estimate");
     });
   }
 
