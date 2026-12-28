@@ -7,6 +7,7 @@ public sealed class RaidMetadataOffsets
     public int AppModelTypeDefIndex { get; init; }
     public ulong AppModel_UserWrapper { get; init; }
 
+    public ulong UserWrapper_User { get; init; }
     public ulong UserWrapper_Social { get; init; }
     public ulong UserWrapper_Account { get; init; }
     public ulong UserWrapper_Heroes { get; init; }
@@ -15,10 +16,12 @@ public sealed class RaidMetadataOffsets
     public ulong UserWrapper_Shards { get; init; }
     public ulong UserWrapper_Inbox { get; init; }
     public ulong UserWrapper_Quests { get; init; }
+    public ulong UserWrapper_Alliance { get; init; }
     public ulong UserWrapper_GlobalEvents { get; init; }
     public ulong UserWrapper_DoomTower { get; init; }
     public ulong UserWrapper_UserGameSettings { get; init; }
 
+    public ulong User_Id { get; init; }
     public ulong SocialWrapper_SocialData { get; init; }
     public ulong UserSocialData_PlariumGlobalId { get; init; }
 
@@ -96,11 +99,46 @@ public sealed class RaidMetadataOffsets
     public ulong QuestState_QuestId { get; init; }
     public ulong QuestState_PrizeGiven { get; init; }
     public ulong QuestState_StateId { get; init; }
+    public ulong QuestState_Prize { get; init; }
+    public ulong QuestState_Prizes { get; init; }
     public ulong QuestState_PeriodicQuestGroupId { get; init; }
     public ulong QuestState_AdvancedDailyTypeId { get; init; }
     public ulong Quest_CategoryId { get; init; }
     public ulong Quest_Name { get; init; }
     public ulong Quest_Description { get; init; }
+    public ulong Quest_Prize { get; init; }
+    public ulong Quest_Prizes { get; init; }
+
+    // Alliance (Demon Lord Clan Boss, Hydra, Chimera)
+    public ulong AllianceWrapper_Alliance { get; init; }
+    public ulong AllianceWrapper_UserAllianceData { get; init; }
+    public ulong Alliance_Name { get; init; }
+    public ulong Alliance_GameData { get; init; }
+    public ulong AllianceGameData_BossData { get; init; }
+    public ulong AllianceGameData_HydraData { get; init; }
+    public ulong AllianceGameData_ChimeraData { get; init; }
+    public ulong AllianceBossData_Bosses { get; init; }
+    public ulong AllianceBoss_Id { get; init; }
+    public ulong AllianceBoss_HealthLeft { get; init; }
+    public ulong AllianceBoss_Element { get; init; }
+    public ulong AllianceBoss_AttackInfoByUserId { get; init; }
+    public ulong AllianceHydraData_Hydras { get; init; }
+    public ulong AllianceHydra_Difficulty { get; init; }
+    public ulong AllianceHydra_HealthLeft { get; init; }
+    public ulong AllianceHydra_AttackInfoByUserId { get; init; }
+    public ulong AllianceChimeraData_Chimeras { get; init; }
+    public ulong AllianceChimera_Difficulty { get; init; }
+    public ulong AllianceChimera_HealthLeft { get; init; }
+    public ulong AllianceChimera_AttackInfoByUserId { get; init; }
+    public ulong AllianceAttackShortInfo_GivenDamage { get; init; }
+    public ulong AllianceAttackShortInfo_SpentKeys { get; init; }
+    public ulong UserAllianceData_MaxSingleDamageByBossId { get; init; }
+    public ulong UserAllianceData_RewardInfo { get; init; }
+    public ulong UserAllianceBossRewardInfo_RewardsByBossId { get; init; }
+    public ulong UserAllianceData_HydraData { get; init; }
+    public ulong UserAllianceHydraData_MaxSingleDamage { get; init; }
+    public ulong UserAllianceData_ChimeraData { get; init; }
+    public ulong UserAllianceChimeraData_MaxSingleDamage { get; init; }
 
     // Global Events
     public ulong GlobalEventsWrapper_DataJson { get; init; }
@@ -167,6 +205,7 @@ public sealed class RaidMetadataOffsets
             AppModelTypeDefIndex = appModelIndex,
             AppModel_UserWrapper = FieldOffset("Client.Model.AppModel", "_userWrapper"),
 
+            UserWrapper_User = TryFieldOffset("Client.Model.Guard.UserWrapper", "User"),
             UserWrapper_Social = FieldOffset("Client.Model.Guard.UserWrapper", "Social"),
             UserWrapper_Account = FieldOffset("Client.Model.Guard.UserWrapper", "Account"),
             UserWrapper_Heroes = FieldOffset("Client.Model.Guard.UserWrapper", "Heroes"),
@@ -175,10 +214,12 @@ public sealed class RaidMetadataOffsets
             UserWrapper_Shards = FieldOffset("Client.Model.Guard.UserWrapper", "Shards"),
             UserWrapper_Inbox = FieldOffset("Client.Model.Guard.UserWrapper", "Inbox"),
             UserWrapper_Quests = FieldOffset("Client.Model.Guard.UserWrapper", "Quests"),
+            UserWrapper_Alliance = TryFieldOffset("Client.Model.Guard.UserWrapper", "Alliance"),
             UserWrapper_GlobalEvents = FieldOffset("Client.Model.Guard.UserWrapper", "GlobalEvents"),
             UserWrapper_DoomTower = FieldOffset("Client.Model.Guard.UserWrapper", "DoomTower"),
             UserWrapper_UserGameSettings = FieldOffset("Client.Model.Guard.UserWrapper", "UserGameSettings"),
 
+            User_Id = TryFieldOffset("Client.Model.Gameplay.User.User", "Id"),
             SocialWrapper_SocialData = FieldOffset("Client.Model.Gameplay.Social.SocialWrapper", "SocialData"),
             UserSocialData_PlariumGlobalId = FieldOffset("Client.Model.Gameplay.Social.Data.UserSocialData", "PlariumGlobalId"),
 
@@ -253,11 +294,45 @@ public sealed class RaidMetadataOffsets
             QuestState_QuestId = FieldOffset("SharedModel.Meta.Quests.Data.QuestState", "QuestId"),
             QuestState_PrizeGiven = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "PrizeGiven"),
             QuestState_StateId = FieldOffset("SharedModel.Meta.Quests.Data.QuestState", "StateId"),
+            QuestState_Prize = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "Prize"),
+            QuestState_Prizes = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "Prizes"),
             QuestState_PeriodicQuestGroupId = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "PeriodicQuestGroupId"),
             QuestState_AdvancedDailyTypeId = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "AdvancedDailyTypeId"),
             Quest_CategoryId = FieldOffset("SharedModel.Meta.Quests.Data.Quest", "CategoryId"),
             Quest_Name = FieldOffset("SharedModel.Meta.Quests.Data.Quest", "Name"),
             Quest_Description = TryFieldOffset("SharedModel.Meta.Quests.Data.Quest", "Description"),
+            Quest_Prize = TryFieldOffset("SharedModel.Meta.Quests.Data.Quest", "Prize"),
+            Quest_Prizes = TryFieldOffset("SharedModel.Meta.Quests.Data.Quest", "Prizes"),
+
+            AllianceWrapper_Alliance = TryFieldOffset("Client.Model.Gameplay.Alliance.AllianceWrapper", "Alliance"),
+            AllianceWrapper_UserAllianceData = TryFieldOffset("Client.Model.Gameplay.Alliance.AllianceWrapper", "UserAllianceData"),
+            Alliance_Name = TryFieldOffset("Client.Model.Gameplay.Alliance.Data.Alliance", "Name"),
+            Alliance_GameData = TryFieldOffset("Client.Model.Gameplay.Alliance.Data.Alliance", "GameData"),
+            AllianceGameData_BossData = TryFieldOffset("SharedModel.Meta.Alliances.AllianceGameData", "BossData"),
+            AllianceGameData_HydraData = TryFieldOffset("SharedModel.Meta.Alliances.AllianceGameData", "HydraData"),
+            AllianceGameData_ChimeraData = TryFieldOffset("SharedModel.Meta.Alliances.AllianceGameData", "ChimeraData"),
+            AllianceBossData_Bosses = TryFieldOffset("SharedModel.Meta.Alliances.Boss.AllianceBossData", "Bosses"),
+            AllianceBoss_Id = TryFieldOffset("SharedModel.Meta.Alliances.Boss.AllianceBoss", "Id"),
+            AllianceBoss_HealthLeft = TryFieldOffset("SharedModel.Meta.Alliances.Boss.AllianceBoss", "HealthLeft"),
+            AllianceBoss_Element = TryFieldOffset("SharedModel.Meta.Alliances.Boss.AllianceBoss", "Element"),
+            AllianceBoss_AttackInfoByUserId = TryFieldOffset("SharedModel.Meta.Alliances.Boss.AllianceBoss", "AttackInfoByUserId"),
+            AllianceHydraData_Hydras = TryFieldOffset("SharedModel.Meta.Alliances.Hydra.AllianceHydraData", "Hydras"),
+            AllianceHydra_Difficulty = TryFieldOffset("SharedModel.Meta.Alliances.Hydra.AllianceHydra", "Difficulty"),
+            AllianceHydra_HealthLeft = TryFieldOffset("SharedModel.Meta.Alliances.Hydra.AllianceHydra", "HealthLeft"),
+            AllianceHydra_AttackInfoByUserId = TryFieldOffset("SharedModel.Meta.Alliances.Hydra.AllianceHydra", "AttackInfoByUserId"),
+            AllianceChimeraData_Chimeras = TryFieldOffset("SharedModel.Meta.Alliances.Chimera.AllianceChimeraData", "Chimeras"),
+            AllianceChimera_Difficulty = TryFieldOffset("SharedModel.Meta.Alliances.Chimera.AllianceChimera", "Difficulty"),
+            AllianceChimera_HealthLeft = TryFieldOffset("SharedModel.Meta.Alliances.Chimera.AllianceChimera", "HealthLeft"),
+            AllianceChimera_AttackInfoByUserId = TryFieldOffset("SharedModel.Meta.Alliances.Chimera.AllianceChimera", "AttackInfoByUserId"),
+            AllianceAttackShortInfo_GivenDamage = TryFieldOffset("SharedModel.Meta.Alliances.AllianceAttackShortInfo", "GivenDamage"),
+            AllianceAttackShortInfo_SpentKeys = TryFieldOffset("SharedModel.Meta.Alliances.AllianceAttackShortInfo", "SpentKeys"),
+            UserAllianceData_MaxSingleDamageByBossId = TryFieldOffset("SharedModel.Meta.Alliances.UserAllianceData", "MaxSingleDamageByBossId"),
+            UserAllianceData_RewardInfo = TryFieldOffset("SharedModel.Meta.Alliances.UserAllianceData", "RewardInfo"),
+            UserAllianceBossRewardInfo_RewardsByBossId = TryFieldOffset("SharedModel.Meta.Alliances.UserAllianceBossRewardInfo", "RewardsByBossId"),
+            UserAllianceData_HydraData = TryFieldOffset("SharedModel.Meta.Alliances.UserAllianceData", "HydraData"),
+            UserAllianceHydraData_MaxSingleDamage = TryFieldOffset("SharedModel.Meta.Alliances.Hydra.UserAllianceHydraData", "MaxSingleDamageByHydraDifficulty"),
+            UserAllianceData_ChimeraData = TryFieldOffset("SharedModel.Meta.Alliances.UserAllianceData", "ChimeraData"),
+            UserAllianceChimeraData_MaxSingleDamage = TryFieldOffset("SharedModel.Meta.Alliances.Chimera.UserAllianceChimeraData", "MaxSingleDamageByChimeraDifficulty"),
 
             GlobalEventsWrapper_DataJson = FieldOffset("Client.Model.Gameplay.GlobalEvents.GlobalEventsWrapper", "DataJson"),
 
@@ -297,6 +372,19 @@ public sealed class LiveHeroEntry
     public int BooksInvested { get; set; }
 }
 
+public sealed class LiveQuestRewardInfo
+{
+    public int Energy { get; set; }
+    public int EnergyRefills { get; set; }
+    public int CbKeys { get; set; }
+    public int FwKeys { get; set; }
+    public int DtSilverKeys { get; set; }
+    public int ArenaRefills { get; set; }
+    public int TtaRefills { get; set; }
+    public int Gems { get; set; }
+    public List<string> Labels { get; set; } = new();
+}
+
 public sealed class LiveQuestEntry
 {
     public int QuestId { get; set; }
@@ -307,11 +395,34 @@ public sealed class LiveQuestEntry
     public bool Completed { get; set; }
     public bool ReadyToClaim { get; set; }
     public bool Claimed { get; set; }
+    public LiveQuestRewardInfo Rewards { get; set; } = new();
+}
+
+public sealed class LiveBossTierProgress
+{
+    public int DifficultyId { get; set; }
+    public string DifficultyName { get; set; } = "";
+    public long DamageDealt { get; set; }
+    public int KeysSpent { get; set; }
+    public long HealthLeft { get; set; }
+    public bool BossDowned { get; set; }
+    public string Affinity { get; set; } = "Void";
+    public long BestSingleKeyDamage { get; set; }
+}
+
+public sealed class LiveClanProgressData
+{
+    public string ClanName { get; set; } = "";
+    public int UnclaimedDemonLordChests { get; set; }
+    public List<LiveBossTierProgress> DemonLord { get; set; } = new();
+    public List<LiveBossTierProgress> Hydra { get; set; } = new();
+    public List<LiveBossTierProgress> Chimera { get; set; } = new();
 }
 
 public sealed class LiveRaidSnapshot
 {
     public string AccountName { get; set; } = "";
+    public long UserId { get; set; }
     public long PlariumGlobalId { get; set; }
     public int AccountLevel { get; set; }
     public long AccountPower { get; set; }
@@ -328,6 +439,7 @@ public sealed class LiveRaidSnapshot
     public bool GearBacklogScanned { get; set; }
     public List<LiveQuestEntry> Quests { get; set; } = new();
     public int AdvancedDailyCumulative { get; set; }
+    public LiveClanProgressData? ClanProgress { get; set; }
     public string? GlobalEventsDataJson { get; set; }
     public Dictionary<int, int> DoomTowerStageIndicator { get; set; } = new();
     public int DoomTowerSeenSecretChambers { get; set; }
@@ -379,6 +491,13 @@ public static class RaidLiveExtractor
         // 1. Identity
         try
         {
+            if (off.UserWrapper_User > 0 && off.User_Id > 0)
+            {
+                ulong userObj = mem.ReadUInt64(userWrapper + off.UserWrapper_User);
+                if (userObj >= 0x10000)
+                    snap.UserId = mem.ReadInt64(userObj + off.User_Id);
+            }
+
             ulong socialWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Social);
             if (socialWrapper >= 0x10000)
             {
@@ -671,6 +790,72 @@ public static class RaidLiveExtractor
                 ulong qData = mem.ReadUInt64(qWrapper + off.QuestWrapper_QuestData);
                 var qDefMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(qWrapper + off.QuestWrapper_Quests), 5000);
 
+                void AccumulatePrize(ulong prizePtr, LiveQuestRewardInfo rw)
+                {
+                    if (prizePtr < 0x10000) return;
+                    try
+                    {
+                        ulong resPtr = mem.ReadUInt64(prizePtr + off.UserPrize_Resources);
+                        if (resPtr >= 0x10000)
+                        {
+                            var resMap = mem.ReadDictionaryIntDouble(mem.ReadUInt64(resPtr + off.Resources_RawValues), 64);
+                            foreach (var (rId, rVal) in resMap)
+                            {
+                                int amt = (int)Math.Round(rVal);
+                                if (amt <= 0) continue;
+                                if (rId == 1) rw.Energy += amt;
+                                else if (rId == 4) rw.Gems += amt;
+                                else if (rId == 300) rw.CbKeys += amt;
+                                else if (rId == 701) rw.DtSilverKeys += amt;
+                                else if (rId is >= 501 and <= 516) rw.FwKeys += amt;
+                            }
+                        }
+                        var bmMap = mem.ReadDictionaryIntInt(mem.ReadUInt64(prizePtr + off.UserPrize_BlackMarketItems), 64);
+                        foreach (var (bId, bVal) in bmMap)
+                        {
+                            if (bVal <= 0) continue;
+                            if (bId == 1) rw.EnergyRefills += bVal;
+                            else if (bId == 2) rw.ArenaRefills += bVal;
+                            else if (bId == 3) rw.TtaRefills += bVal;
+                        }
+                    }
+                    catch { }
+                }
+
+                LiveQuestRewardInfo ReadQuestRewards(int qId, ulong statePtr)
+                {
+                    var rw = new LiveQuestRewardInfo();
+                    // Prefer QuestState.Prize/Prizes (live rolled rewards), fall back to Quest definition Prize/Prizes
+                    if (statePtr >= 0x10000)
+                    {
+                        if (off.QuestState_Prize > 0) AccumulatePrize(mem.ReadUInt64(statePtr + off.QuestState_Prize), rw);
+                        if (off.QuestState_Prizes > 0)
+                        {
+                            foreach (ulong pPtr in mem.ReadListPointers(mem.ReadUInt64(statePtr + off.QuestState_Prizes), 10))
+                                AccumulatePrize(pPtr, rw);
+                        }
+                    }
+                    bool hasAny = rw.Energy > 0 || rw.EnergyRefills > 0 || rw.CbKeys > 0 || rw.FwKeys > 0 || rw.DtSilverKeys > 0 || rw.ArenaRefills > 0 || rw.TtaRefills > 0 || rw.Gems > 0;
+                    if (!hasAny && qDefMap.TryGetValue(qId, out ulong qDefPtr) && qDefPtr >= 0x10000)
+                    {
+                        if (off.Quest_Prize > 0) AccumulatePrize(mem.ReadUInt64(qDefPtr + off.Quest_Prize), rw);
+                        if (off.Quest_Prizes > 0)
+                        {
+                            foreach (ulong pPtr in mem.ReadListPointers(mem.ReadUInt64(qDefPtr + off.Quest_Prizes), 10))
+                                AccumulatePrize(pPtr, rw);
+                        }
+                    }
+                    if (rw.EnergyRefills > 0) rw.Labels.Add($"+{rw.EnergyRefills}x Energy Refill");
+                    if (rw.Energy > 0) rw.Labels.Add($"+{rw.Energy} Energy");
+                    if (rw.CbKeys > 0) rw.Labels.Add($"+{rw.CbKeys} CB Key");
+                    if (rw.FwKeys > 0) rw.Labels.Add($"+{rw.FwKeys} FW Keys");
+                    if (rw.DtSilverKeys > 0) rw.Labels.Add($"+{rw.DtSilverKeys} DT Silver Keys");
+                    if (rw.ArenaRefills > 0) rw.Labels.Add($"+{rw.ArenaRefills} Arena Refill");
+                    if (rw.TtaRefills > 0) rw.Labels.Add($"+{rw.TtaRefills} Tag Refill");
+                    if (rw.Gems > 0) rw.Labels.Add($"+{rw.Gems} Gems");
+                    return rw;
+                }
+
                 (int catId, string name, string desc) ReadQuestMeta(int qId)
                 {
                     if (!qDefMap.TryGetValue(qId, out ulong qDefPtr) || qDefPtr < 0x10000)
@@ -738,9 +923,10 @@ public static class RaidLiveExtractor
                                         bool completed = pStateId >= 15;
 
                                         // Cross-check underlying QuestState if linked
+                                        ulong innerQs = 0;
                                         if (off.UserPeriodicQuestStateData_QuestState > 0)
                                         {
-                                            ulong innerQs = mem.ReadUInt64(pStatePtr + off.UserPeriodicQuestStateData_QuestState);
+                                            innerQs = mem.ReadUInt64(pStatePtr + off.UserPeriodicQuestStateData_QuestState);
                                             if (innerQs >= 0x10000)
                                             {
                                                 int stId = mem.ReadInt32(innerQs + off.QuestState_StateId);
@@ -755,6 +941,7 @@ public static class RaidLiveExtractor
                                         }
 
                                         var (catId, qName, qDesc) = ReadQuestMeta(qId);
+                                        var qRewards = ReadQuestRewards(qId, innerQs);
                                         seenPeriodicIds.Add(qId);
                                         snap.Quests.Add(new LiveQuestEntry
                                         {
@@ -766,6 +953,7 @@ public static class RaidLiveExtractor
                                             Completed = completed,
                                             ReadyToClaim = readyToClaim,
                                             Claimed = claimed,
+                                            Rewards = qRewards,
                                         });
                                     }
                                 }
@@ -803,6 +991,7 @@ public static class RaidLiveExtractor
                                 Completed = completed,
                                 ReadyToClaim = completed && !prizeGiven,
                                 Claimed = completed && prizeGiven,
+                                Rewards = ReadQuestRewards(qId, stPtr),
                             });
                         }
                         else if (catId == 3) // Fallback Periodic quest if not already captured by PeriodicData
@@ -825,6 +1014,7 @@ public static class RaidLiveExtractor
                                 Completed = completed,
                                 ReadyToClaim = completed && !prizeGiven,
                                 Claimed = completed && prizeGiven,
+                                Rewards = ReadQuestRewards(qId, stPtr),
                             });
                         }
                     }
@@ -865,6 +1055,200 @@ public static class RaidLiveExtractor
             }
         }
         catch { }
+
+        // 10. Live Clan Bosses (Demon Lord NM/UNM, Hydra, Chimera damage, affinity, downed status & PB)
+        try
+        {
+            if (off.UserWrapper_Alliance > 0 && off.AllianceWrapper_Alliance > 0)
+            {
+                ulong allianceWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Alliance);
+                if (allianceWrapper >= 0x10000)
+                {
+                    var clan = new LiveClanProgressData();
+                    var dlBest = new Dictionary<int, long>();
+                    var hyBest = new Dictionary<int, long>();
+                    var chBest = new Dictionary<int, long>();
+
+                    ulong userAllPtr = off.AllianceWrapper_UserAllianceData > 0
+                        ? mem.ReadUInt64(allianceWrapper + off.AllianceWrapper_UserAllianceData)
+                        : 0;
+                    if (userAllPtr >= 0x10000)
+                    {
+                        if (off.UserAllianceData_MaxSingleDamageByBossId > 0)
+                            dlBest = mem.ReadDictionaryIntLong(mem.ReadUInt64(userAllPtr + off.UserAllianceData_MaxSingleDamageByBossId), 16);
+
+                        if (off.UserAllianceData_RewardInfo > 0 && off.UserAllianceBossRewardInfo_RewardsByBossId > 0)
+                        {
+                            ulong rwInfoPtr = mem.ReadUInt64(userAllPtr + off.UserAllianceData_RewardInfo);
+                            if (rwInfoPtr >= 0x10000)
+                            {
+                                var rwByBoss = mem.ReadDictionaryIntPointer(mem.ReadUInt64(rwInfoPtr + off.UserAllianceBossRewardInfo_RewardsByBossId), 16);
+                                int unclaimed = 0;
+                                foreach (var (_, listPtr) in rwByBoss)
+                                    unclaimed += mem.ReadListPointers(listPtr, 16).Count;
+                                clan.UnclaimedDemonLordChests = unclaimed;
+                            }
+                        }
+
+                        if (off.UserAllianceData_HydraData > 0 && off.UserAllianceHydraData_MaxSingleDamage > 0)
+                        {
+                            ulong uHy = mem.ReadUInt64(userAllPtr + off.UserAllianceData_HydraData);
+                            if (uHy >= 0x10000)
+                                hyBest = mem.ReadDictionaryIntLong(mem.ReadUInt64(uHy + off.UserAllianceHydraData_MaxSingleDamage), 16);
+                        }
+
+                        if (off.UserAllianceData_ChimeraData > 0 && off.UserAllianceChimeraData_MaxSingleDamage > 0)
+                        {
+                            ulong uCh = mem.ReadUInt64(userAllPtr + off.UserAllianceData_ChimeraData);
+                            if (uCh >= 0x10000)
+                                chBest = mem.ReadDictionaryIntLong(mem.ReadUInt64(uCh + off.UserAllianceChimeraData_MaxSingleDamage), 16);
+                        }
+                    }
+
+                    ulong alliancePtr = mem.ReadUInt64(allianceWrapper + off.AllianceWrapper_Alliance);
+                    if (alliancePtr >= 0x10000)
+                    {
+                        if (off.Alliance_Name > 0)
+                            clan.ClanName = mem.ReadManagedString(mem.ReadUInt64(alliancePtr + off.Alliance_Name));
+
+                        ulong gameDataPtr = off.Alliance_GameData > 0 ? mem.ReadUInt64(alliancePtr + off.Alliance_GameData) : 0;
+                        if (gameDataPtr >= 0x10000)
+                        {
+                            string ElemName(int e) => e switch { 1 => "Magic", 2 => "Force", 3 => "Spirit", 4 => "Void", _ => "Void" };
+                            bool TryFindUserEntry(Dictionary<long, ulong> dict, out ulong ptr)
+                            {
+                                if (snap.UserId > 0 && dict.TryGetValue(snap.UserId, out ptr)) return true;
+                                if (snap.PlariumGlobalId > 0 && dict.TryGetValue(snap.PlariumGlobalId, out ptr)) return true;
+                                ptr = 0;
+                                return false;
+                            }
+
+                            // 10a. Demon Lord (Easy=0..UNM=5)
+                            if (off.AllianceGameData_BossData > 0 && off.AllianceBossData_Bosses > 0)
+                            {
+                                ulong bossDataPtr = mem.ReadUInt64(gameDataPtr + off.AllianceGameData_BossData);
+                                if (bossDataPtr >= 0x10000)
+                                {
+                                    foreach (ulong bPtr in mem.ReadListPointers(mem.ReadUInt64(bossDataPtr + off.AllianceBossData_Bosses), 12))
+                                    {
+                                        int bId = mem.ReadInt32(bPtr + off.AllianceBoss_Id);
+                                        int hpLeft = mem.ReadInt32(bPtr + off.AllianceBoss_HealthLeft);
+                                        int elemId = off.AllianceBoss_Element > 0 ? mem.ReadInt32(bPtr + off.AllianceBoss_Element) : 4;
+                                        long dmg = 0;
+                                        int keys = 0;
+                                        if (off.AllianceBoss_AttackInfoByUserId > 0)
+                                        {
+                                            var atkMap = mem.ReadDictionaryLongPointer(mem.ReadUInt64(bPtr + off.AllianceBoss_AttackInfoByUserId), 64);
+                                            if (TryFindUserEntry(atkMap, out ulong infoPtr))
+                                            {
+                                                dmg = mem.ReadInt64(infoPtr + off.AllianceAttackShortInfo_GivenDamage);
+                                                keys = mem.ReadInt32(infoPtr + off.AllianceAttackShortInfo_SpentKeys);
+                                            }
+                                        }
+                                        string dName = bId switch { 0 => "Easy", 1 => "Normal", 2 => "Hard", 3 => "Brutal", 4 => "Nightmare", 5 => "Ultra-Nightmare", _ => $"Boss#{bId}" };
+                                        clan.DemonLord.Add(new LiveBossTierProgress
+                                        {
+                                            DifficultyId = bId,
+                                            DifficultyName = dName,
+                                            DamageDealt = dmg,
+                                            KeysSpent = keys,
+                                            HealthLeft = hpLeft,
+                                            BossDowned = hpLeft <= 0,
+                                            Affinity = ElemName(elemId),
+                                            BestSingleKeyDamage = dlBest.GetValueOrDefault(bId, 0),
+                                        });
+                                    }
+                                }
+                            }
+
+                            // 10b. Hydra (Normal=0..Nightmare=3)
+                            if (off.AllianceGameData_HydraData > 0 && off.AllianceHydraData_Hydras > 0)
+                            {
+                                ulong hyDataPtr = mem.ReadUInt64(gameDataPtr + off.AllianceGameData_HydraData);
+                                if (hyDataPtr >= 0x10000)
+                                {
+                                    foreach (ulong hPtr in mem.ReadListPointers(mem.ReadUInt64(hyDataPtr + off.AllianceHydraData_Hydras), 8))
+                                    {
+                                        int diff = mem.ReadInt32(hPtr + off.AllianceHydra_Difficulty);
+                                        long hpLeft = mem.ReadInt64(hPtr + off.AllianceHydra_HealthLeft);
+                                        long totalDmg = 0;
+                                        int keys = 0;
+                                        if (off.AllianceHydra_AttackInfoByUserId > 0)
+                                        {
+                                            var atkMap = mem.ReadDictionaryLongPointer(mem.ReadUInt64(hPtr + off.AllianceHydra_AttackInfoByUserId), 64);
+                                            if (TryFindUserEntry(atkMap, out ulong listPtr))
+                                            {
+                                                foreach (ulong infoPtr in mem.ReadListPointers(listPtr, 10))
+                                                {
+                                                    totalDmg += mem.ReadInt64(infoPtr + off.AllianceAttackShortInfo_GivenDamage);
+                                                    int sk = mem.ReadInt32(infoPtr + off.AllianceAttackShortInfo_SpentKeys);
+                                                    keys += sk > 0 ? sk : 1;
+                                                }
+                                            }
+                                        }
+                                        string dName = diff switch { 0 => "Normal", 1 => "Hard", 2 => "Brutal", 3 => "Nightmare", _ => $"Hydra#{diff}" };
+                                        clan.Hydra.Add(new LiveBossTierProgress
+                                        {
+                                            DifficultyId = diff,
+                                            DifficultyName = dName,
+                                            DamageDealt = totalDmg,
+                                            KeysSpent = keys,
+                                            HealthLeft = hpLeft,
+                                            BossDowned = hpLeft <= 0,
+                                            BestSingleKeyDamage = hyBest.GetValueOrDefault(diff, 0),
+                                        });
+                                    }
+                                }
+                            }
+
+                            // 10c. Chimera (Easy=1..UNM=6)
+                            if (off.AllianceGameData_ChimeraData > 0 && off.AllianceChimeraData_Chimeras > 0)
+                            {
+                                ulong chDataPtr = mem.ReadUInt64(gameDataPtr + off.AllianceGameData_ChimeraData);
+                                if (chDataPtr >= 0x10000)
+                                {
+                                    foreach (ulong cPtr in mem.ReadListPointers(mem.ReadUInt64(chDataPtr + off.AllianceChimeraData_Chimeras), 12))
+                                    {
+                                        int diff = mem.ReadInt32(cPtr + off.AllianceChimera_Difficulty);
+                                        long hpLeft = mem.ReadInt64(cPtr + off.AllianceChimera_HealthLeft);
+                                        long totalDmg = 0;
+                                        int keys = 0;
+                                        if (off.AllianceChimera_AttackInfoByUserId > 0)
+                                        {
+                                            var atkMap = mem.ReadDictionaryLongPointer(mem.ReadUInt64(cPtr + off.AllianceChimera_AttackInfoByUserId), 64);
+                                            if (TryFindUserEntry(atkMap, out ulong listPtr))
+                                            {
+                                                foreach (ulong infoPtr in mem.ReadListPointers(listPtr, 10))
+                                                {
+                                                    totalDmg += mem.ReadInt64(infoPtr + off.AllianceAttackShortInfo_GivenDamage);
+                                                    int sk = mem.ReadInt32(infoPtr + off.AllianceAttackShortInfo_SpentKeys);
+                                                    keys += sk > 0 ? sk : 1;
+                                                }
+                                            }
+                                        }
+                                        string dName = diff switch { 1 => "Easy", 2 => "Normal", 3 => "Hard", 4 => "Brutal", 5 => "Nightmare", 6 => "Ultra-Nightmare", _ => $"Chimera#{diff}" };
+                                        clan.Chimera.Add(new LiveBossTierProgress
+                                        {
+                                            DifficultyId = diff,
+                                            DifficultyName = dName,
+                                            DamageDealt = totalDmg,
+                                            KeysSpent = keys,
+                                            HealthLeft = hpLeft,
+                                            BossDowned = hpLeft <= 0,
+                                            BestSingleKeyDamage = chBest.GetValueOrDefault(diff, 0),
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (clan.DemonLord.Count > 0 || clan.Hydra.Count > 0 || clan.Chimera.Count > 0 || !string.IsNullOrEmpty(clan.ClanName))
+                        snap.ClanProgress = clan;
+                }
+            }
+        }
+        catch (Exception ex) { snap.Warnings.Add($"ClanBoss: {ex.Message}"); }
 
         return snap;
     }

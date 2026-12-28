@@ -746,7 +746,102 @@ function renderDashboard(plan) {
         </div>
 
         ${(() => {
+          const cb = plan.liveDynamics?.clanBoss;
+          if (!cb || !cb.synced) return "";
+          const dlToShow = (cb.demonLord || []).filter(b => b.damage > 0 || b.best_1key_m >= 5 || b.difficulty_id >= 4).slice(0, 4);
+          const hyToShow = (cb.hydra || []).filter(b => b.damage > 0 || b.best_1key_m > 0);
+          const chToShow = (cb.chimera || []).filter(b => b.damage > 0 || b.best_1key_m > 0);
+          const hdrBadgeCls = cb.unclaimedDlChests > 0 ? "gold" : (cb.bothTopLocked ? "pass" : cb.needsExtraCbKey ? "fail" : "info");
+          const hdrBadgeTxt = cb.unclaimedDlChests > 0
+            ? `${cb.unclaimedDlChests} UNCLAIMED CHEST${cb.unclaimedDlChests > 1 ? "S" : ""}`
+            : (cb.bothTopLocked ? "UNM & NM LOCKED ✓" : cb.needsExtraCbKey ? "KEY RESCUE NEEDED" : "LIVE • CLAN BOSSES");
+          return `
+            <div class="card section-gap">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Live Clan Boss Chests${cb.clanName ? ` — ${esc(cb.clanName)}` : ""}</h2>
+                  <p class="card-subtitle">${esc(cb.dlSummary || "Live Demon Lord, Hydra & Chimera chest progress")}</p>
+                </div>
+                <span class="badge ${hdrBadgeCls}">${esc(hdrBadgeTxt)}</span>
+              </div>
+
+              ${dlToShow.length > 0 ? `
+                <div style="display:grid;gap:8px;margin-bottom:${(hyToShow.length || chToShow.length) ? "12px" : "0"};">
+                  ${dlToShow.map(b => {
+                    const pct = b.top_threshold_m > 0 ? Math.min(100, Math.round((b.damage_m / b.top_threshold_m) * 100)) : 0;
+                    const cls = b.top_chest_unlocked ? "pass" : (b.damage > 0 ? "gold" : "muted");
+                    const affCls = b.affinity === "Void" ? "void" : b.affinity === "Spirit" ? "pass" : b.affinity === "Force" ? "fail" : "info";
+                    return `
+                      <div style="padding:9px 11px;background:var(--bg-root);border:1px solid ${b.top_chest_unlocked ? "rgba(52,211,153,0.45)" : b.damage > 0 ? "rgba(245,185,66,0.45)" : "var(--border)"};border-radius:var(--radius-sm);">
+                        <div class="flex-between" style="gap:8px;flex-wrap:wrap;">
+                          <div class="flex-row" style="gap:6px;">
+                            <strong style="font-size:13px;">Demon Lord • ${esc(b.difficulty)}</strong>
+                            <span class="badge ${affCls}" style="font-size:10px;">${esc(b.affinity)}</span>
+                            ${b.boss_downed ? `<span class="badge pass" style="font-size:10px;">2× DOWNED</span>` : ""}
+                          </div>
+                          <div class="flex-row" style="gap:6px;">
+                            <span class="mono" style="font-size:12px;"><strong>${b.damage_m}M</strong> / ${b.top_threshold_m}M</span>
+                            <span class="badge ${cls}" style="font-size:10px;">
+                              ${b.top_chest_unlocked ? `${esc(b.chest_unlocked)} ✓` : b.damage > 0 ? `${esc(b.chest_unlocked)} (${b.damage_to_top_m}M to Top)` : "0 Keys Today"}
+                            </span>
+                          </div>
+                        </div>
+                        <div class="progress-track" style="margin:6px 0 4px;">
+                          <div class="progress-fill ${cls === "muted" ? "info" : cls}" style="width:${pct}%"></div>
+                        </div>
+                        <div class="flex-between muted-text" style="font-size:11px;">
+                          <span>Keys spent today: <strong class="mono">${b.keys_spent}</strong></span>
+                          <span>${b.best_1key_m > 0 ? `1-Key PB: <strong class="mono">${b.best_1key_m}M</strong>` : ""}</span>
+                        </div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              ` : ""}
+
+              ${(hyToShow.length > 0 || chToShow.length > 0) ? `
+                <div class="grid-2" style="gap:8px;">
+                  ${hyToShow.length > 0 ? `
+                    <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+                      <div class="flex-between" style="margin-bottom:5px;">
+                        <strong style="font-size:12px;">Hydra (This Week)</strong>
+                        <span class="badge ${cb.hydraTopChests > 0 ? "pass" : "muted"} mono" style="font-size:10px;">${store.db.account_snapshot?.hydra_keys_remaining ?? 0} keys left</span>
+                      </div>
+                      ${hyToShow.map(h => `
+                        <div class="flex-between" style="font-size:11.5px;padding:2px 0;">
+                          <span>${esc(h.difficulty)}${h.boss_downed ? " (2×)" : ""}</span>
+                          <span class="mono" style="color:${h.top_chest_unlocked ? "var(--status-pass)" : "var(--text-secondary)"};">
+                            ${h.damage_m}M / ${h.top_threshold_m}M ${h.top_chest_unlocked ? "✓" : ""}
+                          </span>
+                        </div>
+                      `).join("")}
+                    </div>
+                  ` : ""}
+                  ${chToShow.length > 0 ? `
+                    <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+                      <div class="flex-between" style="margin-bottom:5px;">
+                        <strong style="font-size:12px;">Chimera (This Week)</strong>
+                        <span class="badge ${cb.chimeraTopChests > 0 ? "pass" : "muted"} mono" style="font-size:10px;">${store.db.account_snapshot?.chimera_keys_remaining ?? 0} keys left</span>
+                      </div>
+                      ${chToShow.map(c => `
+                        <div class="flex-between" style="font-size:11.5px;padding:2px 0;">
+                          <span>${esc(c.difficulty)}${c.boss_downed ? " (2×)" : ""}</span>
+                          <span class="mono" style="color:${c.top_chest_unlocked ? "var(--status-pass)" : "var(--text-secondary)"};">
+                            ${c.damage_m}M / ${c.top_threshold_m}M ${c.top_chest_unlocked ? "✓" : ""}
+                          </span>
+                        </div>
+                      `).join("")}
+                    </div>
+                  ` : ""}
+                </div>
+              ` : ""}
+            </div>
+          `;
+        })()}
+
+        ${(() => {
           const lq = store.db.live_quests;
+          const qd = plan.liveDynamics?.questDynamics || {};
           const groups = Array.isArray(lq?.groups) ? lq.groups : [];
           if (!groups.length) return "";
           const totalClaimable = groups.reduce((s, g) => s + Number(g.readyToClaim || 0), 0);
@@ -756,6 +851,12 @@ function renderDashboard(plan) {
             .reduce((s, g) => s + Number(g.remaining || 0) + Number(g.readyToClaim || 0), 0);
           const advCum = lq.adv_cumulative || store.db.account_snapshot?.adv_quest_cumulative || 0;
           const aqCap = store.db.settings?.adv_quest_cap || 275;
+          const queuedPills = [
+            qd.pendingEnergyEq > 0 ? (qd.holdEnergyQuestClaim ? `HOLD +${qd.pendingEnergyEq}E (drain ≤${qd.safeDrainTargetForQuest}E first)` : `+${qd.pendingEnergyEq}E ready`) : "",
+            qd.pendingCbKeys > 0 ? `+${qd.pendingCbKeys} CB Key ready` : "",
+            qd.pendingFwKeys > 0 ? `+${qd.pendingFwKeys} FW Keys ready` : "",
+            qd.pendingDtSilver > 0 ? `+${qd.pendingDtSilver} DT Silver Keys ready` : ""
+          ].filter(Boolean);
           return `
             <div class="card section-gap">
               <div class="card-header">
@@ -767,9 +868,9 @@ function renderDashboard(plan) {
               </div>
 
               ${totalClaimable > 0 ? `
-                <div class="alert warn" style="margin-bottom:10px;">
-                  <div class="alert-title">Collect ${totalClaimable} Completed Quest Reward${totalClaimable > 1 ? "s" : ""} Before 00:00 UTC</div>
-                  <div class="alert-body">${esc(allClaimNames.join(" • "))}</div>
+                <div class="alert ${qd.holdEnergyQuestClaim ? "info" : "warn"}" style="margin-bottom:10px;">
+                  <div class="alert-title">${qd.holdEnergyQuestClaim ? `Completed Quests Ready — Hold Energy Claim Until ≤${qd.safeDrainTargetForQuest} E` : `Collect ${totalClaimable} Completed Quest Reward${totalClaimable > 1 ? "s" : ""} Before 00:00 UTC`}</div>
+                  <div class="alert-body">${esc(allClaimNames.join(" • "))}${queuedPills.length ? `<div style="margin-top:4px;font-weight:600;">Queued Rewards: ${esc(queuedPills.join(" • "))}</div>` : ""}</div>
                 </div>
               ` : ""}
 
@@ -798,7 +899,7 @@ function renderDashboard(plan) {
               </div>
 
               <details class="clean-drawer" style="margin-bottom:0;" ${dailyAdvRem > 0 ? "open" : ""}>
-                <summary><span>Quest Breakdown (Remaining &amp; Unclaimed)</span><span class="badge muted">${groups.reduce((s, g) => s + Number(g.remaining || 0), 0)} remaining</span></summary>
+                <summary><span>Quest Breakdown (Remaining &amp; Unclaimed Rewards)</span><span class="badge muted">${groups.reduce((s, g) => s + Number(g.remaining || 0), 0)} remaining</span></summary>
                 <div style="display:grid;gap:10px;margin-top:8px;">
                   ${groups.map(g => {
                     const qList = Array.isArray(g.quests) && g.quests.length > 0
@@ -815,12 +916,18 @@ function renderDashboard(plan) {
                         </div>
                         ${activeOnly.length === 0
                           ? `<div class="muted-text" style="font-size:12px;padding-left:6px;">All ${esc(g.group)} quests claimed ✓</div>`
-                          : activeOnly.map(q => `
-                              <div class="flex-between" style="padding:5px 8px;margin-bottom:4px;background:var(--bg-root);border:1px solid ${q.status === "ready_to_claim" ? "rgba(245,185,66,0.5)" : "var(--border)"};border-radius:6px;font-size:12.5px;">
+                          : activeOnly.map(q => {
+                              const rwLabels = q.rewards?.labels || q.reward_labels || [];
+                              return `
+                              <div class="flex-between" style="padding:5px 8px;margin-bottom:4px;background:var(--bg-root);border:1px solid ${q.status === "ready_to_claim" ? "rgba(245,185,66,0.5)" : "var(--border)"};border-radius:6px;font-size:12.5px;gap:8px;">
                                 <span>${esc(q.name)}${q.description && q.description !== q.name ? ` <span class="muted-text" style="font-size:11px;">— ${esc(q.description)}</span>` : ""}</span>
-                                <span class="badge ${q.status === "ready_to_claim" ? "gold" : "muted"}" style="font-size:10px;white-space:nowrap;">${q.status === "ready_to_claim" ? "CLAIM NOW" : "IN PROGRESS"}</span>
+                                <div class="flex-row" style="gap:5px;flex-shrink:0;">
+                                  ${rwLabels.length ? `<span class="badge info" style="font-size:10px;white-space:nowrap;">${esc(rwLabels.join(", "))}</span>` : ""}
+                                  <span class="badge ${q.status === "ready_to_claim" ? "gold" : "muted"}" style="font-size:10px;white-space:nowrap;">${q.status === "ready_to_claim" ? "CLAIM NOW" : "IN PROGRESS"}</span>
+                                </div>
                               </div>
-                            `).join("")}
+                            `;
+                            }).join("")}
                       </div>
                     `;
                   }).join("")}

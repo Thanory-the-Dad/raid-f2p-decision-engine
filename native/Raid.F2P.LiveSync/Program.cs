@@ -159,6 +159,11 @@ internal static class Program
         int aDone = s.Quests.Count(q => q.Group == "advanced" && q.Completed);
         int aTot = s.Quests.Count(q => q.Group == "advanced");
         Console.WriteLine($"  Quests    : Daily {dDone}/{dTot} | Advanced {aDone}/{aTot} (Cum {s.AdvancedDailyCumulative}) | Total {qDone}/{s.Quests.Count} | GlobalEventsJson: {(s.GlobalEventsDataJson?.Length ?? 0)} chars | DT Secret Rooms seen: {s.DoomTowerSeenSecretChambers}");
+        if (s.ClanProgress != null)
+        {
+            var dlSummary = string.Join(", ", s.ClanProgress.DemonLord.Where(b => b.DamageDealt > 0).Select(b => $"{b.DifficultyName} {b.DamageDealt / 1_000_000.0:F1}M ({b.Affinity}{(b.BossDowned ? " 2x" : "")})"));
+            Console.WriteLine($"  Clan Boss : {s.ClanProgress.ClanName} | Unclaimed DL Chests: {s.ClanProgress.UnclaimedDemonLordChests} | Today: {(string.IsNullOrEmpty(dlSummary) ? "No keys spent yet" : dlSummary)}");
+        }
         Console.WriteLine($"  Inbox     : {s.InboxItems.Count} total items | {inboxEnergyRefills} Energy Refills{(earliestEnergy != null ? $" (earliest expires in {earliestEnergy.HoursRemaining:F1}h)" : "")}");
     }
 }

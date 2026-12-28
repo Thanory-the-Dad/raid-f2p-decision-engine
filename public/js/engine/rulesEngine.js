@@ -1796,6 +1796,235 @@ export function evaluateAccountJourney(account, roster = [], utc = {}, readiness
   };
 }
 
+export function evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveCbKeys, unlocked) {
+  const cp = db.live_clan_progress || null;
+  const lq = db.live_quests || null;
+  const pending = lq?.pending_rewards || {};
+  const remaining = lq?.remaining_rewards || {};
+
+  const dlList = Array.isArray(cp?.demon_lord) ? cp.demon_lord : [];
+  const hyList = Array.isArray(cp?.hydra) ? cp.hydra : [];
+  const chList = Array.isArray(cp?.chimera) ? cp.chimera : [];
+
+  const unm = dlList.find(b => b.difficulty_id === 5) || null;
+  const nm = dlList.find(b => b.difficulty_id === 4) || null;
+  const brutal = dlList.find(b => b.difficulty_id === 3) || null;
+
+  const cbKeys = Number(liveCbKeys?.keys ?? account.cb_keys_remaining ?? 0);
+  const keysRegenBeforeReset = Math.floor((utc.msToCbReset || 0) / (6 * 3600 * 1000));
+  const naturalKeysLeftToday = cbKeys + keysRegenBeforeReset;
+
+  const unmLocked = Boolean(unm?.top_chest_unlocked);
+  const nmLocked = Boolean(nm?.top_chest_unlocked);
+  const brutalLocked = Boolean(brutal?.top_chest_unlocked);
+  const bothTopLocked = unmLocked && nmLocked;
+  const hasLiveDl = dlList.length > 0;
+  const canDoUnm = Boolean(unm && (unm.best_1key_m >= 18 || unm.damage > 0));
+
+  const unmInProgressGap = Boolean(unm && unm.damage > 0 && !unmLocked);
+  const nmInProgressGap = Boolean(nm && nm.damage > 0 && !nmLocked);
+
+  const questCbKeyPending = Number(pending.cb_keys || 0) > 0;
+  const questCbKeyRemaining = Number(remaining.cb_keys || 0) > 0;
+  const questCbKeyAvailable = questCbKeyPending || questCbKeyRemaining;
+
+  // Determine if an extra CB key (Advanced Quest or 100 Gems) is needed to rescue a top chest before CB reset
+  const needsExtraCbKey = Boolean(
+    hasLiveDl &&
+    (unmInProgressGap || nmInProgressGap) &&
+    naturalKeysLeftToday === 0
+  );
+  const rescueTarget = unmInProgressGap ? unm : (nmInProgressGap ? nm : null);
+  const rescueShortfallM = rescueTarget ? Number(rescueTarget.damage_to_top_m || 0) : 0;
+  const gemKeyPositiveEv = Boolean(
+    needsExtraCbKey &&
+    !questCbKeyAvailable &&
+    unmInProgressGap &&
+    rescueShortfallM > 0 &&
+    rescueShortfallM <= Math.max(25, Number(unm?.best_1key_m || 35))
+  );
+
+  // Determine dynamic Demon Lord recommendation
+  let dlMode = "standard"; // standard | finish_unm | finish_nm | rescue_key | spare_brutal | all_done
+  let dlSummary = "";
+  if (hasLiveDl) {
+    if (bothTopLocked && cbKeys === 0) {
+      dlMode = "all_done";
+      dlSummary = `UNM (${unm.damage_m}M ✓) & NM (${nm.damage_m}M ✓) top chests locked today${brutalLocked ? ` • Brutal (${brutal.damage_m}M ✓)` : ""}!`;
+    } else if (bothTopLocked && cbKeys >= 1) {
+      dlMode = "spare_brutal";
+      dlSummary = `UNM ✓ & NM ✓ top chests locked! You have ${cbKeys} spare key${cbKeys > 1 ? "s" : ""} — hit Brutal${brutal?.damage_m ? ` (${brutal.damage_m}M/${brutal.top_threshold_m}M)` : ""} for a bonus 3rd chest or complete CB-with-Rare quest.`;
+    } else if (needsExtraCbKey && rescueTarget) {
+      dlMode = "rescue_key";
+      dlSummary = `${rescueTarget.difficulty} is at ${rescueTarget.damage_m}M / ${rescueTarget.top_threshold_m}M (${rescueShortfallM}M short of ${rescueTarget.difficulty === "Ultra-Nightmare" ? "Transcendent" : "Ultimate"} top chest) with 0 natural keys left before reset!`;
+    } else if (unmInProgressGap) {
+      dlMode = "finish_unm";
+      dlSummary = `UNM in progress: ${unm.damage_m}M / ${unm.top_threshold_m}M (${unm.damage_to_top_m}M left for Transcendent • ${unm.affinity} affinity${unm.boss_downed ? " • Clan Downed 2×!" : ""}).`;
+    } else if (nmInProgressGap) {
+      dlMode = "finish_nm";
+      dlSummary = `NM in progress: ${nm.damage_m}M / ${nm.top_threshold_m}M (${nm.damage_to_top_m}M left for Ultimate • ${nm.affinity} affinity${nm.boss_downed ? " • Clan Downed 2×!" : ""}).`;
+    } else if (canDoUnm && !unmLocked) {
+      dlSummary = `UNM 0/${unm.top_threshold_m}M (${unm.affinity}${unm.boss_downed ? " • 2× Downed" : ""}) • NM ${nm ? `${nm.damage_m}/${nm.top_threshold_m}M` : "—"} • ${cbKeys} key${cbKeys === 1 ? "" : "s"} ready.`;
+    } else if (nm && !nmLocked) {
+      dlSummary = `NM ${nm.damage_m}/${nm.top_threshold_m}M (${nm.affinity}${nm.boss_downed ? " • 2× Downed" : ""}) • ${cbKeys} key${cbKeys === 1 ? "" : "s"} ready.`;
+    }
+  }
+
+  // Hydra & Chimera weekly top chest counts
+  const hydraTopChests = hyList.filter(h => h.top_chest_unlocked).length;
+  const hydraActiveTiers = hyList.filter(h => h.damage > 0);
+  const chimeraTopChests = chList.filter(c => c.top_chest_unlocked).length;
+  const chimeraActiveTiers = chList.filter(c => c.damage > 0);
+
+  // Quest-reward dynamic triggers
+  const pendingEnergyEq = Number(pending.total_energy_eq || 0);
+  const pendingFwKeys = Number(pending.fw_keys || 0);
+  const remainingFwKeys = Number(remaining.fw_keys || 0);
+  const pendingDtSilver = Number(pending.dt_silver_keys || 0);
+  const remainingDtSilver = Number(remaining.dt_silver_keys || 0);
+  const pendingArenaRefills = Number(pending.arena_refills || 0);
+  const pendingTtaRefills = Number(pending.tta_refills || 0);
+
+  const fwKeysLive = account.fw_keys_total !== undefined && account.fw_keys_total !== null ? Number(account.fw_keys_total) : null;
+  const fwOpenCrypts = Array.isArray(account.fw_open_crypts) ? account.fw_open_crypts : [];
+  const dtSilverLive = account.dt_silver_keys_today !== undefined && account.dt_silver_keys_today !== null ? Number(account.dt_silver_keys_today) : null;
+  const arenaTokensLive = Number(account.arena_tokens ?? 0);
+  const ttaTokensLive = Number(account.tta_tokens ?? 0);
+
+  const nearDailyReset = utc.msToDailyReset <= 2 * 3600 * 1000;
+  const wouldOvercapEnergy = pendingEnergyEq > 0 && (energy.curr + pendingEnergyEq > energy.cap);
+  const holdEnergyQuestClaim = wouldOvercapEnergy && !nearDailyReset;
+  const urgentEnergyQuestClaim = pendingEnergyEq > 0 && nearDailyReset;
+  const safeDrainTargetForQuest = Math.max(0, energy.cap - pendingEnergyEq);
+
+  const arenaOverflowRisk = pendingArenaRefills > 0 && arenaTokensLive >= 8;
+  const ttaOverflowRisk = pendingTtaRefills > 0 && ttaTokensLive >= 8;
+
+  const dynamicAlerts = [];
+  const priorityShifts = [];
+
+  if (cp && Number(cp.unclaimed_dl_chests || 0) > 0) {
+    dynamicAlerts.push({
+      severity: "gold",
+      title: `COLLECT ${cp.unclaimed_dl_chests} UNCLAIMED DEMON LORD CHEST${cp.unclaimed_dl_chests > 1 ? "S" : ""}`,
+      detail: "Yesterday's Clan Boss rewards are waiting to be collected in the Clan Boss screen (Shards, Skill Tomes & Immortal/Cruel gear)."
+    });
+  }
+
+  if (dlMode === "rescue_key" && rescueTarget) {
+    if (questCbKeyAvailable) {
+      dynamicAlerts.push({
+        severity: "fail",
+        title: `RESCUE ${rescueTarget.difficulty.toUpperCase()} TOP CHEST — ${questCbKeyPending ? "CLAIM" : "FINISH"} ADVANCED QUEST +1 CB KEY!`,
+        detail: `${dlSummary} You have a FREE +1 Clan Boss Key ${questCbKeyPending ? "ready to claim" : "available"} in Advanced Quests today — elevated to #1 Priority!`
+      });
+      priorityShifts.push(`Advanced Quests promoted to PRIORITY (unlocks free +1 CB Key to finish ${rescueTarget.difficulty} top chest).`);
+    } else if (gemKeyPositiveEv) {
+      dynamicAlerts.push({
+        severity: "warn",
+        title: `100-GEM CB KEY POSITIVE EV — LOCK UNM TRANSCENDENT (${rescueShortfallM}M SHORT)`,
+        detail: `${dlSummary} Spending 100 Gems for 1 extra key secures 2× UNM Transcendent top chests (Sacred/Void/Leg Tome pool > 100 Gems EV).`
+      });
+      priorityShifts.push(`UNM Top Chest rescue alert active (${rescueShortfallM}M needed).`);
+    }
+  } else if (dlMode === "spare_brutal") {
+    priorityShifts.push(`Demon Lord UNM & NM top chests locked ✓ — spare key routed to Brutal (bonus 3rd chest).`);
+  } else if (dlMode === "all_done") {
+    priorityShifts.push(`Demon Lord UNM & NM top chests locked ✓ — de-prioritized for today.`);
+  }
+
+  if (holdEnergyQuestClaim) {
+    dynamicAlerts.push({
+      severity: "info",
+      title: `HOLD CLAIMING +${pendingEnergyEq}E QUEST REWARD (WOULD OVERCAP ${energy.curr} → ${energy.curr + pendingEnergyEq}/${energy.cap})`,
+      detail: `Drain your active Energy below ${safeDrainTargetForQuest} E first (Mino 15 / 12-3), THEN claim the completed quest reward so 20 E/hr free regen never pauses.`
+    });
+    priorityShifts.push(`Energy Quest Hold: drain to ≤${safeDrainTargetForQuest} E before claiming +${pendingEnergyEq} E reward.`);
+  } else if (urgentEnergyQuestClaim) {
+    dynamicAlerts.push({
+      severity: "fail",
+      title: `CLAIM +${pendingEnergyEq}E QUEST REWARD BEFORE 00:00 UTC RESET!`,
+      detail: `Daily reset is under 2 hours away — claim your completed Energy quest rewards now even if it briefly overcaps.`
+    });
+  }
+
+  if (pendingFwKeys > 0) {
+    priorityShifts.push(`+${pendingFwKeys} Bonus Faction Wars Keys ready to claim in Quests — spend before 00:00 UTC!`);
+  } else if (fwKeysLive !== null && fwKeysLive > 0) {
+    priorityShifts.push(`${fwKeysLive} live Faction Wars Crypt keys unspent across ${fwOpenCrypts.length} open crypt${fwOpenCrypts.length === 1 ? "" : "s"}.`);
+  }
+
+  if (pendingDtSilver > 0 && unlocked.doomTower) {
+    priorityShifts.push(`+${pendingDtSilver} Bonus Doom Tower Silver Keys ready to claim in Quests — spend before 00:00 UTC!`);
+  }
+
+  if (arenaOverflowRisk) {
+    dynamicAlerts.push({
+      severity: "info",
+      title: `SPEND CLASSIC ARENA TOKENS (${arenaTokensLive}/10) BEFORE CLAIMING QUEST REFILL`,
+      detail: "You have an unclaimed Arena Refill in Quests — burn a few tokens first so you don't waste overflow refill tokens."
+    });
+  }
+  if (ttaOverflowRisk) {
+    dynamicAlerts.push({
+      severity: "info",
+      title: `SPEND TAG ARENA TOKENS (${ttaTokensLive}/10) BEFORE CLAIMING QUEST REFILL`,
+      detail: "You have an unclaimed Tag Arena Refill in Quests — burn tokens first before claiming."
+    });
+  }
+
+  return {
+    clanBoss: {
+      synced: hasLiveDl || hyList.length > 0 || chList.length > 0,
+      clanName: cp?.clan_name || "",
+      unclaimedDlChests: Number(cp?.unclaimed_dl_chests || 0),
+      demonLord: dlList,
+      hydra: hyList,
+      chimera: chList,
+      unm,
+      nm,
+      brutal,
+      unmLocked,
+      nmLocked,
+      bothTopLocked,
+      dlMode,
+      dlSummary,
+      needsExtraCbKey,
+      rescueTarget,
+      rescueShortfallM,
+      gemKeyPositiveEv,
+      hydraTopChests,
+      hydraActiveTiers,
+      chimeraTopChests,
+      chimeraActiveTiers
+    },
+    questDynamics: {
+      pendingEnergyEq,
+      pendingCbKeys: Number(pending.cb_keys || 0),
+      remainingCbKeys: Number(remaining.cb_keys || 0),
+      questCbKeyAvailable,
+      questCbKeyPending,
+      pendingFwKeys,
+      remainingFwKeys,
+      pendingDtSilver,
+      remainingDtSilver,
+      pendingArenaRefills,
+      pendingTtaRefills,
+      fwKeysLive,
+      fwOpenCrypts,
+      dtSilverLive,
+      holdEnergyQuestClaim,
+      urgentEnergyQuestClaim,
+      safeDrainTargetForQuest,
+      arenaOverflowRisk,
+      ttaOverflowRisk,
+      escalateAdvQuestForCb: Boolean(needsExtraCbKey && questCbKeyAvailable)
+    },
+    dynamicAlerts,
+    priorityShifts
+  };
+}
+
 export function buildDailyPlan(db, nowInput = null) {
   const now = nowInput || (db.settings?.simulated_utc ? new Date(db.settings.simulated_utc) : new Date());
   const account = db.account_snapshot;
@@ -1861,9 +2090,10 @@ export function buildDailyPlan(db, nowInput = null) {
   const silverForecast = evaluateSilverForecast(account, settings);
   const pullPlanner = evaluateMercyPullPlanner(account, utc, readiness);
   const journey = evaluateAccountJourney(account, db.roster_champions || [], utc, readiness, accountStage, settings);
+  const liveDynamics = evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveCbKeys, unlocked);
 
-  // Critical Alerts (Stage 1 Time-Decay + Trap Guards + Speed-Tune Drift + Arbiter Mission Holds + Live MCP Alerts)
-  const criticalAlerts = [...speedGuard.alerts];
+  // Critical Alerts (Stage 1 Time-Decay + Trap Guards + Speed-Tune Drift + Arbiter Mission Holds + Live Boss & Quest Reward Dynamics)
+  const criticalAlerts = [...speedGuard.alerts, ...liveDynamics.dynamicAlerts];
 
   for (const mh of (db.mission_holds || [])) {
     if (!mh.active) continue;
@@ -2026,12 +2256,21 @@ export function buildDailyPlan(db, nowInput = null) {
   ] : [
     {
       id: "task-demon-lord",
-      title: `Demon Lord Clan Boss (${account.cb_tier || "UNM + NM"} Quick Battles)`,
-      tier: "A_CORE",
-      estMinutes: 2,
-      gemEqValue: 520,
-      resetLabel: `Resets in ${formatDuration(utc.msToCbReset)}`,
-      reason: "Highest shard & tome return per minute in the game (~11.86 Sacreds & ~12.76 Voids/mo)."
+      title: (() => {
+        const cb = liveDynamics.clanBoss;
+        if (!cb.synced) return `Demon Lord Clan Boss (${account.cb_tier || "UNM + NM"} Quick Battles)`;
+        if (cb.dlMode === "all_done") return "Demon Lord Top Chests LOCKED Today ✓ (UNM & NM Done)";
+        if (cb.dlMode === "spare_brutal") return `Demon Lord Bonus Key: Hit Brutal (${liveCbKeys.keys} spare key • UNM & NM ✓)`;
+        if (cb.dlMode === "rescue_key" && cb.rescueTarget) return `URGENT: Finish ${cb.rescueTarget.difficulty} Top Chest (${cb.rescueShortfallM}M short!)`;
+        if (cb.dlMode === "finish_unm" && cb.unm) return `Finish UNM Demon Lord (${cb.unm.damage_m}M/${cb.unm.top_threshold_m}M • ${cb.unm.affinity})`;
+        if (cb.dlMode === "finish_nm" && cb.nm) return `Finish NM Demon Lord (${cb.nm.damage_m}M/${cb.nm.top_threshold_m}M • ${cb.nm.affinity})`;
+        return `Demon Lord Clan Boss (${liveCbKeys.keys} key${liveCbKeys.keys === 1 ? "" : "s"} • ${cb.unm ? `UNM ${cb.unm.affinity}` : account.cb_tier || "UNM + NM"})`;
+      })(),
+      tier: liveDynamics.clanBoss.dlMode === "all_done" ? "C_FULL" : (liveDynamics.clanBoss.dlMode === "spare_brutal" ? "B_WEEKEND" : "A_CORE"),
+      estMinutes: liveDynamics.clanBoss.dlMode === "all_done" ? 1 : 2,
+      gemEqValue: liveDynamics.clanBoss.dlMode === "all_done" ? 10 : (liveDynamics.clanBoss.dlMode === "spare_brutal" ? 115 : 520),
+      resetLabel: liveDynamics.clanBoss.dlMode === "all_done" ? "Top chests secured ✓" : `Resets in ${formatDuration(utc.msToCbReset)}`,
+      reason: liveDynamics.clanBoss.dlSummary || "Highest shard & tome return per minute in the game (~11.86 Sacreds & ~12.76 Voids/mo)."
     },
     {
       id: "task-daily-7",
@@ -2107,21 +2346,51 @@ export function buildDailyPlan(db, nowInput = null) {
     }] : []),
     ...(unlocked.factionWars ? [{
       id: "task-fw-super",
-      title: "Faction Wars Crypts (3x Super Raids = 12 Keys)",
-      tier: "B_WEEKEND",
-      estMinutes: 4,
-      gemEqValue: 85,
+      title: (() => {
+        const qd = liveDynamics.questDynamics;
+        if (qd.fwKeysLive === null && qd.pendingFwKeys === 0) return "Faction Wars Crypts (3x Super Raids = 12 Keys)";
+        if ((qd.fwKeysLive || 0) === 0 && qd.pendingFwKeys === 0 && qd.remainingFwKeys === 0) return "Faction Wars Complete Today ✓ (0 Keys Left)";
+        const cryptNote = qd.fwOpenCrypts.length > 0 ? ` (${qd.fwOpenCrypts.map(c => `${c.name} ${c.keys}`).join(", ")})` : "";
+        const bonusNote = qd.pendingFwKeys > 0 ? ` + ${qd.pendingFwKeys} Quest Bonus!` : "";
+        return `Faction Wars Crypts: ${qd.fwKeysLive || 0} Keys Left${bonusNote}${cryptNote}`;
+      })(),
+      tier: (() => {
+        const qd = liveDynamics.questDynamics;
+        if (qd.fwKeysLive === 0 && qd.pendingFwKeys === 0 && qd.remainingFwKeys === 0) return "C_FULL";
+        if (qd.pendingFwKeys > 0 || (qd.fwKeysLive || 0) >= 18) return "A_CORE";
+        return "B_WEEKEND";
+      })(),
+      estMinutes: (liveDynamics.questDynamics.fwKeysLive === 0 && liveDynamics.questDynamics.pendingFwKeys === 0) ? 1 : 4,
+      gemEqValue: (() => {
+        const qd = liveDynamics.questDynamics;
+        if (qd.fwKeysLive === 0 && qd.pendingFwKeys === 0 && qd.remainingFwKeys === 0) return 5;
+        return qd.pendingFwKeys > 0 ? 120 : 85;
+      })(),
       resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
-      reason: "Maintains maxed Forge material buffer for Perception/Resilience silver generation during fusions + Glyphs for PR CvC."
+      reason: (() => {
+        const qd = liveDynamics.questDynamics;
+        if (qd.pendingFwKeys > 0) return `Claim +${qd.pendingFwKeys} bonus FW Crypt Keys from Advanced Quests and spend before 00:00 UTC for Forge mats & Glyphs!`;
+        if (qd.fwKeysLive === 0 && qd.remainingFwKeys > 0) return `All natural FW keys spent — finishing today's FW Advanced Quest unlocks +${qd.remainingFwKeys} bonus keys.`;
+        if (qd.fwKeysLive === 0) return "All open Faction Wars crypt keys spent for today ✓";
+        return "Maintains maxed Forge material buffer for Perception/Resilience silver generation during fusions + Glyphs for PR CvC.";
+      })()
     }] : []),
     ...(unlocked.doomTower ? [{
       id: "task-dt-silver-keys",
-      title: "Doom Tower 10 Silver Keys (Auto Highest Cleared Boss)",
-      tier: "B_WEEKEND",
-      estMinutes: 3,
-      gemEqValue: 70,
+      title: (() => {
+        const qd = liveDynamics.questDynamics;
+        if (qd.dtSilverLive === null && qd.pendingDtSilver === 0) return "Doom Tower 10 Silver Keys (Auto Highest Cleared Boss)";
+        if ((qd.dtSilverLive || 0) === 0 && qd.pendingDtSilver === 0 && qd.remainingDtSilver === 0) return "Doom Tower Silver Keys Complete Today ✓ (0 Left)";
+        const bonus = qd.pendingDtSilver > 0 ? ` + ${qd.pendingDtSilver} Ready in Quests!` : "";
+        return `Doom Tower Silver Keys (${qd.dtSilverLive ?? 0} Live${bonus})`;
+      })(),
+      tier: (liveDynamics.questDynamics.dtSilverLive === 0 && liveDynamics.questDynamics.pendingDtSilver === 0 && liveDynamics.questDynamics.remainingDtSilver === 0) ? "C_FULL" : "B_WEEKEND",
+      estMinutes: (liveDynamics.questDynamics.dtSilverLive === 0 && liveDynamics.questDynamics.pendingDtSilver === 0) ? 1 : 3,
+      gemEqValue: (liveDynamics.questDynamics.dtSilverLive === 0 && liveDynamics.questDynamics.pendingDtSilver === 0 && liveDynamics.questDynamics.remainingDtSilver === 0) ? 5 : (liveDynamics.questDynamics.pendingDtSilver > 0 ? 95 : 70),
       resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
-      reason: "Farms Lethal / Guardian / Untouchable Forge materials and satisfies Silver Key Advanced Quest."
+      reason: liveDynamics.questDynamics.pendingDtSilver > 0
+        ? `Claim +${liveDynamics.questDynamics.pendingDtSilver} bonus Silver Keys from Advanced Quests and auto-farm cleared DT Boss before 00:00 UTC!`
+        : "Farms Lethal / Guardian / Untouchable Forge materials and satisfies Silver Key Advanced Quest."
     }] : []),
     ...(utc.dow === 2 ? [{
       id: "task-clan-quests",
@@ -2161,31 +2430,57 @@ export function buildDailyPlan(db, nowInput = null) {
     }] : []),
     ...(unlocked.hydra ? [{
       id: "task-hydra-chimera",
-      title: `Weekly Clan Bosses: Hydra (${account.hydra_keys_remaining || 0} keys) & Chimera Quick Battle (${account.chimera_keys_remaining || 0} keys)`,
-      tier: "B_WEEKEND",
-      estMinutes: 8,
-      gemEqValue: 180,
+      title: (() => {
+        const cb = liveDynamics.clanBoss;
+        const hKeys = Number(account.hydra_keys_remaining || 0);
+        const cKeys = Number(account.chimera_keys_remaining || 0);
+        if (cb.synced) {
+          const hTxt = `Hydra (${hKeys}k${cb.hydraTopChests > 0 ? ` • ${cb.hydraTopChests} top ✓` : ""})`;
+          const cTxt = `Chimera (${cKeys}k${cb.chimeraTopChests > 0 ? ` • ${cb.chimeraTopChests} top ✓` : ""})`;
+          return `Weekly Bosses: ${hTxt} & ${cTxt}`;
+        }
+        return `Weekly Clan Bosses: Hydra (${hKeys} keys) & Chimera Quick Battle (${cKeys} keys)`;
+      })(),
+      tier: (Number(account.hydra_keys_remaining || 0) === 0 && Number(account.chimera_keys_remaining || 0) === 0) ? "C_FULL" : "B_WEEKEND",
+      estMinutes: (Number(account.hydra_keys_remaining || 0) === 0 && Number(account.chimera_keys_remaining || 0) === 0) ? 1 : 8,
+      gemEqValue: (Number(account.hydra_keys_remaining || 0) === 0 && Number(account.chimera_keys_remaining || 0) === 0) ? 10 : 180,
       resetLabel: utc.chimera.isOpen ? utc.chimera.countdownText : "Hydra open",
-      reason: "Hold 1 key late-week if needed for Advanced Quest; secures Mithrala/Embrys/Relics/Stoneskin."
+      reason: (Number(account.hydra_keys_remaining || 0) === 0 && Number(account.chimera_keys_remaining || 0) === 0)
+        ? "All weekly Hydra & Chimera keys spent ✓"
+        : "Hold 1 key late-week if needed for Advanced Quest; secures Mithrala/Embrys/Relics/Stoneskin."
     }] : []),
     {
       id: "task-adv-quests-fast",
       title: (() => {
+        const qd = liveDynamics.questDynamics;
         const aq = db.live_quests?.groups?.find(g => g.group === "advanced");
+        if (qd.escalateAdvQuestForCb) {
+          return `PRIORITY: ${qd.questCbKeyPending ? "Claim" : "Finish"} Advanced Quest +1 CB Key (Rescues ${liveDynamics.clanBoss.rescueTarget?.difficulty || "CB"} Top Chest!)`;
+        }
         if (!aq) return "Fast Advanced Quests + 1/Day Free Reroll (Enforce 40-Gem Abort Rule)";
         return `Advanced Quests (${aq.completed}/${aq.total} done${aq.readyToClaim > 0 ? ` • ${aq.readyToClaim} CLAIM NOW` : ""})`;
       })(),
-      tier: "B_WEEKEND",
+      tier: liveDynamics.questDynamics.escalateAdvQuestForCb ? "A_CORE" : "B_WEEKEND",
       estMinutes: 8,
-      gemEqValue: 85,
+      gemEqValue: liveDynamics.questDynamics.escalateAdvQuestForCb ? 480 : 85,
       resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
       reason: (() => {
+        const qd = liveDynamics.questDynamics;
         const aq = db.live_quests?.groups?.find(g => g.group === "advanced");
+        if (qd.escalateAdvQuestForCb) {
+          return `${liveDynamics.clanBoss.dlSummary} Completing/claiming the +1 CB Key Advanced Quest saves 100 Gems and secures your top chest!`;
+        }
         if (!aq) return "Collect easy individual rewards (5 Gems, 50 E) & 130 E completion bonus. Abort cleanly at 9/10 if final quest costs >40 Gems.";
         const rem = (aq.remainingQuests || []).slice(0, 5).join(", ") || "All complete!";
         const more = (aq.remainingQuests || []).length > 5 ? ` (+${aq.remainingQuests.length - 5} more)` : "";
         const claim = (aq.readyToClaimQuests || []).join(", ");
-        return `Remaining: ${rem}${more}.${claim ? ` Ready to claim: ${claim}.` : ""} Enforce 40-Gem abort rule.`;
+        const rewardHints = [
+          qd.pendingEnergyEq > 0 ? `+${qd.pendingEnergyEq}E ready` : "",
+          qd.pendingFwKeys > 0 ? `+${qd.pendingFwKeys} FW keys ready` : "",
+          qd.pendingDtSilver > 0 ? `+${qd.pendingDtSilver} DT Silver ready` : "",
+          qd.pendingCbKeys > 0 ? `+${qd.pendingCbKeys} CB key ready` : ""
+        ].filter(Boolean).join(", ");
+        return `Remaining: ${rem}${more}.${claim ? ` Ready to claim: ${claim}.` : ""}${rewardHints ? ` Rewards queued: ${rewardHints}.` : ""} Enforce 40-Gem abort rule.`;
       })()
     },
     ...(unlocked.liveArena ? [{
@@ -2290,6 +2585,7 @@ export function buildDailyPlan(db, nowInput = null) {
     silverForecast,
     pullPlanner,
     journey,
+    liveDynamics,
     criticalAlerts,
     selectedTasks,
     deferredTasks,

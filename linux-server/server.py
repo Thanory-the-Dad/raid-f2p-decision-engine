@@ -548,7 +548,7 @@ class RaidHandler(BaseHTTPRequestHandler):
                         "shards_mystery", "mysteries_synced_live", "remnant_fragments", "prism_crystals", "prism_jewels", "fragments_ready_count", "adv_quest_cumulative",
                         "mercy_anc_epic", "mercy_anc_leg", "mercy_void_epic", "mercy_void_leg",
                         "mercy_sac_leg", "mercy_pri_leg", "mercy_pri_myth",
-                        "dt_gold_keys_today", "dt_silver_keys_today",
+                        "dt_gold_keys_today", "dt_silver_keys_today", "fw_keys_total", "fw_open_crypts",
                         "cb_keys_remaining", "cb_keys_float", "hydra_keys_remaining", "chimera_keys_remaining",
                         "auto_battle_tickets", "arena_tokens", "tta_tokens", "live_arena_tokens", "tta_gold_bars", "arena_medals_gold",
                         "iron_twins_keys", "cursed_city_keys", "distorted_energy", "abyss_keys", "account_power",

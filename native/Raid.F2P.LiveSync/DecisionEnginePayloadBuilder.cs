@@ -115,7 +115,7 @@ public static class DecisionEnginePayloadBuilder
             })
             .ToList();
 
-        // Live Quests summary (structured into groups matching rulesEngine.js + app.js)
+        // Live Quests summary (structured into groups + reward totals matching rulesEngine.js + app.js)
         var questGroups = new List<object>();
         foreach (var (grpKey, grpLabel) in new[] { ("daily", "Daily Quests"), ("advanced", "Advanced Quests"), ("weekly", "Weekly Quests"), ("monthly", "Monthly Quests") })
         {
@@ -144,10 +144,43 @@ public static class DecisionEnginePayloadBuilder
                     readyToClaim = q.ReadyToClaim,
                     claimed = q.Claimed,
                     status = q.Claimed ? "claimed" : (q.ReadyToClaim ? "ready_to_claim" : "in_progress"),
+                    rewards = new
+                    {
+                        energy = q.Rewards.Energy,
+                        energy_refills = q.Rewards.EnergyRefills,
+                        cb_keys = q.Rewards.CbKeys,
+                        fw_keys = q.Rewards.FwKeys,
+                        dt_silver_keys = q.Rewards.DtSilverKeys,
+                        arena_refills = q.Rewards.ArenaRefills,
+                        tta_refills = q.Rewards.TtaRefills,
+                        gems = q.Rewards.Gems,
+                        labels = q.Rewards.Labels,
+                    },
                 }).ToList(),
             });
         }
 
+        object SummarizeQuestRewards(IEnumerable<LiveQuestEntry> list)
+        {
+            var arr = list.ToList();
+            int eCap = Math.Min(130, 70 + s.AccountLevel);
+            int flatE = arr.Sum(q => q.Rewards.Energy);
+            int refE = arr.Sum(q => q.Rewards.EnergyRefills);
+            return new
+            {
+                energy = flatE,
+                energy_refills = refE,
+                total_energy_eq = flatE + refE * eCap,
+                cb_keys = arr.Sum(q => q.Rewards.CbKeys),
+                fw_keys = arr.Sum(q => q.Rewards.FwKeys),
+                dt_silver_keys = arr.Sum(q => q.Rewards.DtSilverKeys),
+                arena_refills = arr.Sum(q => q.Rewards.ArenaRefills),
+                tta_refills = arr.Sum(q => q.Rewards.TtaRefills),
+                gems = arr.Sum(q => q.Rewards.Gems),
+            };
+        }
+
+        var dailyAndAdv = s.Quests.Where(q => q.Group is "daily" or "advanced").ToList();
         var dailyQuests = s.Quests.Where(q => q.Group == "daily").ToList();
         var advQuests = s.Quests.Where(q => q.Group == "advanced").ToList();
         object? liveQuests = questGroups.Count > 0 ? new
@@ -159,6 +192,8 @@ public static class DecisionEnginePayloadBuilder
             daily_total = dailyQuests.Count,
             advanced_done = advQuests.Count(q => q.Completed),
             advanced_total = advQuests.Count,
+            pending_rewards = SummarizeQuestRewards(dailyAndAdv.Where(q => q.ReadyToClaim)),
+            remaining_rewards = SummarizeQuestRewards(dailyAndAdv.Where(q => !q.Completed)),
             groups = questGroups,
             quests = s.Quests.Select(q => new
             {
@@ -168,7 +203,132 @@ public static class DecisionEnginePayloadBuilder
                 completed = q.Completed,
                 readyToClaim = q.ReadyToClaim,
                 claimed = q.Claimed,
+                reward_labels = q.Rewards.Labels,
             }).ToList(),
+        } : null;
+
+        // Live Faction Wars Crypt Keys (ResourceTypeId 501..516)
+        string FactionCryptName(int id) => id switch
+        {
+            501 => "Banner Lords", 502 => "High Elves", 503 => "Sacred Order", 504 => "Barbarians",
+            505 => "Ogryn Tribes", 506 => "Lizardmen", 507 => "Skinwalkers", 508 => "Orcs",
+            509 => "Demonspawn", 510 => "Undead Hordes", 511 => "Dark Elves", 512 => "Knight Revenant",
+            513 => "Dwarves", 514 => "Shadowkin", 515 => "Sylvan Watchers", 516 => "Coven of Magic",
+            _ => $"Crypt #{id}"
+        };
+        var fwOpenCrypts = s.RawResources
+            .Where(kv => kv.Key is >= 501 and <= 516 && kv.Value >= 1)
+            .OrderByDescending(kv => kv.Value)
+            .Select(kv => new { id = kv.Key, name = FactionCryptName(kv.Key), keys = (int)Math.Floor(kv.Value) })
+            .ToList();
+        int fwKeysTotal = fwOpenCrypts.Sum(c => c.keys);
+
+        // Live Clan Boss Progress (Demon Lord, Hydra, Chimera chest evaluation)
+        static (string ChestName, long TopThreshold, bool TopUnlocked, long ToTop) EvalDemonLordChest(int diffId, long dmg)
+        {
+            var tiers = diffId switch
+            {
+                5 => new (string, long)[] { ("Transcendent", 70_270_000), ("Grandmaster", 35_140_000), ("Master", 17_570_000), ("Mythical", 8_780_000) },
+                4 => new (string, long)[] { ("Ultimate", 39_240_000), ("Master", 19_620_000), ("Grandmaster", 9_810_000), ("Warrior", 6_540_000) },
+                3 => new (string, long)[] { ("Grandmaster", 21_640_000), ("Master", 10_820_000), ("Guardian", 5_410_000), ("Adept", 3_610_000) },
+                2 => new (string, long)[] { ("Knight", 11_670_000), ("Guardian", 5_840_000), ("Adept", 2_920_000), ("Novice", 1_950_000) },
+                1 => new (string, long)[] { ("Guardian", 3_670_000), ("Adept", 1_840_000), ("Novice", 920_000) },
+                _ => new (string, long)[] { ("Novice", 1_180_000), ("Initiate", 590_000) },
+            };
+            long topReq = tiers[0].Item2;
+            string chest = "None";
+            foreach (var (nm, req) in tiers)
+            {
+                if (dmg >= req) { chest = nm; break; }
+            }
+            return (chest, topReq, dmg >= topReq, Math.Max(0, topReq - dmg));
+        }
+
+        static (string ChestName, long TopThreshold, bool TopUnlocked, long ToTop) EvalHydraChest(int diffId, long dmg)
+        {
+            long topReq = diffId switch { 3 => 36_600_000, 2 => 29_400_000, 1 => 20_400_000, _ => 6_660_000 };
+            string chest = dmg >= topReq ? "Top Chest" : dmg >= topReq / 2 ? "Mid Chest" : dmg > 0 ? "Starter Chest" : "None";
+            return (chest, topReq, dmg >= topReq, Math.Max(0, topReq - dmg));
+        }
+
+        static (string ChestName, long TopThreshold, bool TopUnlocked, long ToTop) EvalChimeraChest(int diffId, long dmg)
+        {
+            long topReq = diffId switch { 6 => 115_000_000, 5 => 65_000_000, 4 => 35_500_000, 3 => 19_400_000, 2 => 9_400_000, _ => 4_200_000 };
+            string chest = dmg >= topReq ? "Top Chest" : dmg >= topReq / 2 ? "Mid Chest" : dmg > 0 ? "Starter Chest" : "None";
+            return (chest, topReq, dmg >= topReq, Math.Max(0, topReq - dmg));
+        }
+
+        object? liveClanProgress = s.ClanProgress != null ? new
+        {
+            synced_utc = s.SnapshotUtc.ToString("o"),
+            source = "Direct Raid 12.x",
+            clan_name = s.ClanProgress.ClanName,
+            unclaimed_dl_chests = s.ClanProgress.UnclaimedDemonLordChests,
+            demon_lord = s.ClanProgress.DemonLord
+                .OrderByDescending(b => b.DifficultyId)
+                .Select(b =>
+                {
+                    var (chest, topReq, topOk, toTop) = EvalDemonLordChest(b.DifficultyId, b.DamageDealt);
+                    return new
+                    {
+                        difficulty_id = b.DifficultyId,
+                        difficulty = b.DifficultyName,
+                        damage = b.DamageDealt,
+                        damage_m = Math.Round(b.DamageDealt / 1_000_000.0, 2),
+                        keys_spent = b.KeysSpent,
+                        health_left = b.HealthLeft,
+                        boss_downed = b.BossDowned,
+                        affinity = b.Affinity,
+                        best_1key = b.BestSingleKeyDamage,
+                        best_1key_m = Math.Round(b.BestSingleKeyDamage / 1_000_000.0, 2),
+                        chest_unlocked = chest,
+                        top_threshold = topReq,
+                        top_threshold_m = Math.Round(topReq / 1_000_000.0, 2),
+                        top_chest_unlocked = topOk,
+                        damage_to_top = toTop,
+                        damage_to_top_m = Math.Round(toTop / 1_000_000.0, 2),
+                    };
+                }).ToList(),
+            hydra = s.ClanProgress.Hydra
+                .OrderByDescending(b => b.DifficultyId)
+                .Select(b =>
+                {
+                    var (chest, topReq, topOk, toTop) = EvalHydraChest(b.DifficultyId, b.DamageDealt);
+                    return new
+                    {
+                        difficulty_id = b.DifficultyId,
+                        difficulty = b.DifficultyName,
+                        damage = b.DamageDealt,
+                        damage_m = Math.Round(b.DamageDealt / 1_000_000.0, 2),
+                        keys_spent = b.KeysSpent,
+                        boss_downed = b.BossDowned,
+                        best_1key_m = Math.Round(b.BestSingleKeyDamage / 1_000_000.0, 2),
+                        chest_unlocked = chest,
+                        top_threshold_m = Math.Round(topReq / 1_000_000.0, 2),
+                        top_chest_unlocked = topOk,
+                        damage_to_top_m = Math.Round(toTop / 1_000_000.0, 2),
+                    };
+                }).ToList(),
+            chimera = s.ClanProgress.Chimera
+                .OrderByDescending(b => b.DifficultyId)
+                .Select(b =>
+                {
+                    var (chest, topReq, topOk, toTop) = EvalChimeraChest(b.DifficultyId, b.DamageDealt);
+                    return new
+                    {
+                        difficulty_id = b.DifficultyId,
+                        difficulty = b.DifficultyName,
+                        damage = b.DamageDealt,
+                        damage_m = Math.Round(b.DamageDealt / 1_000_000.0, 2),
+                        keys_spent = b.KeysSpent,
+                        boss_downed = b.BossDowned,
+                        best_1key_m = Math.Round(b.BestSingleKeyDamage / 1_000_000.0, 2),
+                        chest_unlocked = chest,
+                        top_threshold_m = Math.Round(topReq / 1_000_000.0, 2),
+                        top_chest_unlocked = topOk,
+                        damage_to_top_m = Math.Round(toTop / 1_000_000.0, 2),
+                    };
+                }).ToList(),
         } : null;
 
         // Live Borgoth / Assets summary
@@ -226,6 +386,8 @@ public static class DecisionEnginePayloadBuilder
                     iron_twins_keys = (int)Math.Round(GetRes(s, 1101)),
                     dt_gold_keys_today = (int)Math.Round(GetRes(s, 700)),
                     dt_silver_keys_today = (int)Math.Round(GetRes(s, 701)),
+                    fw_keys_total = fwKeysTotal,
+                    fw_open_crypts = fwOpenCrypts,
                     cursed_city_keys = (int)Math.Round(GetRes(s, 1301)),
                     distorted_energy = (int)Math.Round(GetRes(s, 10000)),
                     abyss_keys = (int)Math.Round(GetRes(s, 8)),
@@ -301,6 +463,7 @@ public static class DecisionEnginePayloadBuilder
                 },
                 roster_champions = rosterChampions,
                 live_quests = liveQuests,
+                live_clan_progress = liveClanProgress,
                 live_borgoth_assets = liveBorgothAssets,
                 live_cc_fusions = liveCcFusions,
             }

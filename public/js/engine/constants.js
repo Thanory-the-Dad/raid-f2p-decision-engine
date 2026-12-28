@@ -249,6 +249,7 @@ export const BANK_CATALOG = {
     { key: "chimera_keys_remaining", label: "Chimera Keys (Weekly)", source: "live_gestal", min: 0, target: 2, unit: "/2", why: "Opens Friday 11:30 UTC — supports Quick Battle" },
     { key: "dt_gold_keys_today", label: "Doom Tower Gold Keys", source: "live_gestal", min: 0, target: 10, unit: "/10", why: "Strictly 10/day max (no rollover; vanish at 00:00 UTC)" },
     { key: "dt_silver_keys_today", label: "Doom Tower Silver Keys", source: "live_gestal", min: 0, target: 10, unit: "/10", why: "Strictly 10/day max (farm cleared Hard Boss / Lethal mats)" },
+    { key: "fw_keys_total", label: "Faction Wars Crypt Keys (Today)", source: "live_gestal_opt", min: 0, target: 18, unit: "", why: "Live unspent keys across today's open crypts (includes +6 Adv Quest bonus)" },
     { key: "iron_twins_keys", label: "Fortress (Iron Twins) Keys", source: "live_gestal_opt", min: 0, target: 6, unit: "/6", why: "6 free keys daily — NEVER miss Sunday Void 2× rewards!" },
     { key: "cursed_city_keys", label: "Cursed City Keys", source: "live_gestal_opt", min: 0, target: 8, unit: "/8", why: "Daily Sintranos keys — park stage-clear Energy tiles for fusions!" },
     { key: "distorted_energy", label: "Distorted Energy (Grim Forest)", source: "live_gestal_opt", min: 0, target: 30, unit: "/30", why: "Grim Forest exploration energy (safe Weekend Triage skip)" },

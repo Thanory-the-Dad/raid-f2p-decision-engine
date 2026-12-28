@@ -212,6 +212,52 @@ public sealed class ExternalMemoryReader : IDisposable
         return result;
     }
 
+    /// <summary>Reads Dictionary&lt;int/enum, long&gt; (Entry stride 0x18: hash@0, next@4, key@8, pad@12, val@0x10).</summary>
+    public Dictionary<int, long> ReadDictionaryIntLong(ulong dictPtr, int maxEntries = 2000)
+    {
+        var result = new Dictionary<int, long>();
+        if (dictPtr < 0x10000) return result;
+        ulong entriesArr = ReadUInt64(dictPtr + 0x18);
+        int count = ReadInt32(dictPtr + 0x20);
+        if (entriesArr < 0x10000 || count <= 0) return result;
+        count = Math.Min(count, maxEntries);
+        const int stride = 0x18;
+        byte[] raw = ReadBytes(entriesArr + 0x20, count * stride);
+        for (int i = 0; i < count; i++)
+        {
+            int o = i * stride;
+            int hash = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(o, 4));
+            if (hash < 0) continue;
+            int key = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(o + 8, 4));
+            long val = BinaryPrimitives.ReadInt64LittleEndian(raw.AsSpan(o + 16, 8));
+            result[key] = val;
+        }
+        return result;
+    }
+
+    /// <summary>Reads Dictionary&lt;long, TClass&gt; (Entry stride 0x18: hash@0, next@4, key@8, ptr@0x10).</summary>
+    public Dictionary<long, ulong> ReadDictionaryLongPointer(ulong dictPtr, int maxEntries = 2000)
+    {
+        var result = new Dictionary<long, ulong>();
+        if (dictPtr < 0x10000) return result;
+        ulong entriesArr = ReadUInt64(dictPtr + 0x18);
+        int count = ReadInt32(dictPtr + 0x20);
+        if (entriesArr < 0x10000 || count <= 0) return result;
+        count = Math.Min(count, maxEntries);
+        const int stride = 0x18;
+        byte[] raw = ReadBytes(entriesArr + 0x20, count * stride);
+        for (int i = 0; i < count; i++)
+        {
+            int o = i * stride;
+            int hash = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(o, 4));
+            if (hash < 0) continue;
+            long key = BinaryPrimitives.ReadInt64LittleEndian(raw.AsSpan(o + 8, 8));
+            ulong valPtr = BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(o + 16, 8));
+            if (valPtr >= 0x10000) result[key] = valPtr;
+        }
+        return result;
+    }
+
     public void Dispose()
     {
         if (_handle != IntPtr.Zero)

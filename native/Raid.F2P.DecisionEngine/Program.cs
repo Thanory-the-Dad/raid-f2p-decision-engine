@@ -416,7 +416,17 @@ internal static class Program
             int qDailyTot = snap.Quests.Count(q => q.Group == "daily");
             int qAdvDone = snap.Quests.Count(q => q.Group == "advanced" && q.Completed);
             int qAdvTot = snap.Quests.Count(q => q.Group == "advanced");
-            LastSyncNote = $"Live Direct Sync OK — {snap.AccountName} Lvl {snap.AccountLevel} | {energy}/{cap} E | {snap.Heroes.Count} champs | {brews} brews | Rem {remnants}/100 | Prisms {prisms} | Q: D {qDailyDone}/{qDailyTot} A {qAdvDone}/{qAdvTot}";
+            string cbTag = "";
+            if (snap.ClanProgress?.DemonLord.Count > 0)
+            {
+                var unmB = snap.ClanProgress.DemonLord.FirstOrDefault(b => b.DifficultyId == 5);
+                var nmB = snap.ClanProgress.DemonLord.FirstOrDefault(b => b.DifficultyId == 4);
+                var parts = new List<string>();
+                if (unmB != null && unmB.DamageDealt > 0) parts.Add($"UNM {unmB.DamageDealt / 1_000_000.0:F1}M{(unmB.DamageDealt >= 70_270_000 ? "✓" : "")}");
+                if (nmB != null && nmB.DamageDealt > 0) parts.Add($"NM {nmB.DamageDealt / 1_000_000.0:F1}M{(nmB.DamageDealt >= 39_240_000 ? "✓" : "")}");
+                if (parts.Count > 0) cbTag = $" | CB: {string.Join(" ", parts)}";
+            }
+            LastSyncNote = $"Live Direct Sync OK — {snap.AccountName} Lvl {snap.AccountLevel} | {energy}/{cap} E | {snap.Heroes.Count} champs | Rem {remnants}/100 | Prisms {prisms} | Q: D {qDailyDone}/{qDailyTot} A {qAdvDone}/{qAdvTot}{cbTag}";
             Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {LastSyncNote}");
 
             // Optional mirror push to Linux Mint 24/7 server
