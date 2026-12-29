@@ -6,6 +6,14 @@ public sealed class RaidMetadataOffsets
 {
     public int AppModelTypeDefIndex { get; init; }
     public ulong AppModel_UserWrapper { get; init; }
+    public ulong AppModel_StaticDataManager { get; init; }
+    public ulong StaticDataManager_StaticData { get; init; }
+    public ulong StaticData_HeroData { get; init; }
+    public ulong StaticData_SkillData { get; init; }
+    public ulong StaticHeroData_HeroTypes { get; init; }
+    public ulong StaticHeroData_HeroTypeById { get; init; }
+    public ulong StaticSkillData_SkillTypes { get; init; }
+    public ulong StaticSkillData_SkillTypeById { get; init; }
 
     public ulong UserWrapper_User { get; init; }
     public ulong UserWrapper_Social { get; init; }
@@ -72,17 +80,24 @@ public sealed class RaidMetadataOffsets
     public ulong Hero_Skills { get; init; }
     public ulong Hero_MasteryData { get; init; }
     public ulong HeroDoubleAscendData_Grade { get; init; }
+    public ulong HeroType_Id { get; init; }
     public ulong HeroType_Name { get; init; }
     public ulong HeroType_Fraction { get; init; }
     public ulong HeroType_Rarity { get; init; }
+    public ulong HeroType_Forms { get; init; }
     public ulong HeroType_AllElements { get; init; }
     public ulong HeroType_AllRoles { get; init; }
     public ulong HeroType_LeaderSkills { get; init; }
     public ulong HeroType_AllSkillTypes { get; init; }
+    public ulong HeroForm_Element { get; init; }
+    public ulong HeroForm_Role { get; init; }
+    public ulong HeroForm_SkillTypeIds { get; init; }
     public ulong SharedLTextKey_DefaultValue { get; init; }
     public ulong HeroMasteryData_Masteries { get; init; }
     public ulong Skill_Type { get; init; }
+    public ulong Skill_TypeId { get; init; }
     public ulong Skill_Level { get; init; }
+    public ulong SkillType_Id { get; init; }
     public ulong SkillType_Targets { get; init; }
     public ulong SkillType_ExtendedEffectIcons { get; init; }
     public ulong SkillType_SkillLevelBonuses { get; init; }
@@ -219,6 +234,14 @@ public sealed class RaidMetadataOffsets
         {
             AppModelTypeDefIndex = appModelIndex,
             AppModel_UserWrapper = FieldOffset("Client.Model.AppModel", "_userWrapper"),
+            AppModel_StaticDataManager = TryFieldOffset("Client.Model.AppModel", "StaticDataManager"),
+            StaticDataManager_StaticData = TryFieldOffset("Client.Model.Gameplay.StaticData.ClientStaticDataManager", "StaticData"),
+            StaticData_HeroData = TryFieldOffset("SharedModel.Meta.ClientStaticData", "HeroData"),
+            StaticData_SkillData = TryFieldOffset("SharedModel.Meta.ClientStaticData", "SkillData"),
+            StaticHeroData_HeroTypes = TryFieldOffset("SharedModel.Meta.Heroes.StaticHeroData", "HeroTypes"),
+            StaticHeroData_HeroTypeById = TryFieldOffset("SharedModel.Meta.Heroes.StaticHeroData", "HeroTypeById"),
+            StaticSkillData_SkillTypes = TryFieldOffset("SharedModel.Meta.Skills.StaticSkillData", "SkillTypes"),
+            StaticSkillData_SkillTypeById = TryFieldOffset("SharedModel.Meta.Skills.StaticSkillData", "_skillTypeById"),
 
             UserWrapper_User = TryFieldOffset("Client.Model.Guard.UserWrapper", "User"),
             UserWrapper_Social = FieldOffset("Client.Model.Guard.UserWrapper", "Social"),
@@ -284,17 +307,24 @@ public sealed class RaidMetadataOffsets
             Hero_Skills = FieldOffset("SharedModel.Meta.Heroes.Hero", "Skills"),
             Hero_MasteryData = FieldOffset("SharedModel.Meta.Heroes.Hero", "MasteryData"),
             HeroDoubleAscendData_Grade = TryFieldOffset("SharedModel.Meta.DoubleAscend.User.HeroDoubleAscendData", "Grade"),
+            HeroType_Id = TryFieldOffset("SharedModel.Meta.Heroes.HeroType", "Id"),
             HeroType_Name = FieldOffset("SharedModel.Meta.Heroes.HeroType", "Name"),
             HeroType_Fraction = FieldOffset("SharedModel.Meta.Heroes.HeroType", "Fraction"),
             HeroType_Rarity = FieldOffset("SharedModel.Meta.Heroes.HeroType", "Rarity"),
+            HeroType_Forms = TryFieldOffset("SharedModel.Meta.Heroes.HeroType", "Forms"),
             HeroType_AllElements = TryFieldOffset("SharedModel.Meta.Heroes.HeroType", "_allElements"),
             HeroType_AllRoles = TryFieldOffset("SharedModel.Meta.Heroes.HeroType", "_allRoles"),
             HeroType_LeaderSkills = TryFieldOffset("SharedModel.Meta.Heroes.HeroType", "LeaderSkills"),
             HeroType_AllSkillTypes = TryFieldOffset("SharedModel.Meta.Heroes.HeroType", "_allSkillTypes"),
+            HeroForm_Element = TryFieldOffset("SharedModel.Meta.Heroes.HeroForm", "Element"),
+            HeroForm_Role = TryFieldOffset("SharedModel.Meta.Heroes.HeroForm", "Role"),
+            HeroForm_SkillTypeIds = TryFieldOffset("SharedModel.Meta.Heroes.HeroForm", "SkillTypeIds"),
             SharedLTextKey_DefaultValue = FieldOffset("SharedModel.Common.Localization.SharedLTextKey", "DefaultValue"),
             HeroMasteryData_Masteries = FieldOffset("SharedModel.Meta.Masteries.HeroMasteryData", "Masteries"),
             Skill_Type = TryFieldOffset("SharedModel.Meta.Skills.Skill", "_type"),
+            Skill_TypeId = TryFieldOffset("SharedModel.Meta.Skills.Skill", "TypeId"),
             Skill_Level = FieldOffset("SharedModel.Meta.Skills.Skill", "Level"),
+            SkillType_Id = TryFieldOffset("SharedModel.Meta.Skills.SkillType", "Id"),
             SkillType_Targets = TryFieldOffset("SharedModel.Meta.Skills.SkillType", "Targets"),
             SkillType_ExtendedEffectIcons = TryFieldOffset("SharedModel.Meta.Skills.SkillType", "ExtendedEffectIcons"),
             SkillType_SkillLevelBonuses = TryFieldOffset("SharedModel.Meta.Skills.SkillType", "SkillLevelBonuses"),
@@ -615,6 +645,59 @@ public static class RaidLiveExtractor
         catch (Exception ex) { snap.Warnings.Add($"Shards: {ex.Message}"); }
 
         // 5. Heroes (Full Roster + Masteries + Skills + Vaults + Fragments + Bloodshield count)
+        // Load always-populated StaticData HeroTypeById & SkillTypeById first (Hero._type and Skill._type are lazily null in Raid!)
+        var staticHeroTypes = new Dictionary<int, ulong>();
+        var staticSkillTypes = new Dictionary<int, ulong>();
+        try
+        {
+            if (off.AppModel_StaticDataManager > 0 && off.StaticDataManager_StaticData > 0)
+            {
+                ulong sdMgr = mem.ReadUInt64(appModelInstance + off.AppModel_StaticDataManager);
+                if (sdMgr >= 0x10000)
+                {
+                    ulong sdPtr = mem.ReadUInt64(sdMgr + off.StaticDataManager_StaticData);
+                    if (sdPtr >= 0x10000)
+                    {
+                        if (off.StaticData_HeroData > 0)
+                        {
+                            ulong shd = mem.ReadUInt64(sdPtr + off.StaticData_HeroData);
+                            if (shd >= 0x10000)
+                            {
+                                if (off.StaticHeroData_HeroTypeById > 0)
+                                    staticHeroTypes = mem.ReadDictionaryIntPointer(mem.ReadUInt64(shd + off.StaticHeroData_HeroTypeById), 30000);
+                                if (staticHeroTypes.Count == 0 && off.StaticHeroData_HeroTypes > 0 && off.HeroType_Id > 0)
+                                {
+                                    foreach (ulong htPtr in mem.ReadListPointers(mem.ReadUInt64(shd + off.StaticHeroData_HeroTypes), 30000))
+                                    {
+                                        int htId = mem.ReadInt32(htPtr + off.HeroType_Id);
+                                        if (htId > 0) staticHeroTypes[htId] = htPtr;
+                                    }
+                                }
+                            }
+                        }
+                        if (off.StaticData_SkillData > 0)
+                        {
+                            ulong ssd = mem.ReadUInt64(sdPtr + off.StaticData_SkillData);
+                            if (ssd >= 0x10000)
+                            {
+                                if (off.StaticSkillData_SkillTypeById > 0)
+                                    staticSkillTypes = mem.ReadDictionaryIntPointer(mem.ReadUInt64(ssd + off.StaticSkillData_SkillTypeById), 40000);
+                                if (staticSkillTypes.Count == 0 && off.StaticSkillData_SkillTypes > 0 && off.SkillType_Id > 0)
+                                {
+                                    foreach (ulong stPtr in mem.ReadListPointers(mem.ReadUInt64(ssd + off.StaticSkillData_SkillTypes), 40000))
+                                    {
+                                        int stId = mem.ReadInt32(stPtr + off.SkillType_Id);
+                                        if (stId > 0) staticSkillTypes[stId] = stPtr;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex) { snap.Warnings.Add($"StaticData: {ex.Message}"); }
+
         try
         {
             ulong heroesWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Heroes);
@@ -635,14 +718,34 @@ public static class RaidLiveExtractor
                     var heroMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(heroData + off.UserHeroData_HeroById), 3000);
                     var typeCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction, int Element, int Role, bool HasAura, List<string> KitTags, List<string> Multipliers)>();
 
-                    (List<string> KitTags, List<string> Multipliers) ReadHeroTypeKit(ulong heroTypePtr)
+                    (List<string> KitTags, List<string> Multipliers) ReadHeroTypeKit(ulong heroTypePtr, List<ulong> formPtrs)
                     {
                         var tags = new HashSet<string>(StringComparer.Ordinal);
                         var mults = new List<string>();
-                        if (off.HeroType_AllSkillTypes == 0) return (new List<string>(), mults);
+                        var skillPtrs = new List<ulong>();
+
+                        // Primary: read SkillTypeIds from HeroType.Forms (always populated) and resolve via StaticSkillData!
+                        if (off.HeroForm_SkillTypeIds > 0 && formPtrs.Count > 0 && staticSkillTypes.Count > 0)
+                        {
+                            foreach (ulong fPtr in formPtrs)
+                            {
+                                foreach (int skId in mem.ReadListInts(mem.ReadUInt64(fPtr + off.HeroForm_SkillTypeIds), 12))
+                                {
+                                    if (staticSkillTypes.TryGetValue(skId, out ulong stPtr) && !skillPtrs.Contains(stPtr))
+                                        skillPtrs.Add(stPtr);
+                                }
+                            }
+                        }
+                        // Fallback: lazy _allSkillTypes list on HeroType
+                        if (skillPtrs.Count == 0 && off.HeroType_AllSkillTypes > 0)
+                        {
+                            skillPtrs.AddRange(mem.ReadListPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_AllSkillTypes), 12));
+                        }
+
+                        if (skillPtrs.Count == 0) return (new List<string>(), mults);
                         try
                         {
-                            foreach (ulong stPtr in mem.ReadListPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_AllSkillTypes), 12))
+                            foreach (ulong stPtr in skillPtrs)
                             {
                                 bool isAoe = false;
                                 if (off.SkillType_Targets > 0)
@@ -749,7 +852,13 @@ public static class RaidLiveExtractor
                                 }
                             }
 
-                            ulong heroTypePtr = mem.ReadUInt64(heroPtr + off.Hero_Type);
+                            // Resolve HeroType via always-populated StaticHeroData.HeroTypeById (fallback to Hero._type)
+                            ulong heroTypePtr = 0;
+                            if (!staticHeroTypes.TryGetValue(typeId, out heroTypePtr))
+                                staticHeroTypes.TryGetValue((typeId / 10) * 10, out heroTypePtr);
+                            if (heroTypePtr < 0x10000)
+                                heroTypePtr = mem.ReadUInt64(heroPtr + off.Hero_Type);
+
                             string hName = $"Champ#{typeId}";
                             int rarity = 0, fraction = 0, element = 0, role = 0;
                             bool hasAura = false;
@@ -765,21 +874,28 @@ public static class RaidLiveExtractor
                                         : string.Empty;
                                     int r = mem.ReadInt32(heroTypePtr + off.HeroType_Rarity);
                                     int fr = mem.ReadInt32(heroTypePtr + off.HeroType_Fraction);
-                                    int el = 0;
-                                    if (off.HeroType_AllElements > 0)
+                                    int el = 0, rl = 0;
+                                    var formPtrs = off.HeroType_Forms > 0
+                                        ? mem.ReadArrayPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_Forms), 4)
+                                        : new List<ulong>();
+                                    if (formPtrs.Count > 0)
+                                    {
+                                        if (off.HeroForm_Element > 0) el = mem.ReadInt32(formPtrs[0] + off.HeroForm_Element);
+                                        if (off.HeroForm_Role > 0) rl = mem.ReadInt32(formPtrs[0] + off.HeroForm_Role);
+                                    }
+                                    if (el == 0 && off.HeroType_AllElements > 0)
                                     {
                                         var els = mem.ReadListInts(mem.ReadUInt64(heroTypePtr + off.HeroType_AllElements), 4);
                                         if (els.Count > 0) el = els[0];
                                     }
-                                    int rl = 0;
-                                    if (off.HeroType_AllRoles > 0)
+                                    if (rl == 0 && off.HeroType_AllRoles > 0)
                                     {
                                         var rls = mem.ReadListInts(mem.ReadUInt64(heroTypePtr + off.HeroType_AllRoles), 4);
                                         if (rls.Count > 0) rl = rls[0];
                                     }
                                     bool aura = off.HeroType_LeaderSkills > 0 && mem.ReadListPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_LeaderSkills), 4).Count > 0;
                                     // Scan full kit & multipliers for Rare+ champions (skip 1*/2* food for speed)
-                                    var (kTags, mList) = r >= 3 ? ReadHeroTypeKit(heroTypePtr) : (new List<string>(), new List<string>());
+                                    var (kTags, mList) = r >= 3 ? ReadHeroTypeKit(heroTypePtr, formPtrs) : (new List<string>(), new List<string>());
                                     cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr, el, rl, aura, kTags, mList);
                                     typeCache[heroTypePtr] = cached;
                                 }
@@ -805,9 +921,16 @@ public static class RaidLiveExtractor
                                     int lvl = mem.ReadInt32(skPtr + off.Skill_Level);
                                     int spent = (lvl > 1 && lvl < 20) ? (lvl - 1) : 0;
                                     booksInvested += spent;
-                                    if (rarity >= 3 && off.Skill_Type > 0 && off.SkillType_SkillLevelBonuses > 0)
+                                    if (rarity >= 3 && off.SkillType_SkillLevelBonuses > 0)
                                     {
-                                        ulong skTypePtr = mem.ReadUInt64(skPtr + off.Skill_Type);
+                                        ulong skTypePtr = 0;
+                                        if (off.Skill_TypeId > 0)
+                                        {
+                                            int skTypeId = mem.ReadInt32(skPtr + off.Skill_TypeId);
+                                            staticSkillTypes.TryGetValue(skTypeId, out skTypePtr);
+                                        }
+                                        if (skTypePtr < 0x10000 && off.Skill_Type > 0)
+                                            skTypePtr = mem.ReadUInt64(skPtr + off.Skill_Type);
                                         if (skTypePtr >= 0x10000)
                                         {
                                             var bonusPtrs = mem.ReadListPointers(mem.ReadUInt64(skTypePtr + off.SkillType_SkillLevelBonuses), 15);

@@ -110,6 +110,23 @@ public sealed class ExternalMemoryReader : IDisposable
         return new DateTime(ticks, DateTimeKind.Utc);
     }
 
+    /// <summary>Reads a managed T[] array of reference pointers.</summary>
+    public List<ulong> ReadArrayPointers(ulong arrPtr, int maxItems = 5000)
+    {
+        var result = new List<ulong>();
+        if (arrPtr < 0x10000) return result;
+        int len = ReadInt32(arrPtr + 0x18);
+        if (len <= 0) return result;
+        len = Math.Min(len, maxItems);
+        byte[] raw = ReadBytes(arrPtr + 0x20, len * 8);
+        for (int i = 0; i < len; i++)
+        {
+            ulong ptr = BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(i * 8, 8));
+            if (ptr >= 0x10000) result.Add(ptr);
+        }
+        return result;
+    }
+
     /// <summary>Reads a managed List&lt;T&gt; of reference pointers.</summary>
     public List<ulong> ReadListPointers(ulong listPtr, int maxItems = 5000)
     {

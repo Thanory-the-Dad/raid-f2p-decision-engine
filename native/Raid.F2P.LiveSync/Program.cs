@@ -57,7 +57,13 @@ internal static class Program
 
             if (selfTest)
             {
-                Console.WriteLine("\nSELF-TEST PASSED! All 50+ Unity 6 runtime & metadata offsets verified cleanly.");
+                Console.WriteLine($"  StaticData offsets: Mgr=+0x{offsets.AppModel_StaticDataManager:X}, SD=+0x{offsets.StaticDataManager_StaticData:X}, HeroData=+0x{offsets.StaticData_HeroData:X}, HeroTypeById=+0x{offsets.StaticHeroData_HeroTypeById:X}, SkillTypeById=+0x{offsets.StaticSkillData_SkillTypeById:X}, Forms=+0x{offsets.HeroType_Forms:X}");
+                if (offsets.AppModel_StaticDataManager == 0 || offsets.StaticHeroData_HeroTypeById == 0 || offsets.StaticSkillData_SkillTypeById == 0 || offsets.HeroType_Forms == 0)
+                {
+                    Console.Error.WriteLine("ERROR: One or more StaticData HeroType/SkillType offsets resolved to 0!");
+                    return 1;
+                }
+                Console.WriteLine("\nSELF-TEST PASSED! All 70+ Unity 6 runtime & metadata offsets verified cleanly.");
                 return 0;
             }
 
