@@ -773,10 +773,12 @@ public static class RaidLiveExtractor
                                 case 40: tags.Add("provoke"); break;
                                 case 50: tags.Add("counterattack"); break;
                                 case 60: tags.Add("block_damage"); break;
+                                case 70: case 71: tags.Add("block_heal"); break;
                                 case 80: case 81: tags.Add("poison"); break;
                                 case 90: case 91: tags.Add("heal"); break; // Continuous Heal
                                 case 100: tags.Add("block_debuffs"); break;
                                 case 110: tags.Add("block_buffs"); break;
+                                case 120: case 121: tags.Add("inc_atk"); break;
                                 case 130: case 131: tags.Add("dec_atk"); break;
                                 case 140: case 141: tags.Add("inc_def"); break;
                                 case 150: case 151:
@@ -785,6 +787,8 @@ public static class RaidLiveExtractor
                                     break;
                                 case 160: case 161: tags.Add("inc_spd"); break;
                                 case 170: case 171: tags.Add("dec_spd"); break;
+                                case 220: case 221: tags.Add("inc_acc"); break;
+                                case 230: case 231: tags.Add("dec_acc"); break;
                                 case 280: tags.Add("shield"); break;
                                 case 290: tags.Add("skill_lockout"); break;
                                 case 300: tags.Add("revive_on_death"); break;
@@ -792,6 +796,7 @@ public static class RaidLiveExtractor
                                 case 320: tags.Add("unkillable"); break;
                                 case 350: case 351: tags.Add("weaken"); break;
                                 case 360: tags.Add("block_revive"); break;
+                                case 410: case 411: tags.Add("reflect_dmg"); break;
                                 case 440: tags.Add("hex"); break;
                                 case 460: tags.Add("leech"); break;
                                 case 470:
@@ -802,6 +807,8 @@ public static class RaidLiveExtractor
                                 case 490: case 491: tags.Add("fear"); break; // Fear & True Fear
                                 case 500: case 501: tags.Add("poison_sens"); break;
                                 case 510: case 511: tags.Add("strengthen"); break;
+                                case 710: case 711: tags.Add("inc_res"); break;
+                                case 720: case 721: tags.Add("dec_res"); break;
                             }
                         }
 
@@ -872,11 +879,17 @@ public static class RaidLiveExtractor
                                             case 2006: tags.Add("revive_on_death"); break;
                                             case 2007: tags.Add("ally_protect"); break;
                                             case 2008: case 4024: tags.Add("unkillable"); break;
+                                            case 2010: case 4017: tags.Add("reflect_dmg"); break;
                                             case 2013: tags.Add("veil"); break;
                                             case 2014: tags.Add("strengthen"); break;
+                                            case 2101: tags.Add("inc_atk"); break;
+                                            case 2102: tags.Add("inc_def"); break;
                                             case 2103: tags.Add("inc_spd"); break;
+                                            case 2106: tags.Add("inc_acc"); break;
+                                            case 2108: tags.Add("inc_res"); break;
                                             case 3001: case 3003: case 3004: tags.Add("crowd_control"); break;
                                             case 3002: tags.Add("provoke"); break;
+                                            case 3005: tags.Add("block_heal"); break;
                                             case 3006: tags.Add("skill_lockout"); break;
                                             case 3007: tags.Add("poison"); break;
                                             case 3008: tags.Add("block_buffs"); break;
@@ -894,14 +907,20 @@ public static class RaidLiveExtractor
                                                 tags.Add("dec_def");
                                                 break;
                                             case 3103: tags.Add("dec_spd"); break;
+                                            case 3105: tags.Add("dec_acc"); break;
+                                            case 3107: tags.Add("dec_res"); break;
                                             case 4001: tags.Add("tm_boost"); break;
                                             case 4003: tags.Add("cleanse"); break;
                                             case 4006: tags.Add("ally_attack"); break;
+                                            case 4007: tags.Add("extra_turn"); break;
                                             case 4009: tags.Add("cd_reset"); break;
                                             case 4011: tags.Add("buff_extend"); break;
+                                            case 4020: tags.Add("shield_growth"); tags.Add("shield"); break;
                                             case 5001: tags.Add("tm_control"); break;
                                             case 5002: case 5003: tags.Add("buff_strip"); break;
                                             case 5004: tags.Add("skill_lockout"); break;
+                                            case 5009: tags.Add("destroy_hp"); break;
+                                            case 5010: case 5018: tags.Add("detonate"); break;
                                             case 6000:
                                                 string mf = "";
                                                 if (off.EffectType_MultiplierFormula > 0)

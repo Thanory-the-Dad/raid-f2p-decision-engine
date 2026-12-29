@@ -909,3 +909,113 @@ export const LIVE_ARENA_BONUS_PRIORITY = [
   { order: 3, area: "Cursed City (Sintranos)", focus: "ACC / RES / SPD on tough Hard Soulcross stages", why: "Unlocks Merciless/Supersonic gear, Remnants & Mythical Relic mats." },
   { order: 4, area: "Demon Lord (WARNING!)", focus: "ACC only if needed — NEVER upgrade SPD mid-tune!", why: "Demon Lord SPD upgrades permanently alter True Speeds and break Unkillable/Block Damage tunes (and UNM only has 1,520 DEF!)." }
 ];
+
+// Exact Slot-by-Slot True Speed Floors for Interactive Speed-Tune Calculator
+export const UNM_SPEED_TUNE_SPECS = {
+  "wixwell-shield": {
+    name: "Budget Wixwell Shield Growth",
+    auraAllowed: true,
+    slots: [
+      { slot: "Wixwell (4pc Reflex)", minSpd: 205, maxSpd: 225, note: "4,000+ DEF; 4pc Reflex accelerates Shield growth" },
+      { slot: "Buff Extender #1 (Shield Set)", minSpd: 195, maxSpd: 215, note: "Standard Shield set (NOT Bolster!) — 3t cooldown" },
+      { slot: "Buff Extender #2", minSpd: 190, maxSpd: 210, note: "3-turn cooldown Buff Extension" },
+      { slot: "DPS #1 (Geomancer / Burn)", minSpd: 185, maxSpd: 205, note: "250+ ACC; Warmaster/Giant Slayer" },
+      { slot: "DPS #2 / Support", minSpd: 175, maxSpd: 200, note: "Extra buffs help Wixwell scale shield faster!" }
+    ]
+  },
+  "dem-warcaster": {
+    name: "Dem-Warcaster Block Damage",
+    auraAllowed: false,
+    slots: [
+      { slot: "Demytha (A3 & A2 Booked)", minSpd: 274, maxSpd: 290, note: "NO Lasting Gifts, NO Arcane Celerity / Reflex / Relentless" },
+      { slot: "Warcaster (A3 Booked)", minSpd: 245, maxSpd: 265, note: "4-turn A3 Block Damage" },
+      { slot: "DPS #1 / Cleanse (Spirit)", minSpd: 185, maxSpd: 195, note: "Block Debuffs or Cleanser for Spirit affinity" },
+      { slot: "DPS #2", minSpd: 173, maxSpd: 179, note: "250+ ACC if placing Dec DEF / Weaken / Poisons" },
+      { slot: "DPS #3", minSpd: 171, maxSpd: 177, note: "Pure damage (Fayne / Fahrakin / Geomancer / Thor)" }
+    ]
+  },
+  "myth-heir-fu": {
+    name: "Myth-Heir / Myth-Fu (2:1 / 3:1)",
+    auraAllowed: true,
+    slots: [
+      { slot: "Demytha", minSpd: 274, maxSpd: 290, note: "3:1 speed anchor; NO Lasting Gifts!" },
+      { slot: "Heiress", minSpd: 245, maxSpd: 263, note: "Must be faster than Force DPS on Spirit; Toxic set ideal" },
+      { slot: "Deacon / Fu-Shan (Lead)", minSpd: 185, maxSpd: 195, note: "19%/24% SPD Aura adjusts gear speeds down!" },
+      { slot: "Seeker", minSpd: 169, maxSpd: 185, note: "A2 TM Boost booked; NO TM masteries" },
+      { slot: "DPS (Force on Spirit)", minSpd: 156, maxSpd: 168, note: "Must be Force affinity on Spirit CB so Heiress never takes stun" }
+    ]
+  },
+  "budget-myth-heir": {
+    name: "Budget Myth-Heir (2× Pain Keeper)",
+    auraAllowed: false,
+    slots: [
+      { slot: "Demytha", minSpd: 286, maxSpd: 292, note: "Book A3/A2; NO Lasting Gifts" },
+      { slot: "Heiress", minSpd: 259, maxSpd: 264, note: "Book A2" },
+      { slot: "Pain Keeper #1", minSpd: 240, maxSpd: 244, note: "NO Counterattack masteries/accessories!" },
+      { slot: "Pain Keeper #2", minSpd: 236, maxSpd: 240, note: "NO Counterattack masteries/accessories!" },
+      { slot: "DPS", minSpd: 218, maxSpd: 223, note: "250+ ACC if debuffing" }
+    ]
+  },
+  "slow-hellcat": {
+    name: "Slow Hellcat (Helicath Solo BD)",
+    auraAllowed: false,
+    slots: [
+      { slot: "Helicath", minSpd: 246, maxSpd: 248, note: "A3 booked to 4t (check A2 before booking!)" },
+      { slot: "Block Debuffs / Doompriest", minSpd: 186, maxSpd: 188, note: "Cleanses Stun & Spirit Dec SPD every cycle" },
+      { slot: "DPS #1", minSpd: 175, maxSpd: 178, note: "1:1 ratio — ultra low gear requirement" },
+      { slot: "DPS #2", minSpd: 174, maxSpd: 177, note: "250+ ACC if debuffing" },
+      { slot: "DPS #3", minSpd: 173, maxSpd: 176, note: "Pure damage" }
+    ]
+  },
+  "heart-myth-eater": {
+    name: "Heart Eater / MythEater",
+    auraAllowed: false,
+    slots: [
+      { slot: "Maneater", minSpd: 286, maxSpd: 289, note: "A3 booked; 248 SPD in Emic Heart Eater variant" },
+      { slot: "Demytha / Emic", minSpd: 171, maxSpd: 246, note: "Demytha ~171 (MythEater) or Emic ~246 (Heart Eater)" },
+      { slot: "DPS #1", minSpd: 178, maxSpd: 205, note: "250+ ACC if debuffing" },
+      { slot: "DPS #2", minSpd: 168, maxSpd: 178, note: "No TM boost masteries" },
+      { slot: "DPS #3", minSpd: 159, maxSpd: 168, note: "No TM boost masteries" }
+    ]
+  },
+  "bateater": {
+    name: "Bateater (2:1 Double Maneater)",
+    auraAllowed: false,
+    slots: [
+      { slot: "Fast Maneater", minSpd: 265, maxSpd: 268, note: "A3 booked" },
+      { slot: "Seeker", minSpd: 248, maxSpd: 251, note: "A2 booked" },
+      { slot: "Slow Maneater", minSpd: 240, maxSpd: 242, note: "A3 booked" },
+      { slot: "Pain Keeper", minSpd: 240, maxSpd: 241, note: "NO Counterattack!" },
+      { slot: "DPS", minSpd: 218, maxSpd: 222, note: "Must be slower than Pain Keeper" }
+    ]
+  },
+  "budget-maneater": {
+    name: "Budget Maneater (Stun Target)",
+    auraAllowed: false,
+    slots: [
+      { slot: "Maneater", minSpd: 240, maxSpd: 241, note: "A3 booked" },
+      { slot: "Pain Keeper", minSpd: 218, maxSpd: 222, note: "A3 booked; NO Counterattack!" },
+      { slot: "DPS #1", minSpd: 175, maxSpd: 178, note: "Higher DEF than Stun Target" },
+      { slot: "DPS #2", minSpd: 175, maxSpd: 178, note: "Higher DEF than Stun Target" },
+      { slot: "Slow Boi Stun Target", minSpd: 111, maxSpd: 118, note: "Highest HP, lowest DEF; NO Lifesteal/Heal" }
+    ]
+  },
+  "double-ally-protect": {
+    name: "Traditional Killable (1:1 UNM)",
+    auraAllowed: true,
+    slots: [
+      { slot: "Cleanser / Block Debuffs", minSpd: 191, maxSpd: 209, note: "Fastest on team so Stun/Dec SPD clears immediately" },
+      { slot: "Ally Protector #1 / Mitigation", minSpd: 191, maxSpd: 205, note: "≥3,500 DEF & ≥42.5k HP" },
+      { slot: "50% Decrease ATK", minSpd: 191, maxSpd: 205, note: "250+ ACC on UNM (195+ on NM)" },
+      { slot: "DPS #1 (Burn / Poison)", minSpd: 191, maxSpd: 202, note: "Warmaster / Giant Slayer + Leech/Lifesteal" },
+      { slot: "DPS #2 / Ally Attack", minSpd: 191, maxSpd: 200, note: "1:1 sync above UNM 190 SPD boss" }
+    ]
+  }
+};
+
+export const ALL_FACTIONS = [
+  "Banner Lords", "High Elves", "Sacred Order", "Barbarians",
+  "Ogryn Tribes", "Lizardmen", "Skinwalkers", "Orcs",
+  "Demonspawn", "Undead Hordes", "Dark Elves", "Knight Revenant",
+  "Dwarves", "Shadowkin", "Sylvan Watchers"
+];

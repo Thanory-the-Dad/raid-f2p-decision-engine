@@ -43,7 +43,7 @@ html, body {
   background: var(--bg-root);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 14.5px;
+  font-size: 15px;
   line-height: 1.58;
   -webkit-font-smoothing: antialiased;
 }

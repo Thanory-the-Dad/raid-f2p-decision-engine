@@ -10,9 +10,16 @@ import {
   POTION_TARGETS,
   BANK_CATALOG,
   GEM_EQ,
-  SUMMON_RUSH_POINTS
+  SUMMON_RUSH_POINTS,
+  UNM_SPEED_TUNE_SPECS
 } from "./engine/constants.js";
-import { buildDailyPlan, applyAutomaticRollovers } from "./engine/rulesEngine.js";
+import {
+  buildDailyPlan,
+  applyAutomaticRollovers,
+  computeTrueSpeed,
+  simulateWhatIfBuild,
+  buildAutoFilledRoadmap
+} from "./engine/rulesEngine.js";
 import { formatDuration } from "./engine/utcSchedule.js";
 import {
   parseRosterCsv,
@@ -36,7 +43,12 @@ let capAlertEnabled = localStorage.getItem("raid_f2p_cap_alert_v1") !== "0";
 let capAlertFired = false;
 let rosterFilter = "all";
 let rosterSearch = "";
-let teamComposerTab = "unm"; // "unm" | "hydra" | "chimera" | "bonuses"
+let teamComposerTab = "unm"; // "unm" | "hydra" | "chimera" | "whatif" | "bookroi" | "breadth" | "bonuses" | "tagaudit"
+let whatIfChampA = "";
+let whatIfChampB = "";
+let tuneCalcTemplate = "";
+let tuneCalcState = { baseSpd: 102, dispSpd: 274, speedSets: 2, percSets: 1, impSets: 0, los: true, auraPct: 0 };
+let showOnboardingWizard = false;
 let dungeonCalcDtPts = 2250;
 let dungeonCalcGhPts = 3700;
 let detectedSources = null;
@@ -146,12 +158,11 @@ function getEffectiveNow() {
   return sim ? new Date(sim) : new Date();
 }
 
-function formatChicagoTime(dateOrIso, withSeconds = false) {
+function formatLocalTime(dateOrIso, withSeconds = false) {
   try {
     const d = dateOrIso instanceof Date ? dateOrIso : new Date(dateOrIso);
     if (isNaN(d.getTime())) return "";
     return new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/Chicago",
       hour: "numeric",
       minute: "2-digit",
       ...(withSeconds ? { second: "2-digit" } : {}),
@@ -162,11 +173,12 @@ function formatChicagoTime(dateOrIso, withSeconds = false) {
   }
 }
 
-function formatSyncBadge(iso) {
-  if (!iso) return `<span class="sync-stamp">Not synced yet</span>`;
-  const ct = formatChicagoTime(iso, false);
+function formatSyncBadge(iso, sourceLabel = "") {
+  if (!iso) return `<span class="sync-stamp">${sourceLabel ? `${esc(sourceLabel)}: ` : ""}Not synced</span>`;
+  const loc = formatLocalTime(iso, false);
   const utcShort = String(iso).slice(11, 16) + " UTC";
-  return `<span class="sync-stamp" title="Last synced: ${esc(iso)}">Synced ${esc(ct ? `${ct} (${utcShort})` : utcShort)}</span>`;
+  const prefix = sourceLabel ? `${sourceLabel} • ` : "Synced ";
+  return `<span class="sync-stamp" title="Last synced: ${esc(iso)}">${esc(prefix)}${esc(loc ? `${loc} (${utcShort})` : utcShort)}</span>`;
 }
 
 function cleanQuestTextClient(raw, req) {
@@ -187,11 +199,11 @@ function updateTopClock() {
   const now = getEffectiveNow();
   const isSim = Boolean(store.db?.settings?.simulated_utc);
   const utcStr = now.toISOString().replace("T", " ").slice(0, 19) + " UTC";
-  const ctStr = formatChicagoTime(now, false);
+  const locStr = formatLocalTime(now, false);
   const topClock = $("#utc-clock");
-  if (topClock) topClock.textContent = (isSim ? "[SIM] " : "") + utcStr + (ctStr ? ` • ${ctStr} (Chicago)` : "");
+  if (topClock) topClock.textContent = (isSim ? "[SIM] " : "") + utcStr + (locStr ? ` • ${locStr} (Local)` : "");
   const hudClock = $("#hud-utc-clock");
-  if (hudClock) hudClock.textContent = utcStr.slice(11, 19) + " UTC" + (ctStr ? ` • ${ctStr}` : "");
+  if (hudClock) hudClock.textContent = utcStr.slice(11, 19) + " UTC" + (locStr ? ` • ${locStr}` : "");
 }
 
 function playEnergyPingChime() {
@@ -665,7 +677,53 @@ function renderDashboard(plan) {
     </div>
   `;
 
+  const isColdStart = Boolean(store.db.meta?.is_seed_data || showOnboardingWizard);
+  const clanDowns = store.db.account_snapshot?.clan_downs || { unm: false, nm: false, brutal: false };
+  const onboardingHtml = isColdStart ? `
+    <div class="card" style="border-color:var(--accent-gold);margin-bottom:14px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Quick Account Setup Wizard (Universal Cold-Start)</h2>
+          <p class="card-subtitle">Configure your account in 30 seconds — zero assumed queues, adapts to any roster from Day 1 to Endgame</p>
+        </div>
+        <button class="btn btn-xs" id="btn-dismiss-onboarding">Dismiss</button>
+      </div>
+      <div class="grid-3" style="gap:10px;margin-bottom:10px;">
+        <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+          <strong>1. Sync or Import Roster</strong>
+          <div class="muted-text" style="margin:4px 0 8px;">With Raid open, click Live Sync — or import a HellHades CSV / backup JSON.</div>
+          <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm btn-primary" id="btn-onboard-sync">Sync Live Raid</button>
+            <button class="btn btn-sm" data-goto-tab="sync">Import CSV/JSON</button>
+          </div>
+        </div>
+        <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+          <strong>2. Clan Daily Kills (2× Chests)</strong>
+          <div class="muted-text" style="margin:4px 0 6px;">Does your clan kill these bosses daily?</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <label><input type="checkbox" id="chk-clan-unm" ${clanDowns.unm ? "checked" : ""} /> UNM</label>
+            <label><input type="checkbox" id="chk-clan-nm" ${clanDowns.nm ? "checked" : ""} /> NM</label>
+            <label><input type="checkbox" id="chk-clan-brutal" ${clanDowns.brutal ? "checked" : ""} /> Brutal</label>
+          </div>
+        </div>
+        <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+          <strong>3. Daily Playtime &amp; Auto-Roadmap</strong>
+          <div class="muted-text" style="margin:4px 0 8px;">Set your normal budget and auto-fill build &amp; book queues from your live box.</div>
+          <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+            <select id="sel-onboard-minutes" style="font-size:12px;padding:3px 6px;">
+              <option value="20" ${plan.availMinutes <= 25 ? "selected" : ""}>20m (Triage)</option>
+              <option value="60" ${plan.availMinutes > 25 && plan.availMinutes <= 70 ? "selected" : ""}>60m (Standard)</option>
+              <option value="90" ${plan.availMinutes > 70 ? "selected" : ""}>90m+ (Full)</option>
+            </select>
+            <button class="btn btn-sm btn-primary" id="btn-onboard-save">Save &amp; Auto-Fill</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  ` : "";
+
   return `
+    ${onboardingHtml}
     <div class="focus-hero urgency-${esc(nba.urgency || "gold")}" style="padding:14px 18px;margin-bottom:12px;">
       <div>
         <div class="focus-hero-eyebrow">Do Now • ${esc(stage.label)} (Lvl ${stage.level} • ${stage.sixStars}× 6★)</div>
@@ -2543,7 +2601,19 @@ function renderRoster(plan) {
           <span class="badge ${c.bookBadgeClass}" style="font-size:10px;">${esc(c.bookStatus)}</span>
           ${c.hhRating ? `<div class="muted-text mono" style="font-size:10.5px;margin-top:2px;">HH: ${c.hhRating}★${c.hhIsCustom ? " (saved)" : ""}</div>` : ""}
         </td>
-        <td style="font-size:12px;min-width:220px;">${esc(c.why)}</td>
+        <td style="font-size:12px;min-width:220px;">
+          <details style="cursor:pointer;">
+            <summary style="list-style:none;color:var(--text-primary);">
+              <span>${esc(c.why.length > 90 ? c.why.slice(0, 88) + "…" : c.why)}</span>
+              <span class="muted-text" style="font-size:10.5px;margin-left:4px;">▾ Score</span>
+            </summary>
+            <div style="margin-top:6px;padding:6px 8px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;font-size:11.5px;line-height:1.45;">
+              <div><strong>Breakdown:</strong> <span class="mono">${esc(c.scoreBreakdownText || "")}</span></div>
+              <div class="muted-text" style="margin-top:2px;">${esc(c.tieBreakNote || "")}</div>
+              <div style="margin-top:3px;">${esc(c.why)}</div>
+            </div>
+          </details>
+        </td>
         <td style="white-space:nowrap;">
           <div class="flex-row" style="gap:4px;">
             <a class="btn btn-xs" href="${esc(c.hhUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" title="Open HellHades profile for ${esc(c.name)}">HH ↗</a>
@@ -2648,8 +2718,8 @@ function renderRoster(plan) {
             <p class="card-subtitle">Book ONE champ at a time • Spend in PR CvC (3,000 pts/Leg, 1,000 pts/Epic) unless unlocking UNM CB/IT</p>
           </div>
           <div class="flex-row" style="gap:6px;">
-            <span class="badge ${rm.canBookNextEpic ? "pass" : "void"}">Epic Tomes: ${rm.epicTomes ?? 0}</span>
-            <span class="badge ${rm.canBookNextLeg ? "pass" : "gold"}">Leg Tomes: ${rm.legTomes ?? 0}</span>
+            <span class="badge ${rm.canBookNextEpic ? "pass" : "void"}">Epic Tomes: ${store.db.account_snapshot?.tomes_synced_live || store.db.account_snapshot?.manual_bank_verified?.tomes ? (rm.epicTomes ?? 0) : "Unknown"}</span>
+            <span class="badge ${rm.canBookNextLeg ? "pass" : "gold"}">Leg Tomes: ${store.db.account_snapshot?.tomes_synced_live || store.db.account_snapshot?.manual_bank_verified?.tomes ? (rm.legTomes ?? 0) : "Unknown"}</span>
           </div>
         </div>
         <div class="table-wrap">
@@ -2752,7 +2822,10 @@ function renderRoster(plan) {
             <h2 class="card-title">Account Roadmap, 6★ Readiness &amp; Arbiter Guard</h2>
             <p class="card-subtitle">Next 6★, Masteries (1 at a time), Great Hall, Area Bonus &amp; Progress Mission holds</p>
           </div>
-          <span class="badge ${rm.readyForSixStar ? "pass" : "info"}">${rm.readyForSixStar ? "READY TO 6★ NOW" : `5★ Food: ${rm.fiveStarTotal ?? 0}/5`}</span>
+          <div class="flex-row" style="gap:6px;">
+            <button class="btn btn-xs" id="btn-autofill-roadmap" title="Populate Next 6★, Mino Order &amp; Book Queue from live detected roster">Auto-Fill from Roster</button>
+            <span class="badge ${rm.readyForSixStar ? "pass" : "info"}">${rm.readyForSixStar ? "READY TO 6★ NOW" : `5★ Food: ${rm.fiveStarTotal ?? 0}/5`}</span>
+          </div>
         </div>
         <div style="margin-bottom:10px;padding:8px 10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;">
           <div class="flex-between" style="font-size:12px;margin-bottom:4px;">
@@ -2879,6 +2952,56 @@ function renderRoster(plan) {
               </div>
             `).join("")}
           </div>
+        </details>
+
+        <details class="clean-drawer" style="margin-bottom:8px;">
+          <summary><span>Interactive Speed-Tune True Speed Calculator (9 UNM Templates)</span><span class="badge pass">DeadwoodJedi Formula</span></summary>
+          ${(() => {
+            const activeTplId = tuneCalcTemplate || topTpl?.id || "dem-warcaster";
+            const spec = UNM_SPEED_TUNE_SPECS[activeTplId] || UNM_SPEED_TUNE_SPECS["dem-warcaster"];
+            const calc = computeTrueSpeed(tuneCalcState.baseSpd, tuneCalcState.dispSpd, tuneCalcState.speedSets, tuneCalcState.percSets, tuneCalcState.impSets, tuneCalcState.los, tuneCalcState.auraPct);
+            const firstSlot = spec.slots[0];
+            const passSlot = spec.slots.find(sl => calc.trueSpeed >= sl.minSpd && calc.trueSpeed <= sl.maxSpd);
+            return `
+              <div style="display:grid;gap:10px;margin-top:8px;font-size:12px;">
+                <div class="flex-row" style="gap:8px;flex-wrap:wrap;align-items:center;">
+                  <label><strong>Template:</strong></label>
+                  <select id="sel-tune-tpl" style="font-size:12px;">
+                    ${Object.entries(UNM_SPEED_TUNE_SPECS).map(([id, sp]) => `<option value="${id}" ${id === activeTplId ? "selected" : ""}>${esc(sp.name)}</option>`).join("")}
+                  </select>
+                  <span class="badge ${spec.auraAllowed ? "info" : "warn"}">${spec.auraAllowed ? "SPD Aura Compatible" : "No SPD Aura (Standard)"}</span>
+                </div>
+                <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:6px;">
+                  <div class="field"><label>Base SPD</label><input type="number" id="inp-ts-base" value="${tuneCalcState.baseSpd}" min="70" max="140" /></div>
+                  <div class="field"><label>Total Disp SPD</label><input type="number" id="inp-ts-disp" value="${tuneCalcState.dispSpd}" min="80" max="420" /></div>
+                  <div class="field"><label>Speed Sets (12%)</label><input type="number" id="inp-ts-spd" value="${tuneCalcState.speedSets}" min="0" max="3" /></div>
+                  <div class="field"><label>Perc Sets (5%)</label><input type="number" id="inp-ts-perc" value="${tuneCalcState.percSets}" min="0" max="3" /></div>
+                  <div class="field"><label>SPD Aura %</label><input type="number" id="inp-ts-aura" value="${tuneCalcState.auraPct}" min="0" max="33" /></div>
+                  <div class="field" style="display:flex;align-items:flex-end;padding-bottom:6px;">
+                    <label style="cursor:pointer;"><input type="checkbox" id="chk-ts-los" ${tuneCalcState.los ? "checked" : ""} /> Lore of Steel</label>
+                  </div>
+                </div>
+                <div class="alert ${passSlot ? "pass" : "warn"}" style="margin:0;padding:8px 10px;">
+                  <div class="alert-title">True Speed: <span class="mono">${calc.trueSpeed}</span> (Aura +${calc.auraBonus} • Rounding drift ${calc.roundingDrift >= 0 ? "+" : ""}${calc.roundingDrift})</div>
+                  <div class="alert-body">${passSlot ? `Matches slot: <strong>${esc(passSlot.slot)}</strong> (${passSlot.minSpd}–${passSlot.maxSpd} SPD ✓)` : `Outside exact bands for ${esc(spec.name)} — target ${firstSlot.minSpd}–${firstSlot.maxSpd} for ${esc(firstSlot.slot)} (or check slots below).`}</div>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Template Slot</th><th>True Speed Band</th><th>Tune Notes</th></tr></thead>
+                    <tbody>
+                      ${spec.slots.map(sl => `
+                        <tr class="${calc.trueSpeed >= sl.minSpd && calc.trueSpeed <= sl.maxSpd ? "highlight-row" : ""}">
+                          <td><strong>${esc(sl.slot)}</strong></td>
+                          <td class="num mono"><strong>${sl.minSpd}–${sl.maxSpd}</strong></td>
+                          <td class="muted-text">${esc(sl.note)}</td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `;
+          })()}
         </details>
 
         <details class="clean-drawer" style="margin-bottom:0;">
@@ -3058,6 +3181,141 @@ function renderRoster(plan) {
           </div>
         </details>
       `;
+    } else if (teamComposerTab === "whatif") {
+      const cands = bp.candidates || [];
+      const defA = whatIfChampA || cands[0]?.name || "";
+      const defB = whatIfChampB || cands[1]?.name || "";
+      const sim = simulateWhatIfBuild(store.db, defA, defB, store.db.account_snapshot, plan.accountStage, plan.liveDynamics);
+      const renderSimCol = (s, label) => s ? `
+        <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+          <div class="flex-between" style="margin-bottom:6px;">
+            <strong>${esc(label)}: ${esc(s.name)}</strong>
+            <span class="badge info">${esc(s.rarity)} • ${s.rank}★ Lvl ${s.level}</span>
+          </div>
+          <div style="display:grid;gap:5px;">
+            <div><strong>Hydra Team 1:</strong> ${s.hydraBefore}/6 → <strong style="color:${s.hydraDelta > 0 ? "var(--status-pass)" : "var(--text-primary)"};">${s.hydraAfter}/6 Heads</strong> ${s.newHydraHeads.length ? `(+${esc(s.newHydraHeads.join(", "))})` : "(no new head)"}</div>
+            <div><strong>Chimera 4-Form:</strong> ${s.chimeraBefore}/4 → <strong style="color:${s.chimeraDelta > 0 ? "var(--status-pass)" : "var(--text-primary)"};">${s.chimeraAfter}/4 Forms</strong> ${s.newChimeraForms.length ? `(+${esc(s.newChimeraForms.join(", "))})` : "(no new form)"}</div>
+            <div><strong>UNM Impact:</strong> ${esc(s.unmImpact)}</div>
+            <div><strong>Book Cost:</strong> ${s.cdBooksLeft} CD Tomes left (${s.booksLeft} total) • <strong>Equipped Gear:</strong> ${s.equippedGear}/9</div>
+          </div>
+        </div>
+      ` : `<div class="muted-text">Select a champion to simulate.</div>`;
+      bodyHtml = `
+        <div class="flex-row" style="gap:10px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">
+          <label><strong>Build A:</strong></label>
+          <select id="sel-whatif-a" style="font-size:12.5px;">
+            ${cands.slice(0, 35).map(c => `<option value="${esc(c.name)}" ${c.name === defA ? "selected" : ""}>${esc(c.name)} (Score ${c.score})</option>`).join("")}
+          </select>
+          <span class="muted-text">vs.</span>
+          <label><strong>Build B:</strong></label>
+          <select id="sel-whatif-b" style="font-size:12.5px;">
+            ${cands.slice(0, 35).map(c => `<option value="${esc(c.name)}" ${c.name === defB ? "selected" : ""}>${esc(c.name)} (Score ${c.score})</option>`).join("")}
+          </select>
+        </div>
+        <div class="alert pass" style="margin-bottom:10px;">
+          <div class="alert-title">What-If Simulation Verdict</div>
+          <div class="alert-body">${esc(sim.verdict)}</div>
+        </div>
+        <div class="grid-2" style="gap:10px;">
+          ${renderSimCol(sim.simA, "Option A")}
+          ${renderSimCol(sim.simB, "Option B")}
+        </div>
+      `;
+    } else if (teamComposerTab === "bookroi") {
+      const broi = plan.bookRoi || { tomesKnown: false, targets: [] };
+      bodyHtml = `
+        <div class="alert info" style="margin-bottom:10px;">
+          <div class="alert-title">Live Book ROI Scanner — Cooldown Breakpoints Only!</div>
+          <div class="alert-body">Ranks every unbooked Epic &amp; Legendary strictly by <strong>Cooldown Tomes remaining</strong> and UNM/Hydra unlock value. Stop booking the moment key cooldowns land! ${broi.tomesKnown ? `(Owned: ${broi.tomesByRarity.Epic} Epic • ${broi.tomesByRarity.Legendary} Leg • ${broi.tomesByRarity.Mythical} Myth)` : "(Owned Tomes: Unknown — sync live Raid or enter counts in Resource Bank)"}</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Champion</th><th>CD Books Left</th><th>Total Left</th><th>Recommended Action</th><th>Queue</th></tr></thead>
+            <tbody>
+              ${(broi.targets || []).map(t => `
+                <tr class="${t.cdLeft === 1 ? "highlight-row" : ""}">
+                  <td>
+                    <strong>${esc(t.name)}</strong> <span class="badge ${t.rarity === "Legendary" ? "gold" : "void"}" style="font-size:9.5px;">${esc(t.rarity)}</span>
+                    <div class="muted-text" style="font-size:11px;">${t.rank}★ Lvl ${t.level}${t.unlocks.length ? ` • ${esc(t.unlocks.join(", "))}` : ""}</div>
+                  </td>
+                  <td class="num"><span class="badge ${t.cdLeft === 0 ? "muted" : t.cdLeft === 1 ? "pass" : "gold"} mono">${t.cdLeft} CD</span></td>
+                  <td class="num mono">${t.booksLeft}/${t.booksTotal}</td>
+                  <td><span class="badge ${t.badgeClass}" style="font-size:10px;">${esc(t.action)}</span></td>
+                  <td><button class="btn btn-xs" data-roi-add-book="${esc(t.name)}" data-roi-tier="${esc(t.rarity)}" data-roi-cd="${t.cdLeft}" data-roi-tot="${t.booksLeft}">+ Queue</button></td>
+                </tr>
+              `).join("")}
+              ${(broi.targets || []).length === 0 ? `<tr><td colspan="5" class="muted-text">No unbooked Epic/Legendary champions with synced skill data yet — run Live Sync with Raid open.</td></tr>` : ""}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else if (teamComposerTab === "breadth") {
+      const br = plan.rosterBreadth || { hydraRoles: [], tagRoles: [], factionRows: [] };
+      const renderRoleBars = (list) => list.map(r => {
+        const pct = Math.min(100, Math.round((r.count / Math.max(1, r.target)) * 100));
+        return `
+          <div style="margin-bottom:6px;">
+            <div class="flex-between" style="font-size:12px;"><span>${esc(r.label)}</span><strong class="mono">${r.count}/${r.target}</strong></div>
+            <div class="progress-track" style="height:6px;margin-top:2px;"><div class="progress-fill ${r.count >= r.target ? "pass" : "gold"}" style="width:${pct}%"></div></div>
+          </div>
+        `;
+      }).join("");
+      bodyHtml = `
+        <div class="grid-2" style="gap:10px;margin-bottom:10px;">
+          <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;">
+            <div class="flex-between" style="margin-bottom:8px;">
+              <strong style="font-size:13px;">Hydra 3-Team Breadth (Target: 18× 6★)</strong>
+              <span class="badge ${br.totalSixStars >= 18 ? "pass" : "gold"}">${br.totalSixStars}/18 built</span>
+            </div>
+            ${renderRoleBars(br.hydraRoles)}
+          </div>
+          <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;">
+            <div class="flex-between" style="margin-bottom:8px;">
+              <strong style="font-size:13px;">Tag Arena 3-Team Breadth (Target: 12× 6★)</strong>
+              <span class="badge ${br.totalSixStars >= 12 ? "pass" : "info"}">${br.totalSixStars}/12 built</span>
+            </div>
+            ${renderRoleBars(br.tagRoles)}
+          </div>
+        </div>
+        <details class="clean-drawer" style="margin-bottom:0;" open>
+          <summary><span>Faction Wars Breadth Across All 15 Factions (${br.factionsReady}/15 Crypt-Ready)</span><span class="badge info">Live Roster</span></summary>
+          <div class="grid-3" style="gap:6px;margin-top:8px;">
+            ${(br.factionRows || []).map(f => `
+              <div class="flex-between" style="padding:6px 8px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;font-size:11.5px;">
+                <div><strong>${esc(f.faction)}</strong><div class="muted-text" style="font-size:10.5px;">${f.sixStars}×6★ • ${f.fiveStars}×5★(50)</div></div>
+                <span class="badge ${f.badgeClass}" style="font-size:9.5px;">${esc(f.status)}</span>
+              </div>
+            `).join("")}
+          </div>
+        </details>
+      `;
+    } else if (teamComposerTab === "tagaudit") {
+      const ta = plan.tagAudit || { totalAudited: 0, withTags: 0, missingCount: 0, coveragePct: 0, rows: [] };
+      bodyHtml = `
+        <div class="alert ${ta.missingCount === 0 ? "pass" : "warn"}" style="margin-bottom:10px;">
+          <div class="alert-title">Live Kit Tag Audit: ${ta.withTags}/${ta.totalAudited} Rare+ Champions Tagged (${ta.coveragePct}%)</div>
+          <div class="alert-body">${ta.missingCount === 0 ? "100% of synced Rare+ champions have verified live kit tags ✓" : `${ta.missingCount} champion(s) currently show 0 tags — click Sync Now (All) with Raid open to refresh with the latest Raid 12.0 ApplyStatusEffectParams extractor.`}</div>
+        </div>
+        <div class="table-wrap" style="max-height:340px;overflow-y:auto;">
+          <table>
+            <thead><tr><th>Champion</th><th>Role</th><th>Gear</th><th>Extracted Live Kit Tags</th></tr></thead>
+            <tbody>
+              ${(ta.rows || []).slice(0, 60).map(r => `
+                <tr class="${r.missingTags ? "highlight-row" : ""}">
+                  <td><strong>${esc(r.name)}</strong> <span class="muted-text" style="font-size:11px;">(${esc(r.rarity)} ${r.rank}★)</span></td>
+                  <td style="font-size:11.5px;">${esc(r.role)}</td>
+                  <td class="num mono" style="font-size:11.5px;">${r.equippedGear}/9</td>
+                  <td>
+                    ${r.tags.length > 0
+                      ? r.tags.map(t => `<span class="badge info" style="font-size:9.5px;margin:1px;">${esc(t)}</span>`).join("")
+                      : `<span class="badge warn" style="font-size:9.5px;">0 TAGS — RE-SYNC</span>`}
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
     } else {
       bodyHtml = `
         <div class="alert info" style="margin-bottom:10px;">
@@ -3086,14 +3344,18 @@ function renderRoster(plan) {
       <div class="card section-gap">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Best Activity Teams &amp; 5-Gate Master Progression Composer</h2>
-            <p class="card-subtitle">Current Focus: <strong>${esc(tc.activeGate?.title || "")}</strong> — auto-scans your full built + vault roster for UNM, Hydra &amp; Chimera</p>
+            <h2 class="card-title">Best Activity Teams &amp; Universal Planning Suite</h2>
+            <p class="card-subtitle">Current Focus: <strong>${esc(tc.activeGate?.title || "")}</strong> — UNM, Hydra, Chimera, What-If, Book ROI, Breadth &amp; Tag Audit</p>
           </div>
-          <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
-            <button class="btn btn-sm ${teamComposerTab === "unm" ? "btn-primary" : ""}" data-team-tab="unm">UNM Demon Lord</button>
-            <button class="btn btn-sm ${teamComposerTab === "hydra" ? "btn-primary" : ""}" data-team-tab="hydra">Hydra (${hy.headsCoveredCount}/6 Heads)</button>
-            <button class="btn btn-sm ${teamComposerTab === "chimera" ? "btn-primary" : ""}" data-team-tab="chimera">Chimera (${ch.formsCoveredCount}/4 Forms)</button>
+          <div class="flex-row" style="gap:5px;flex-wrap:wrap;">
+            <button class="btn btn-sm ${teamComposerTab === "unm" ? "btn-primary" : ""}" data-team-tab="unm">UNM &amp; Tune Calc</button>
+            <button class="btn btn-sm ${teamComposerTab === "hydra" ? "btn-primary" : ""}" data-team-tab="hydra">Hydra (${hy.headsCoveredCount}/6)</button>
+            <button class="btn btn-sm ${teamComposerTab === "chimera" ? "btn-primary" : ""}" data-team-tab="chimera">Chimera (${ch.formsCoveredCount}/4)</button>
+            <button class="btn btn-sm ${teamComposerTab === "whatif" ? "btn-primary" : ""}" data-team-tab="whatif">What-If (X vs Y)</button>
+            <button class="btn btn-sm ${teamComposerTab === "bookroi" ? "btn-primary" : ""}" data-team-tab="bookroi">Book ROI</button>
+            <button class="btn btn-sm ${teamComposerTab === "breadth" ? "btn-primary" : ""}" data-team-tab="breadth">Breadth (18/12/FW)</button>
             <button class="btn btn-sm ${teamComposerTab === "bonuses" ? "btn-primary" : ""}" data-team-tab="bonuses">Area Bonuses</button>
+            <button class="btn btn-sm ${teamComposerTab === "tagaudit" ? "btn-primary" : ""}" data-team-tab="tagaudit">Tag Audit</button>
           </div>
         </div>
 
@@ -3567,6 +3829,7 @@ function renderSyncHub(plan) {
           <p class="card-subtitle">Export your strategy profile (.json) to back up or transfer between PCs, or import a saved profile anytime</p>
         </div>
         <div class="flex-row" style="gap:8px;">
+          <button class="btn btn-sm btn-primary" id="btn-open-onboarding">Run Setup Wizard</button>
           <button class="btn btn-sm" id="btn-export-profile-json">Download Backup (.json)</button>
           <label class="btn btn-sm" style="cursor:pointer;">
             Import Profile (.json)
@@ -4391,13 +4654,111 @@ function bindViewEvents(plan) {
   if (selFilter) {
     selFilter.addEventListener("change", () => { rosterFilter = selFilter.value; render(); });
   }
-  // Best Activity Team Composer sub-tab switcher
+  // Best Activity Team Composer sub-tab switcher + What-If + Tune Calc + Book ROI + Onboarding Wizard
   document.querySelectorAll("[data-team-tab]").forEach(btn => {
     btn.addEventListener("click", () => {
       teamComposerTab = btn.dataset.teamTab || "unm";
       render();
     });
   });
+  const selWiA = $("#sel-whatif-a");
+  const selWiB = $("#sel-whatif-b");
+  if (selWiA) selWiA.addEventListener("change", () => { whatIfChampA = selWiA.value; render(); });
+  if (selWiB) selWiB.addEventListener("change", () => { whatIfChampB = selWiB.value; render(); });
+
+  const selTuneTpl = $("#sel-tune-tpl");
+  if (selTuneTpl) selTuneTpl.addEventListener("change", () => { tuneCalcTemplate = selTuneTpl.value; render(); });
+  const bindTuneInput = (sel, key, isBool = false) => {
+    const el = $(sel);
+    if (!el) return;
+    el.addEventListener("change", () => {
+      tuneCalcState[key] = isBool ? Boolean(el.checked) : Number(el.value || 0);
+      render();
+    });
+  };
+  bindTuneInput("#inp-ts-base", "baseSpd");
+  bindTuneInput("#inp-ts-disp", "dispSpd");
+  bindTuneInput("#inp-ts-spd", "speedSets");
+  bindTuneInput("#inp-ts-perc", "percSets");
+  bindTuneInput("#inp-ts-aura", "auraPct");
+  bindTuneInput("#chk-ts-los", "los", true);
+
+  document.querySelectorAll("[data-roi-add-book]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const champ = btn.dataset.roiAddBook;
+      const tier = btn.dataset.roiTier || "Epic";
+      const cd = Number(btn.dataset.roiCd || 1);
+      const tot = Number(btn.dataset.roiTot || cd);
+      store.db.book_roi_queue = store.db.book_roi_queue || [];
+      if (!store.db.book_roi_queue.some(b => String(b.champion || "").toLowerCase() === String(champ).toLowerCase())) {
+        store.db.book_roi_queue.push({
+          champion: champ, tier, breakpoint: `${cd} Cooldown Tome${cd > 1 ? "s" : ""} (${tot} tot)`,
+          needed: Math.max(1, cd), spent: 0, done: false, reason: "Added from Live Book ROI scanner"
+        });
+        await store.save(store.db);
+        render();
+        showToast(`Added ${champ} (${cd} CD tomes) to Book ROI Queue!`);
+      } else {
+        showToast(`${champ} is already in your Book Queue.`);
+      }
+    });
+  });
+
+  const btnAutoFillRoadmap = $("#btn-autofill-roadmap");
+  if (btnAutoFillRoadmap) {
+    btnAutoFillRoadmap.addEventListener("click", async () => {
+      const auto = buildAutoFilledRoadmap(plan);
+      store.db.account_roadmap = store.db.account_roadmap || {};
+      if (auto.nextSix.length) store.db.account_roadmap.next_6_star = auto.nextSix;
+      if (auto.minoOrder.length) store.db.account_roadmap.mastery_order = auto.minoOrder;
+      if (auto.bookTargets.length) store.db.book_roi_queue = auto.bookTargets;
+      await store.save(store.db);
+      render();
+      showToast(`Auto-filled Roadmap (${auto.nextSix.length} 6★, ${auto.bookTargets.length} Book ROI targets)!`);
+    });
+  }
+
+  const btnOpenOnboard = $("#btn-open-onboarding");
+  if (btnOpenOnboard) btnOpenOnboard.addEventListener("click", () => { showOnboardingWizard = true; switchTab("dashboard"); });
+  const btnDismissOnboard = $("#btn-dismiss-onboarding");
+  if (btnDismissOnboard) {
+    btnDismissOnboard.addEventListener("click", async () => {
+      showOnboardingWizard = false;
+      store.db.meta = store.db.meta || {};
+      store.db.meta.onboarding_completed = true;
+      await store.save(store.db);
+      render();
+    });
+  }
+  const btnOnboardSync = $("#btn-onboard-sync");
+  if (btnOnboardSync) btnOnboardSync.addEventListener("click", () => triggerLiveMcpSync("all", true));
+  const btnOnboardSave = $("#btn-onboard-save");
+  if (btnOnboardSave) {
+    btnOnboardSave.addEventListener("click", async () => {
+      store.db.account_snapshot = store.db.account_snapshot || {};
+      store.db.account_snapshot.clan_downs = {
+        unm: Boolean($("#chk-clan-unm")?.checked),
+        nm: Boolean($("#chk-clan-nm")?.checked),
+        brutal: Boolean($("#chk-clan-brutal")?.checked)
+      };
+      const mins = Number($("#sel-onboard-minutes")?.value || 60);
+      store.db.settings = store.db.settings || {};
+      store.db.settings.available_minutes = mins;
+      const auto = buildAutoFilledRoadmap(plan);
+      store.db.account_roadmap = store.db.account_roadmap || {};
+      if (auto.nextSix.length) store.db.account_roadmap.next_6_star = auto.nextSix;
+      if (auto.minoOrder.length) store.db.account_roadmap.mastery_order = auto.minoOrder;
+      if (auto.bookTargets.length && (!store.db.book_roi_queue || store.db.book_roi_queue.length === 0)) {
+        store.db.book_roi_queue = auto.bookTargets;
+      }
+      store.db.meta = store.db.meta || {};
+      store.db.meta.onboarding_completed = true;
+      showOnboardingWizard = false;
+      await store.save(store.db);
+      render();
+      showToast("Account setup saved & Roadmap auto-filled from your roster!");
+    });
+  }
 
   // Build-Next Advisor interactive controls (Pin / Hide / Custom HellHades Rating)
   document.querySelectorAll("[data-bp-pin]").forEach(btn => {
