@@ -138,7 +138,12 @@ export function evaluateFusionReadiness(account, settings, liveCcFusions = null)
   const ccTotal2x = portalCcPoints + ccShardEv2x;
 
   const stage20 = account.stage20_dungeons || {};
-  const stage20Count = ["dragon", "spider", "fire_knight", "ice_golem"].filter(k => stage20[k]).length;
+  const profDng = account.progression_profile?.dungeons || {};
+  const dngKeys = ["dragon", "spider", "fire_knight", "ice_golem"];
+  const hasAnyProfDng = dngKeys.some(k => Boolean(String(profDng[k] || "").trim()));
+  const stage20Explicit = dngKeys.some(k => stage20[k] === true) || Boolean(account.stage20_configured) || hasAnyProfDng;
+  const stage20Count = dngKeys.filter(k => Boolean(stage20[k]) || /(?:^|[^\d])(?:2[0-9]|hard)/i.test(String(profDng[k] || ""))).length;
+  const stage20Unknown = !stage20Explicit;
 
   // Check potion buffer deficits
   const potionDeficits = [];
@@ -230,14 +235,17 @@ export function evaluateFusionReadiness(account, settings, liveCcFusions = null)
     {
       id: "stage20",
       label: "Stage 20 Normal Dungeons",
-      current: stage20Count,
+      current: stage20Unknown ? null : stage20Count,
       min: 4,
       comfort: 4,
       unit: "/ 4",
-      delta: stage20Count - 4,
-      passed: stage20Count >= 4,
-      comfortable: stage20Count >= 4,
-      detail: "Stage 20 peaks Dungeon Tourney (1.113 PPE) & ties Stage 16 on Gear Hunters (0.76 PPE) — prefer Stage 20 over Hard 3 / FK 21 in Rebuild Mode."
+      delta: stage20Unknown ? null : stage20Count - 4,
+      passed: stage20Unknown ? true : stage20Count >= 4,
+      unknown: stage20Unknown,
+      comfortable: !stage20Unknown && stage20Count >= 4,
+      detail: stage20Unknown
+        ? "UNKNOWN (not configured yet) — enter your Dungeon stages in Profile & Sync or Setup Wizard to audit Stage 20 readiness."
+        : "Stage 20 peaks Dungeon Tourney (1.113 PPE) & ties Stage 16 on Gear Hunters (0.76 PPE) — prefer Stage 20 over Hard 3 / FK 21 in Rebuild Mode."
     },
     ...(account.potions_synced_live || account.manual_bank_verified?.potions ? [{
       id: "potions_and_craft",
@@ -514,7 +522,10 @@ export function detectAccountStage(account, roster = [], settings = {}) {
   const level = Number(account?.account_level || 1);
   const sixStars = (roster || []).filter(c => Number(c.rank || 0) >= 6).length;
   const stage20 = account?.stage20_dungeons || {};
-  const stage20Count = ["dragon", "spider", "fire_knight", "ice_golem"].filter(k => stage20[k]).length;
+  const profDng = account?.progression_profile?.dungeons || {};
+  const dngKeys = ["dragon", "spider", "fire_knight", "ice_golem"];
+  const stage20Known = dngKeys.some(k => stage20[k] === true) || Boolean(account?.stage20_configured) || dngKeys.some(k => Boolean(String(profDng[k] || "").trim()));
+  const stage20Count = dngKeys.filter(k => Boolean(stage20[k]) || /(?:^|[^\d])(?:2[0-9]|hard)/i.test(String(profDng[k] || ""))).length;
   const dtHard = Number(account?.dt_hard_floor || 0);
 
   let detectedId = "mid";
@@ -816,13 +827,22 @@ export function parseChampionStats(notes) {
   };
 }
 
+function normFactionName(s) {
+  return String(s || "").toLowerCase().replace(/\bknights\b/g, "knight").trim();
+}
+
 function champMatchesRoomFilter(champ, filter) {
   if (!filter) return false;
   const tagsLower = (champ.role_tags || []).map(t => String(t).toLowerCase());
+  const roleLower = String(champ.role || "").toLowerCase();
+  const factionLower = normFactionName(champ.faction);
   if (filter.rarity && String(champ.rarity || "").toLowerCase() !== filter.rarity.toLowerCase()) return false;
   if (filter.affinity && String(champ.affinity || "").toLowerCase() !== filter.affinity.toLowerCase()) return false;
-  if (filter.type && !tagsLower.includes(filter.type.toLowerCase())) return false;
-  if (filter.faction && !tagsLower.includes(filter.faction.toLowerCase())) return false;
+  if (filter.type && roleLower !== filter.type.toLowerCase() && !tagsLower.includes(filter.type.toLowerCase())) return false;
+  if (filter.faction) {
+    const targetFac = normFactionName(filter.faction);
+    if (factionLower !== targetFac && !tagsLower.some(t => normFactionName(t) === targetFac)) return false;
+  }
   return true;
 }
 
@@ -1713,7 +1733,10 @@ export function evaluateAccountJourney(account, roster = [], utc = {}, readiness
   const sixStars = (roster || []).filter(c => Number(c.rank || 0) >= 6).length;
   const masteriedSix = (roster || []).filter(c => Number(c.rank || 0) >= 6 && c.masteries_done).length;
   const stage20 = account?.stage20_dungeons || {};
-  const stage20Count = ["dragon", "spider", "fire_knight", "ice_golem"].filter(k => stage20[k]).length;
+  const profDng = account?.progression_profile?.dungeons || {};
+  const dngKeys = ["dragon", "spider", "fire_knight", "ice_golem"];
+  const stage20Known = dngKeys.some(k => stage20[k] === true) || Boolean(account?.stage20_configured) || dngKeys.some(k => Boolean(String(profDng[k] || "").trim()));
+  const stage20Count = dngKeys.filter(k => Boolean(stage20[k]) || /(?:^|[^\d])(?:2[0-9]|hard)/i.test(String(profDng[k] || ""))).length;
 
   // Estimate day if user hasn't entered their exact Login Day #
   const estimatedDay = manualDay > 0
@@ -1731,7 +1754,7 @@ export function evaluateAccountJourney(account, roster = [], utc = {}, readiness
     { id: "m-starter-mast", day: "Day 7–14", label: "First Champion Full Masteries (800 Gems)", done: masteriedSix >= 1, progress: `${masteriedSix}/1 masteried` },
     { id: "m-core-5", day: "Day 25–45", label: "Core 5-Man 6★ Team (Mino 15 Unlocked)", done: sixStars >= 5, progress: `${Math.min(5, sixStars)}/5 6★` },
     { id: "m-lvl-60", day: "Day 45–60", label: "Account Level 60 (Max 130 Energy Cap)", done: level >= 60, progress: `Lvl ${level}/60` },
-    { id: "m-stage-20", day: "Day 45–75", label: "All 4 Stage 20 Normal Dungeons on Auto", done: stage20Count >= 4, progress: `${stage20Count}/4 dungeons` },
+    { id: "m-stage-20", day: "Day 45–75", label: "All 4 Stage 20 Normal Dungeons on Auto", done: stage20Known && stage20Count >= 4, unknown: !stage20Known, progress: stage20Known ? `${stage20Count}/4 dungeons` : "Unknown (Not Set)" },
     { id: "m-fusion-ready", day: "Day 60–90", label: "First F2P Fusion Readiness Floors Met", done: Boolean(readiness?.allFloorsPass), progress: readiness?.allFloorsPass ? "READY!" : `${(readiness?.checks || []).filter(c => c.passed).length}/${(readiness?.checks || []).length} floors` }
   ];
   const nextMilestone = milestones.find(m => !m.done) || milestones[milestones.length - 1];
@@ -1765,10 +1788,12 @@ export function evaluateAccountJourney(account, roster = [], utc = {}, readiness
     {
       label: `${cvc.isActive ? "LIVE NOW: " : "Next "}CvC (${cvc.isPr ? "Personal Rewards!" : "Standard"})`,
       when: cvc.countdownText || "Bi-weekly Tuesday",
-      badge: cvc.isPr ? "HOLD BOOKS & FORGE!" : "LOW-SPEND CvC",
-      badgeClass: cvc.isPr ? "gold" : "muted",
+      badge: cvc.isPr ? (cvc.isActive ? "LIVE PR CvC — CHECK WIN%" : "HOLD BOOKS & FORGE!") : "LOW-SPEND CvC",
+      badgeClass: cvc.isPr ? (cvc.isActive ? "pass" : "gold") : "muted",
       advice: cvc.isPr
-        ? "Personal Rewards CvC gives huge bonus Energy, Shards & Bloodshield rings — hold Skill Books, Forge crafts, Great Hall & Mino finish until Tuesday!"
+        ? (cvc.isActive
+            ? "PR CvC IS LIVE RIGHT NOW — verify your clan's win probability is ≥70% before spending Skill Books (3k Leg / 1k Epic), Forge crafts, Great Hall & Mino finishes! (Zero shard pulls.)"
+            : "Personal Rewards CvC gives huge bonus Energy, Shards & Bloodshield rings — hold Skill Books, Forge crafts, Great Hall & Mino finish until PR CvC opens!")
         : "Standard CvC (no personal rewards) — hit clan minimum with natural daily play only; save big Book & Forge dumps for Personal Rewards CvC in 2 weeks."
     },
     ...(nextLoginReward ? [{
@@ -1856,23 +1881,29 @@ export function evaluateMasterGatesAndBestTeams(db, account, accountStage, liveD
   const chimeraUnmBest = Number((chimeraList.find(c => /ultra|unm/i.test(c.difficulty || "")) || {}).best_1key_m || 0);
   const chimeraBrutalCleared = Boolean(chimeraBrutalBest >= 36.0 || /brutal|nm|unm/i.test(String(account.progression_profile?.chimera_status || "")));
 
+  const gate1Done = builtSix.length >= 5 && (dragon20Done || hasUnm2Key || builtSix.length >= 10);
+  const gate2Done = hasUnm2Key && hasNm1Key;
+  const gate3Done = ownsMithrala && (ownsEmbrys || chimeraBrutalCleared);
+  const gate4Done = hydraHardCleared && (hydraBrutalBest >= 29.4);
+  const gate5Done = ownsEmbrys && chimeraUnmBest >= 112.5;
+
   // -------------------------------------------------------------------------
-  // 1. 5-GATE MASTER ROSTER-EVALUATION WATERFALL
+  // 1. 5-GATE MASTER ROSTER-EVALUATION WATERFALL (strictly 1 ACTIVE bottleneck!)
   // -------------------------------------------------------------------------
-  const gates = [
+  const rawGates = [
     {
       gate: 1,
       title: "Gate 1: Campaign 12-3 & Dragon 20 Core (5× 6★)",
-      done: builtSix.length >= 5 && dragon20Done,
-      status: builtSix.length >= 5 && dragon20Done ? "CLEARED" : "ACTIVE",
-      summary: `${builtSix.length}/5× 6★ built • Dragon 20 ${dragon20Done ? "Cleared ✓" : "In Progress"}`,
+      done: gate1Done,
+      doneLabel: "COMPLETE ✓",
+      summary: `${builtSix.length}× 6★ built (${builtSix.filter(c => c.masteries_done).length} masteried) • ${dragon20Done ? "Dragon 20 Cleared ✓" : (gate1Done ? "Core 5+ Established ✓" : "Build Core 5 + Dragon 20")}`,
       goal: "Build 6★ Campaign Farmer + Core 5 (Dec ATK, AoE Dec DEF, Burn/Poison, Ally Protect/Shield, Revive/Speed) to farm Dragon 20."
     },
     {
       gate: 2,
       title: "Gate 2: Daily 2× UNM Transcendent + 2× NM Ultimate",
-      done: hasUnm2Key && hasNm1Key,
-      status: hasUnm2Key && hasNm1Key ? (hasUnm1Key ? "1-KEY MASTERED" : "2-KEY LOCKED ✓") : "ACTIVE",
+      done: gate2Done,
+      doneLabel: hasUnm1Key ? "1-KEY MASTERED ✓" : "2-KEY LOCKED ✓",
       summary: hasUnm1Key
         ? `UNM 1-Key Mastered (PB ${unmBest ? unmBest + "M" : "70.3M+"}) • 100% Sacred/Leggo Tome faucet active!`
         : hasUnm2Key
@@ -1883,28 +1914,39 @@ export function evaluateMasterGatesAndBestTeams(db, account, accountStage, liveD
     {
       gate: 3,
       title: "Gate 3: Mithrala, Embrys (Chimera Brutal 36M) & Abyss Talents",
-      done: ownsMithrala && (ownsEmbrys || chimeraBrutalCleared),
-      status: (ownsMithrala && ownsEmbrys) ? "CLEARED" : (hasUnm2Key ? "ACTIVE" : "UPCOMING"),
+      done: gate3Done,
+      doneLabel: "COMPLETE ✓",
       summary: `Mithrala: ${ownsMithrala ? "Owned ✓" : "Farming Hydra"} • Embrys: ${ownsEmbrys ? "Owned ✓" : (chimeraBrutalCleared ? "Brutal 36M+ Active ✓" : "Push Chimera Brutal 36.0M")} • Abyss 3k/wk`,
       goal: "Pre-Mithrala: spread Hydra keys for 4–6 doubled chests/wk. Chimera: rush 2× Brutal Master Chest (36.0M+) for guaranteed Embrys frags. Spend all 3 weekly Abyss keys for Bitter Eyes."
     },
     {
       gate: 4,
       title: "Gate 4: Hydra 35M Clash Floor & 3-Key Graduation Cascade",
-      done: hydraHardCleared && (hydraBrutalBest >= 29.4),
-      status: (hydraHardCleared && hydraBrutalBest >= 29.4) ? "CLEARED" : (ownsMithrala || hasUnm2Key ? "ACTIVE" : "UPCOMING"),
-      summary: `Hydra Team 1 Target: 1-Key Hard (20.4M × 2× = 40.8M Clash) → Brutal (29.4M) → NM (36.6M)`,
+      done: gate4Done,
+      doneLabel: "COMPLETE ✓",
+      summary: `Hydra Team 1 Target: 1-Key Hard (20.4M × 2× = 40.8M Clash${hydraHardCleared ? " ✓" : ""}) → Brutal (29.4M) → NM (36.6M)`,
       goal: "Funnel your 6 best Hydra champs into Team 1 first (never spread thin!) to clear 35M Clash floor + unlock Hard Quick Battle, then cascade displaced champs down to Teams 2 & 3."
     },
     {
       gate: 5,
       title: "Gate 5: Endgame Double-UNM Chimera Trials & Pure Mythical Relics",
-      done: ownsEmbrys && chimeraUnmBest >= 112.5,
-      status: (ownsEmbrys && chimeraUnmBest >= 112.5) ? "ACTIVE ENDGAME" : "UPCOMING",
+      done: gate5Done,
+      doneLabel: "ENDGAME ACTIVE ✓",
       summary: ownsEmbrys ? "Embrys owned — pivot BOTH weekly keys to UNM Trials for Mythical Ocular Masses + Basalt!" : "Unlocks after Embrys + Chimera UNM (305 SPD / 475 ACC / 550 RES).",
       goal: "Run BOTH keys on UNM targeting only Trial chains with Mythical Ocular Masses & 3★/4★ Basalt (skip lethal Savage Evolution filler trials); craft PURE 4-slot Mythical materials (Patch 11.90 mercy)."
     }
   ];
+  let assignedActive = false;
+  const gates = rawGates.map(g => {
+    let status = "UPCOMING";
+    if (g.done) {
+      status = g.doneLabel;
+    } else if (!assignedActive) {
+      status = "ACTIVE FOCUS";
+      assignedActive = true;
+    }
+    return { ...g, status };
+  });
   const activeGate = gates.find(g => !g.done) || gates[gates.length - 1];
 
   // Track Milestone / Team Unlock bonuses to feed straight back into evaluateChampionBuildPriorities!
@@ -2210,25 +2252,38 @@ export function evaluateMasterGatesAndBestTeams(db, account, accountStage, liveD
     });
   }
 
-  // Evaluate 6-Head Audit on Team 1
+  // Evaluate 6-Head Audit at assembled 6-champ Team 1 level (enforce requiredAllTags like Mischief: block_buffs AND hex!)
+  const team1Origs = hydraTeam1.map(m => builtSix.find(c => normName(c.name) === normName(m.name))).filter(Boolean);
+  const team1AllTags = new Set(team1Origs.flatMap(c => [...getTags(c)]));
   const hydraHeadAudit = HYDRA_SIX_HEADS.map(h => {
     const coverers = hydraTeam1.filter(m => {
       const orig = builtSix.find(c => normName(c.name) === normName(m.name));
       return orig && champCoversHead(orig, h);
     });
+    const reqAll = Array.isArray(h.requiredAllTags) ? h.requiredAllTags : [];
+    const missingRequiredTags = reqAll.filter(t => !team1AllTags.has(t));
+    const covered = reqAll.length > 0 ? missingRequiredTags.length === 0 : coverers.length > 0;
+    const partial = !covered && coverers.length > 0;
     return {
       ...h,
-      covered: coverers.length > 0,
+      covered,
+      partial,
+      missingRequiredTags,
       coveredBy: coverers.map(x => x.name)
     };
   });
   const missingHydraHeads = hydraHeadAudit.filter(h => !h.covered);
 
-  // Find Top 3 Unbuilt Vault Upgrades that directly fix missing Hydra Heads (or add Revive/Block Buffs/Hex/Provoke!)
+  // Find Top 3 Unbuilt Vault Upgrades that directly fix missing Hydra Heads (or missing requiredAllTags like Hex on Mischief!)
   const hydraVaultUpgrades = unbuilt.map(c => {
-    const fixesHeads = missingHydraHeads.filter(h => champCoversHead(c, h));
-    const coversAllHeads = HYDRA_SIX_HEADS.filter(h => champCoversHead(c, h));
     const tg = getTags(c);
+    const fixesHeads = missingHydraHeads.filter(h => {
+      if (Array.isArray(h.missingRequiredTags) && h.missingRequiredTags.length > 0) {
+        return h.missingRequiredTags.some(t => tg.has(t));
+      }
+      return champCoversHead(c, h);
+    });
+    const coversAllHeads = HYDRA_SIX_HEADS.filter(h => champCoversHead(c, h));
     const cn = normName(c.name);
     const meta = CHAMPION_META_BOOSTS[cn];
     const isHydraMeta = Boolean(meta && (meta.areas || []).some(a => /hydra/i.test(a)));
@@ -2248,7 +2303,7 @@ export function evaluateMasterGatesAndBestTeams(db, account, accountStage, liveD
       rarity: c.rarity || "",
       equippedGear: getEquippedCount(c),
       cdBooksLeft: Number(c.cooldown_books_left || 0),
-      fixesHeads: fixesHeads.map(h => `${h.head.replace("Head of ", "")} (${h.counterLabel})`),
+      fixesHeads: fixesHeads.map(h => `${h.head.replace("Head of ", "")} (${h.missingRequiredTags?.length ? "adds " + h.missingRequiredTags.join("+") : h.counterLabel})`),
       allHeads: coversAllHeads.map(h => h.head.replace("Head of ", "")),
       score
     };
@@ -2485,8 +2540,8 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
   } else {
     if (coverage.revive < 2) accountGaps.push({ id: "revive", label: "Dedicated Reviver / Veil & Heal Support (Hydra, Tag, Live Arena)", tags: ["revive", "veil"], weight: coverage.revive === 0 ? 34 : 22 });
     if (needHydraCore && coverage.veil === 0) accountGaps.push({ id: "hydra_veil", label: "Hydra Perfect Veil / Torment Counter", tags: ["veil"], weight: 14 });
-    // NEVER include buff_extend here — Buff Extend alone does NOT unlock Block Damage / Unkillable!
-    if (needUnmUnlock || hasIronTwinsWall) accountGaps.push({ id: "block_dmg", label: "Block Damage / Unkillable / CD Reset (UNM 1-Key & Iron Twins 15)", tags: ["block_damage", "unkillable", "cd_reset"], weight: 26 });
+    // NEVER include buff_extend here, AND suppress champion-build gap when 6* Block Damage / Unkillable core is already built!
+    if ((needUnmUnlock || hasIronTwinsWall) && coverage.blockDamageOrUnk === 0) accountGaps.push({ id: "block_dmg", label: "Block Damage / Unkillable / CD Reset (UNM 1-Key & Iron Twins 15)", tags: ["block_damage", "unkillable", "cd_reset"], weight: 26 });
     if (needHydraCore && coverage.blockBuffs === 0) accountGaps.push({ id: "block_buffs", label: "Hydra Block Buffs", tags: ["block_buffs"], weight: 22 });
     if (needHydraCore && coverage.hex === 0) accountGaps.push({ id: "hex", label: "Hydra Hex Damage Amp", tags: ["hex"], weight: 20 });
     if (needHydraCore && coverage.provoke === 0) accountGaps.push({ id: "provoke", label: "Hydra Head of Decay Provoker", tags: ["provoke"], weight: 18 });
@@ -2819,6 +2874,19 @@ export function simulateWhatIfBuild(db, nameA, nameB, account, accountStage, liv
       : (unmAfter?.lineup?.some(m => m.isEnabler && String(m.name).toLowerCase() === String(cand.name).toLowerCase())
           ? `Upgrades enabler in ${unmAfter.name}`
           : "No direct UNM template change");
+    const unmKeyShift = baseline.demonLord.hasUnm1Key
+      ? "UNM 1-Key QB already locked"
+      : (/READY|Upgrades/.test(unmImpact)
+          ? "Moves toward 1-Key UNM / Permanent Quick Battle (70.273M+)"
+          : (baseline.demonLord.hasUnm2Key ? "Keeps 2-Key UNM + 1-Key NM (100% Sacred/Leggo capture)" : "Indirect CB progression"));
+    const hydraChestShift = hydraDelta > 0
+      ? `Plugs ${newHydraHeads.join(" + ")} → accelerates Team 1 Hard (20.4M = 40.8M Clash) / Brutal (29.4M = 88.2M Clash)`
+      : (after.hydra.team1.some(m => String(m.name).toLowerCase() === String(cand.name).toLowerCase())
+          ? "Improves Team 1 stability / turn throughput toward next Clash multiplier"
+          : "Depth for Teams 2–3 (no Team 1 head shift)");
+    const chimeraChestShift = chimeraDelta > 0
+      ? `Covers ${newChimeraForms.join(" + ")} → ${baseline.chimera.ownsEmbrys ? "supports Double-UNM Trials (Mythical Ocular Masses)" : "pushes toward Brutal 36.0M Embrys breakpoint"}`
+      : (baseline.chimera.ownsEmbrys ? "Minor UNM Trial flexibility" : "No immediate Brutal 36.0M shift");
     const impactPts = (hydraDelta * 25) + (chimeraDelta * 15) + (/READY|Upgrades/.test(unmImpact) ? 28 : 0)
       + Math.min(8, Number(cand.equipped_gear_count || 0))
       - Math.min(12, Number(cand.cooldown_books_left || 0) * 3);
@@ -2839,6 +2907,9 @@ export function simulateWhatIfBuild(db, nameA, nameB, account, accountStage, liv
       chimeraDelta,
       newChimeraForms,
       unmImpact,
+      unmKeyShift,
+      hydraChestShift,
+      chimeraChestShift,
       impactPts
     };
   };
@@ -2867,8 +2938,22 @@ export function evaluateLiveBookRoi(db, account, buildPriorities, teamComposer) 
   };
   const tomesKnown = Boolean(account.tomes_synced_live || account.manual_bank_verified?.tomes);
 
+  // Detect pinned/pending Speed-Tune Guard & active book_roi_queue champions (e.g. Demytha, Warcaster!)
+  const pendingBookQueueMap = new Map();
+  for (const b of (db.book_roi_queue || [])) {
+    if (!b || b.done || !b.champion) continue;
+    pendingBookQueueMap.set(String(b.champion).trim().toLowerCase(), b);
+  }
+  const ownedUnmEnablers = new Set();
+  for (const tpl of (teamComposer?.demonLord?.ownedTemplates || [])) {
+    if (tpl.id === "double-ally-protect") continue;
+    for (const m of (tpl.lineup || [])) {
+      if (m.isEnabler && m.cdBooksLeft > 0) ownedUnmEnablers.add(String(m.name).trim().toLowerCase());
+    }
+  }
+
   const poolMap = new Map();
-  for (const c of [...(db.roster_champions || []), ...(db.build_candidates || []).slice(0, 25)]) {
+  for (const c of [...(db.roster_champions || []), ...(db.build_candidates || []).slice(0, 40)]) {
     if (!c || !c.name) continue;
     if (!["Epic", "Legendary", "Mythical"].includes(c.rarity)) continue;
     const key = String(c.name).trim().toLowerCase();
@@ -2879,56 +2964,104 @@ export function evaluateLiveBookRoi(db, account, buildPriorities, teamComposer) 
   const bpMap = new Map((buildPriorities?.candidates || []).map(c => [String(c.name).trim().toLowerCase(), c]));
   const rows = [];
   for (const c of poolMap.values()) {
+    const key = String(c.name).trim().toLowerCase();
+    const queueEntry = pendingBookQueueMap.get(key) || null;
+    const isSpeedTunePending = Boolean(queueEntry || ownedUnmEnablers.has(key));
+
     const booksTotal = Number(c.books_total || 0);
     const booksLeft = c.books_left !== undefined ? Number(c.books_left) : Math.max(0, booksTotal - Number(c.books_invested || 0));
     const cdLeft = Number(c.cooldown_books_left || 0);
-    if (booksTotal > 0 && booksLeft === 0) continue;
-    if (booksTotal === 0) continue; // Unknown book data — don't guess!
+    const a2Cd = Number(c.a2_cd_left || 0);
+    const a3Cd = Number(c.a3_cd_left || 0);
+    const skillDetails = Array.isArray(c.skill_cd_details) ? c.skill_cd_details : [];
 
-    const key = String(c.name).trim().toLowerCase();
+    // Keep Speed-Tune / Book Queue pending champs even if booksTotal wasn't synced yet!
+    if (booksTotal > 0 && booksLeft === 0 && !queueEntry) continue;
+    if (booksTotal === 0 && !isSpeedTunePending) continue;
+
+    const effectiveCdLeft = cdLeft > 0 ? cdLeft : (queueEntry ? Math.max(1, Number(queueEntry.needed || 1) - Number(queueEntry.spent || 0)) : 0);
     const unlocks = teamComposer?.champUnlockMap?.get(key) || [];
     const bpInfo = bpMap.get(key);
-    const isBuilt = Number(c.rank || 0) >= 6;
+    const rank = Number(c.rank || 0);
+    const isBuilt = rank >= 6;
+    const isFiveStar = rank === 5;
+    const isUnbuiltVault = rank <= 4 && !unlocks.length && !isSpeedTunePending;
     const owned = tomesByRarity[c.rarity] ?? 0;
 
-    // Cooldown-only ROI score: 1-tome cooldowns & built UNM/Hydra enablers skyrocket to top!
+    // Cooldown-only ROI score: built 6*s + Speed-Tune pending enablers dominate; unbuilt 4* vault champs are penalized!
     let roi = 0;
-    if (cdLeft === 0) roi = 15; // Already hit all cooldown breakpoints — STOP booking!
-    else if (cdLeft === 1) roi = 62;
-    else if (cdLeft === 2) roi = 48;
-    else if (cdLeft === 3) roi = 34;
-    else roi = 22;
+    if (effectiveCdLeft === 0) roi = 12;
+    else if (effectiveCdLeft === 1) roi = 56;
+    else if (effectiveCdLeft === 2) roi = 46;
+    else if (effectiveCdLeft === 3) roi = 36;
+    else roi = 24;
 
-    if (isBuilt) roi += 16;
+    if (isSpeedTunePending) roi += 35;
+    if (isBuilt) roi += 24;
+    else if (isFiveStar) roi += 10;
+    else if (isUnbuiltVault) roi -= 32; // Suppress unbuilt 4* vault champs like Jizoh!
+
     if (unlocks.length > 0) roi += 18;
-    if (bpInfo && bpInfo.score >= 60) roi += 10;
-    if (c.rarity === "Epic") roi += 6; // Epics much easier F2P tome income
+    if (bpInfo && bpInfo.score >= 55) roi += 12;
+    else if (bpInfo && bpInfo.score >= 40) roi += 6;
+    if (c.rarity === "Epic") roi += 5;
 
-    const action = cdLeft === 0
-      ? "STOP BOOKING — All Cooldown Breakpoints Hit ✓"
-      : (!tomesKnown
-          ? `Target ${cdLeft} CD Tome${cdLeft > 1 ? "s" : ""} (Sync/Enter Tomes)`
-          : (owned >= cdLeft
-              ? `BOOK TO COOLDOWN NOW (${cdLeft} CD / ${booksLeft} tot • Have ${owned})`
-              : `SAVE FOR COOLDOWN (${cdLeft} CD needed • Have ${owned})`));
+    const eligibleToBookNow = isSpeedTunePending || isBuilt || unlocks.length > 0 || (bpInfo && bpInfo.score >= 40);
+    const cdDisplay = skillDetails.length > 0
+      ? skillDetails.join(" • ")
+      : (queueEntry ? queueEntry.breakpoint : `${effectiveCdLeft} CD`);
+
+    let action = "";
+    let badgeClass = "info";
+    if (effectiveCdLeft === 0) {
+      action = "STOP BOOKING — All Cooldown Breakpoints Hit ✓";
+      badgeClass = "muted";
+    } else if (!eligibleToBookNow) {
+      action = `HOLD TOMES (Unbuilt ${rank}★ Vault — Build or Unlock Role First)`;
+      badgeClass = "muted";
+    } else if (!tomesKnown) {
+      action = `Target ${effectiveCdLeft} CD Tome${effectiveCdLeft > 1 ? "s" : ""} (Sync/Enter Tomes)`;
+      badgeClass = "info";
+    } else if (owned >= effectiveCdLeft) {
+      action = `BOOK TO COOLDOWN NOW (${effectiveCdLeft} CD / ${booksLeft || effectiveCdLeft} tot • Have ${owned})`;
+      badgeClass = "pass";
+    } else if (owned >= 1) {
+      action = `PARTIAL PROGRESS (${effectiveCdLeft} CD needed • Have ${owned} — Wait for PR CvC or UNM unlock)`;
+      badgeClass = "gold";
+    } else {
+      action = `SAVE FOR COOLDOWN (${effectiveCdLeft} CD needed • Have 0)`;
+      badgeClass = "info";
+    }
 
     rows.push({
       name: c.name,
       rarity: c.rarity,
-      rank: Number(c.rank || 0),
+      rank,
       level: Number(c.level || 0),
       booksTotal,
-      booksLeft,
-      cdLeft,
+      booksLeft: booksLeft || effectiveCdLeft,
+      cdLeft: effectiveCdLeft,
+      a2CdLeft: a2Cd,
+      a3CdLeft: a3Cd,
+      cdDisplay,
+      isSpeedTunePending,
       tomesOwned: tomesKnown ? owned : null,
-      unlocks: unlocks.map(u => u.label),
+      unlocks: [
+        ...(queueEntry ? [`Queue: ${queueEntry.breakpoint}`] : []),
+        ...unlocks.map(u => u.label)
+      ],
       action,
-      badgeClass: cdLeft === 0 ? "muted" : (cdLeft === 1 ? "pass" : (tomesKnown && owned >= cdLeft ? "gold" : "info")),
-      roi: Math.min(100, roi)
+      badgeClass,
+      roi: Math.max(0, Math.min(100, roi))
     });
   }
 
-  rows.sort((a, b) => b.roi - a.roi || a.cdLeft - b.cdLeft);
+  // Always pin Speed-Tune Guard / Book Queue pending champions BEFORE slicing!
+  rows.sort((a, b) => {
+    if (a.isSpeedTunePending !== b.isSpeedTunePending) return a.isSpeedTunePending ? -1 : 1;
+    if (b.roi !== a.roi) return b.roi - a.roi;
+    return a.cdLeft - b.cdLeft;
+  });
   return {
     tomesKnown,
     tomesByRarity,
@@ -2936,7 +3069,7 @@ export function evaluateLiveBookRoi(db, account, buildPriorities, teamComposer) 
   };
 }
 
-export function evaluateRosterBreadth(db) {
+export function evaluateRosterBreadth(db, teamComposer = null) {
   const all = [...(db.roster_champions || []), ...(db.build_candidates || [])];
   const dedup = new Map();
   for (const c of all) {
@@ -2971,10 +3104,10 @@ export function evaluateRosterBreadth(db) {
 
   // Faction Wars (all 15 factions)
   const factionRows = ALL_FACTIONS.map(fac => {
-    const fLow = fac.toLowerCase();
+    const fNorm = normFactionName(fac);
     const matches = champs.filter(c =>
-      String(c.faction || "").toLowerCase() === fLow ||
-      (c.role_tags || []).some(t => String(t).toLowerCase() === fLow)
+      normFactionName(c.faction) === fNorm ||
+      (c.role_tags || []).some(t => normFactionName(t) === fNorm)
     );
     const c6 = matches.filter(c => Number(c.rank || 0) >= 6).length;
     const c5 = matches.filter(c => Number(c.rank || 0) === 5 && Number(c.level || 0) >= 50).length;
@@ -2987,6 +3120,8 @@ export function evaluateRosterBreadth(db) {
     totalSixStars: sixStars.length,
     hydraReadyPct: Math.min(100, Math.round((sixStars.length / 18) * 100)),
     tagReadyPct: Math.min(100, Math.round((sixStars.length / 12) * 100)),
+    ownsMithrala: Boolean(teamComposer?.ownsMithrala),
+    hydraPhase: teamComposer?.hydra?.phase || null,
     hydraRoles,
     tagRoles,
     factionRows,
@@ -3015,6 +3150,8 @@ export function evaluateTagAudit(db) {
         tagCount: tags.length,
         tags,
         multCount: (c.multipliers || []).length,
+        multipliers: Array.isArray(c.multipliers) ? c.multipliers : [],
+        rawSkillEffects: Array.isArray(c.raw_skill_effects) ? c.raw_skill_effects : [],
         equippedGear: Number(c.equipped_gear_count || 0),
         missingTags: tags.length === 0
       };
@@ -3057,7 +3194,20 @@ export function evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveC
 
   const dlList = Array.isArray(cp?.demon_lord) ? cp.demon_lord : [];
   const hyList = Array.isArray(cp?.hydra) ? cp.hydra : [];
-  const chList = Array.isArray(cp?.chimera) ? cp.chimera : [];
+  // Normalize Chimera Top Chest thresholds strictly against CHIMERA_DIFFICULTIES in constants.js!
+  const chList = (Array.isArray(cp?.chimera) ? cp.chimera : []).map(c => {
+    const diffLow = String(c.difficulty || "").toLowerCase();
+    const spec = CHIMERA_DIFFICULTIES.find(d => d.label.toLowerCase() === diffLow || (d.id === "unm" && diffLow.includes("ultra")));
+    if (!spec) return c;
+    const dmgM = Number(c.damage_m ?? ((c.damage || 0) / 1e6));
+    const topUnlocked = dmgM >= spec.topChestM;
+    return {
+      ...c,
+      top_threshold_m: spec.topChestM,
+      top_chest_unlocked: topUnlocked,
+      damage_to_top_m: Number(Math.max(0, spec.topChestM - dmgM).toFixed(2))
+    };
+  });
 
   const unm = dlList.find(b => b.difficulty_id === 5) || null;
   const nm = dlList.find(b => b.difficulty_id === 4) || null;
@@ -3347,7 +3497,7 @@ export function buildDailyPlan(db, nowInput = null) {
   const teamComposer = evaluateMasterGatesAndBestTeams(db, account, accountStage, liveDynamics);
   const buildPriorities = evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower, teamComposer);
   const bookRoi = evaluateLiveBookRoi(db, account, buildPriorities, teamComposer);
-  const rosterBreadth = evaluateRosterBreadth(db);
+  const rosterBreadth = evaluateRosterBreadth(db, teamComposer);
   const tagAudit = evaluateTagAudit(db);
 
   // Critical Alerts (Stage 1 Time-Decay + Trap Guards + Speed-Tune Drift + Arbiter Mission Holds + Live Boss & Quest Reward Dynamics)
@@ -3365,6 +3515,8 @@ export function buildDailyPlan(db, nowInput = null) {
   const cleanQ = (raw) => String(raw || "")
     .replace(/\s*(?:of|\/)\s*\{\d+(?::[^}]+)?\}/gi, "")
     .replace(/\{\d+(?::[^}]+)?\}\s*/g, "")
+    .replace(/\((?:type|quantity|grade|level|rank|count|rarity|affinity|stage|boss)\)/gi, "")
+    .replace(/\bto\s+(?:grade|level)\s*$/i, "up")
     .replace(/\s{2,}/g, " ")
     .trim();
 
@@ -3402,13 +3554,24 @@ export function buildDailyPlan(db, nowInput = null) {
   }
 
   if (utc.msToDailyReset <= 2 * 3600 * 1000) {
-    criticalAlerts.push({
-      severity: "fail",
-      title: `DAILY RESET IN ${formatDuration(utc.msToDailyReset)} (00:00 UTC)`,
-      detail: unlocked.doomTower
-        ? "Claim all completed Daily/Advanced Quest rewards and spend remaining Doom Tower Gold Keys before they vanish!"
-        : "Claim all completed Daily Quest rewards before 00:00 UTC!"
-    });
+    const dqLive = db.live_quests?.groups?.find(g => g.group === "daily");
+    const aqLive = db.live_quests?.groups?.find(g => g.group === "advanced");
+    const questsAllClaimed = Boolean(
+      dqLive && aqLive &&
+      Number(dqLive.readyToClaim || 0) === 0 && Number(dqLive.remaining || 0) === 0 &&
+      Number(aqLive.readyToClaim || 0) === 0 && Number(aqLive.remaining || 0) === 0
+    );
+    const goldKeysLeft = Number(account.dt_gold_keys_today ?? 0);
+    if (!questsAllClaimed || (unlocked.doomTower && goldKeysLeft > 0)) {
+      const parts = [];
+      if (!questsAllClaimed) parts.push("claim any completed Daily/Advanced Quest rewards");
+      if (unlocked.doomTower && goldKeysLeft > 0) parts.push(`spend remaining ${goldKeysLeft}/10 Doom Tower Gold Keys`);
+      criticalAlerts.push({
+        severity: "fail",
+        title: `DAILY RESET IN ${formatDuration(utc.msToDailyReset)} (00:00 UTC)`,
+        detail: `${parts.join(" and ").replace(/^./, c => c.toUpperCase())} before they vanish at 00:00 UTC!`
+      });
+    }
   }
   if (energy.isOvercapped) {
     criticalAlerts.push({
@@ -3800,13 +3963,21 @@ export function buildDailyPlan(db, nowInput = null) {
       isUrgentPriority = true; badgeText = "EXPIRING KEYS"; badgeClass = "gold";
     }
 
+    const autoCompleted = Boolean(
+      (t.id === "task-demon-lord" && liveDynamics.clanBoss.dlMode === "all_done") ||
+      (t.id === "task-fw-super" && liveDynamics.questDynamics.fwKeysLive === 0 && liveDynamics.questDynamics.pendingFwKeys === 0 && liveDynamics.questDynamics.remainingFwKeys === 0) ||
+      (t.id === "task-dt-silver-keys" && liveDynamics.questDynamics.dtSilverLive === 0 && liveDynamics.questDynamics.pendingDtSilver === 0 && liveDynamics.questDynamics.remainingDtSilver === 0) ||
+      (t.id === "task-hydra-chimera" && Number(account.hydra_keys_remaining || 0) === 0 && Number(account.chimera_keys_remaining || 0) === 0)
+    );
+
     return {
       ...t,
-      isUrgentPriority,
-      badgeText,
-      badgeClass,
+      estMinutes: autoCompleted ? 0 : t.estMinutes,
+      isUrgentPriority: autoCompleted ? false : isUrgentPriority,
+      badgeText: autoCompleted ? "DONE ✓" : badgeText,
+      badgeClass: autoCompleted ? "pass" : badgeClass,
       gemEqPerMin: Number((t.gemEqValue / Math.max(1, t.estMinutes)).toFixed(1)),
-      completed: completedSet.has(t.id)
+      completed: autoCompleted || completedSet.has(t.id)
     };
   });
 

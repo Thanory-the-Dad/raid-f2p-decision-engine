@@ -216,7 +216,7 @@ export const BANK_CATALOG = {
     { key: "gems", label: "Gems", source: "live_gestal", min: 1500, target: 2000, unit: "", why: "Fusion energy bank (avoid 40-gem refills until Lvl 60 / 130 cap)" },
     { key: "silver_m", label: "Liquid Silver", source: "live_gestal", min: 25, target: 45, unit: "M", why: "Covers 3× Gear Enhancement events during a fusion" },
     { key: "auto_battle_tickets", label: "Multi-Battle Attempts", source: "live_gestal", min: 50, target: 200, unit: "", why: "Background Minotaur 15 / Dungeon Tournament runs" },
-    { key: "inbox_refills", label: "Inbox Energy Refills", source: "manual", section: "inbox", min: 5, target: 15, unit: " pots", why: "Banked 130E refills in Inbox (not exposed by Gestal — enter manually)" }
+    { key: "inbox_refills", label: "Inbox Energy Refills", source: "manual", section: "inbox", min: 5, target: 15, unit: " pots", why: "Banked 130E refills in Inbox (syncs live via Direct Raid, or enter manually)" }
   ],
   shards: [
     { key: "shards_sacred", label: "Sacred Shards", source: "live_gestal", min: 6, target: 8, unit: "", why: "Core Summon Rush currency (500 SR pts each)" },
@@ -868,7 +868,7 @@ export const HYDRA_DIFFICULTIES = [
 
 export const HYDRA_SIX_HEADS = [
   { id: "decay",     head: "Head of Decay",     threat: "Cleanses all Hydra debuffs + 100% Life Barrier", counterLabel: "Provoke",                tags: ["provoke"],                         names: ["visix the unbound", "wixwell", "husk", "bivald of the thorn", "krisk the ageless", "dhukk the pierced", "seeker", "maulie tankard", "archmage hellmut", "harima", "ukko"], critical: true },
-  { id: "mischief",  head: "Head of Mischief",  threat: "Steals & spreads buffs + 75% AoE redirect",      counterLabel: "Block Buffs + Hex",      tags: ["block_buffs", "hex"],              names: ["uugo", "stonebound thisbe", "mithrala lifebane", "sun wukong", "mighty ukko", "michinaki", "akemtum", "archbishop pinthroy", "deliana"], critical: true },
+  { id: "mischief",  head: "Head of Mischief",  threat: "Steals & spreads buffs + 75% AoE redirect",      counterLabel: "Block Buffs + Hex",      tags: ["block_buffs", "hex"], requiredAllTags: ["block_buffs", "hex"], names: ["uugo", "stonebound thisbe", "mithrala lifebane", "sun wukong", "mighty ukko", "michinaki", "akemtum", "archbishop pinthroy", "deliana"], critical: true },
   { id: "blight",    head: "Head of Blight",    threat: "Poison Cloud blocks non-burn crits",             counterLabel: "Block Buffs / AoE Burn", tags: ["block_buffs", "aoe_hp_burn", "hp_burn"], names: ["uugo", "stonebound thisbe", "artak", "mordecai", "drexthar bloodtwin", "geomancer", "ninja", "fahrakin the fat", "sun wukong"], critical: true },
   { id: "torment",   head: "Head of Torment",   threat: "True Fear counterattack when hit",               counterLabel: "Perfect Veil / Shamael / Cleanse", tags: ["veil", "cleanse", "block_debuffs"], names: ["inquisitor shamael", "shamael", "rector drath", "duchess lilitu", "elva autumnborn", "pythion", "mithrala lifebane", "tatura rimehide", "mavara the web diviner"], critical: true },
   { id: "wrath",     head: "Head of Wrath",     threat: "Massive Vengeance AoE nuke at 15 hits",          counterLabel: "50% Dec ATK + Revive",   tags: ["dec_atk", "revive"],               names: ["rector drath", "tagoar", "duchess lilitu", "pythion", "elva autumnborn", "dorothy gale", "stag knight", "stonebound thisbe", "artak", "visix the unbound"], critical: true },
@@ -906,7 +906,7 @@ export const CHIMERA_ENDGAME_RULES = [
 export const LIVE_ARENA_BONUS_PRIORITY = [
   { order: 1, area: "Hydra", focus: "Ignore DEF → RES → ACC → SPD to Lv 6, then Ignore DEF to Lv 10", why: "Highest recurring Mythical/Stoneskin/Protection & 1.2B Clash milestone ROI." },
   { order: 2, area: "Faction Wars Hard", focus: "Cheap Grade 1 Bronze/Silver Crests (SPD / ACC / Ignore DEF)", why: "Unlocks 6★ Glyphs & Mythical Relic materials for minimal crest cost." },
-  { order: 3, area: "Cursed City (Sintranos)", focus: "ACC / RES / SPD on tough Hard Soulcross stages", why: "Unlocks Merciless/Supersonic gear, Remnants & Mythical Relic mats." },
+  { order: 3, area: "Cursed City (Sintranos)", focus: "ACC / RES / SPD on tough Hard Soulcross stages", why: "Unlocks Merciless/Supersonic gear, Remnants & Mythical Relic mats. Tip: hold reserve crests once Hydra/FW Hard targets finish in case Chimera Area Bonuses expand." },
   { order: 4, area: "Demon Lord (WARNING!)", focus: "ACC only if needed — NEVER upgrade SPD mid-tune!", why: "Demon Lord SPD upgrades permanently alter True Speeds and break Unkillable/Block Damage tunes (and UNM only has 1,520 DEF!)." }
 ];
 
@@ -1016,6 +1016,6 @@ export const UNM_SPEED_TUNE_SPECS = {
 export const ALL_FACTIONS = [
   "Banner Lords", "High Elves", "Sacred Order", "Barbarians",
   "Ogryn Tribes", "Lizardmen", "Skinwalkers", "Orcs",
-  "Demonspawn", "Undead Hordes", "Dark Elves", "Knight Revenant",
+  "Demonspawn", "Undead Hordes", "Dark Elves", "Knights Revenant",
   "Dwarves", "Shadowkin", "Sylvan Watchers"
 ];
