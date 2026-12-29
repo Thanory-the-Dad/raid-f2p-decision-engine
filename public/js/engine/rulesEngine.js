@@ -1874,37 +1874,63 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
     Mythical: Number(account.books_myth || 0)
   };
 
-  // Helper: parse peak multiplier quality from live MultiplierFormula strings (e.g. "4.2*ATK", "0.28*HP", "0.1*TRG_HP")
-  function evaluateMultiplierStrength(mults) {
+  // Helper: parse peak multiplier quality (LOWEST weight: 0–3 pts max, ONLY for Attackers or Enemy MAX HP!)
+  function evaluateMultiplierStrength(mults, role) {
     if (!Array.isArray(mults) || mults.length === 0) return { score: 0, label: "" };
+    const isDpsRole = String(role || "").toLowerCase() === "attack";
     let bestScore = 0;
     let bestLabel = "";
     for (const raw of mults) {
       const f = String(raw || "");
       if (/TRG_HP/i.test(f)) {
-        return { score: 8, label: `Enemy MAX HP (${f})` };
+        return { score: 3, label: `Enemy MAX HP (${f})` };
       }
       const mAtk = f.match(/([0-9]+(?:\.[0-9]+)?)\s*\*\s*ATK/i);
       if (mAtk) {
         const coeff = Number(mAtk[1]);
-        const s = coeff >= 4.5 ? 7 : coeff >= 3.8 ? 5 : coeff >= 3.2 ? 3 : 1;
-        if (s > bestScore) { bestScore = s; bestLabel = `${coeff}×ATK`; }
+        const s = isDpsRole ? (coeff >= 4.5 ? 3 : coeff >= 3.8 ? 2 : coeff >= 3.2 ? 1 : 0) : 0;
+        if (s > bestScore || (!bestLabel && isDpsRole && coeff >= 3.8)) { bestScore = Math.max(bestScore, s); bestLabel = `${coeff}×ATK`; }
       }
       const mDef = f.match(/([0-9]+(?:\.[0-9]+)?)\s*\*\s*DEF/i);
       if (mDef) {
         const coeff = Number(mDef[1]);
-        const s = coeff >= 4.0 ? 7 : coeff >= 3.3 ? 5 : coeff >= 2.7 ? 3 : 1;
+        const s = isDpsRole ? (coeff >= 4.0 ? 3 : coeff >= 3.3 ? 2 : 0) : 0;
         if (s > bestScore) { bestScore = s; bestLabel = `${coeff}×DEF`; }
       }
       const mHp = f.match(/([0-9]+(?:\.[0-9]+)?)\s*\*\s*HP/i);
       if (mHp) {
         const coeff = Number(mHp[1]);
-        const s = coeff >= 0.25 ? 7 : coeff >= 0.2 ? 5 : coeff >= 0.16 ? 3 : 1;
+        const s = isDpsRole ? (coeff >= 0.25 ? 3 : coeff >= 0.2 ? 2 : 0) : 0;
         if (s > bestScore) { bestScore = s; bestLabel = `${coeff}×HP`; }
       }
     }
     return { score: bestScore, label: bestLabel };
   }
+
+  // Locked 6* queue from account_roadmap.next_6_star (ALWAYS overrides raw algorithmic score!)
+  const lockedSixStarQueue = Array.isArray(db.account_roadmap?.next_6_star) ? db.account_roadmap.next_6_star : [];
+  const getLockedQueueRank = (champName) => {
+    const low = String(champName || "").trim().toLowerCase();
+    if (!low) return 999;
+    for (let i = 0; i < lockedSixStarQueue.length; i++) {
+      const entry = String(lockedSixStarQueue[i] || "").trim().toLowerCase();
+      if (!entry) continue;
+      if (entry === low || entry.includes(low) || low.includes(entry.split("(")[0].trim())) {
+        return i + 1;
+      }
+    }
+    return 999;
+  };
+
+  // Check active locked book queue (e.g. Demytha A3 1-tome, Thor, Warcaster)
+  const activeBookQueue = (db.book_roi_queue || []).filter(b => !b.done);
+  const findLockedBookTarget = (champName) => {
+    const low = String(champName || "").trim().toLowerCase();
+    return activeBookQueue.find(b => {
+      const bn = String(b.champion || "").trim().toLowerCase();
+      return bn && (bn === low || bn.includes(low) || low.includes(bn));
+    }) || null;
+  };
 
   const KIT_LABELS = {
     revive: "Revive", block_damage: "Block Damage", unkillable: "Unkillable",
@@ -1933,8 +1959,10 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
     const booksLeft = c.books_left !== undefined ? Number(c.books_left) : Math.max(0, booksTotal - booksInvested);
     const cdBooksLeft = Number(c.cooldown_books_left || 0);
     const tomesOwned = booksByRarity[rarity] ?? 0;
+    const lockedQueueRank = getLockedQueueRank(c.name);
+    const lockedBook = findLockedBookTarget(c.name);
 
-    // 1. Account Gap Fit (up to 40 pts)
+    // 1. Account Role Gap Fit — HIGHEST WEIGHT (up to 46 pts: Revive, Block Damage, Cleanse, Hydra)
     let gapScore = 0;
     const solvedGaps = [];
     for (const g of accountGaps) {
@@ -1943,61 +1971,77 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
         solvedGaps.push(g.label);
       }
     }
-    gapScore = Math.min(40, gapScore);
+    gapScore = Math.min(46, gapScore);
 
-    // 2. Kit Depth + Live Multipliers + Meta/HH Reference Boost (up to 32 pts)
-    const highValueTags = ["revive", "block_damage", "unkillable", "block_buffs", "hex", "provoke", "cleanse", "block_debuffs", "aoe_dec_def", "dec_atk", "veil", "ally_attack", "cd_reset", "buff_extend", "enemy_max_hp", "aoe_hp_burn", "ally_protect", "tm_boost", "tm_control"];
-    const kitHits = highValueTags.filter(t => tags.has(t));
-    const multEval = evaluateMultiplierStrength(c.multipliers || []);
-    const customHh = Number(ov.hh_rating || 0);
-    const effHh = customHh > 0 ? customHh : (meta?.hh || 0);
-    const metaPts = customHh > 0
-      ? Math.round(Math.max(0, (customHh - 2.5) * 7))
-      : (meta ? meta.boost : 0);
-    const kitScore = Math.min(32, kitHits.length * 3 + multEval.score + metaPts);
-
-    // 3. Book & Resource Affordability (up to 14 pts)
+    // 2. Book Cooldown Breakpoints — SECOND HIGHEST (up to +22 pts; penalizes heavy book sinks down to -10!)
     let bookScore = 6;
     let bookStatus = "Standard";
     let bookBadgeClass = "muted";
     if (booksTotal > 0 && booksLeft === 0) {
-      bookScore = 14; bookStatus = "Fully Booked ✓"; bookBadgeClass = "pass";
+      bookScore = 22; bookStatus = "Fully Booked ✓"; bookBadgeClass = "pass";
     } else if (booksTotal > 0 && cdBooksLeft === 0) {
-      bookScore = 12; bookStatus = "Cooldowns Booked ✓"; bookBadgeClass = "pass";
+      bookScore = 20; bookStatus = "0 CD Books Needed ✓"; bookBadgeClass = "pass";
+    } else if (booksTotal > 0 && cdBooksLeft === 1) {
+      bookScore = tomesOwned >= 1 ? 19 : 16;
+      bookStatus = `1-Tome CD Breakpoint! (${booksLeft} total)`;
+      bookBadgeClass = "pass";
     } else if (booksTotal > 0 && tomesOwned >= booksLeft) {
-      bookScore = 11; bookStatus = `Bookable Now (${booksLeft} ${rarity[0]})`; bookBadgeClass = "pass";
+      bookScore = 15; bookStatus = `Bookable Now (${booksLeft} ${rarity[0]})`; bookBadgeClass = "pass";
     } else if (rarity === "Rare") {
-      bookScore = 10; bookStatus = `Cheap Rare (${booksLeft || "?"} R)`; bookBadgeClass = "info";
+      bookScore = 12; bookStatus = `Cheap Rare (${booksLeft || "?"} R)`; bookBadgeClass = "info";
     } else if (rarity === "Epic") {
-      bookScore = 7; bookStatus = booksTotal > 0 ? `Needs ${booksLeft} Epic (${cdBooksLeft} CD)` : "Epic Tomes"; bookBadgeClass = "info";
+      if (booksLeft >= 11 && cdBooksLeft >= 3 && tomesOwned < 4) {
+        bookScore = 1; bookStatus = `Book-Heavy (${booksLeft} E • ${cdBooksLeft} CD)`; bookBadgeClass = "warn";
+      } else {
+        bookScore = cdBooksLeft <= 2 ? 10 : 5;
+        bookStatus = booksTotal > 0 ? `Needs ${booksLeft} Epic (${cdBooksLeft} CD)` : "Epic Tomes";
+        bookBadgeClass = "info";
+      }
     } else if (rarity === "Legendary" || rarity === "Mythical") {
       if (tomesOwned < Math.min(6, booksLeft || 10)) {
-        bookScore = 2; bookStatus = `Book-Gated (${booksLeft || "10+"} ${rarity[0]} • Have ${tomesOwned})`; bookBadgeClass = "warn";
+        bookScore = (booksLeft >= 10 || cdBooksLeft >= 3) ? -10 : -5;
+        bookStatus = `Book-Gated (${booksLeft || "10+"} ${rarity[0]} • Have ${tomesOwned})`;
+        bookBadgeClass = "warn";
       } else {
-        bookScore = 8; bookStatus = `Needs ${booksLeft || "?"} ${rarity[0]}`; bookBadgeClass = "gold";
+        bookScore = cdBooksLeft <= 2 ? 11 : 6;
+        bookStatus = `Needs ${booksLeft || "?"} ${rarity[0]} (${cdBooksLeft} CD)`;
+        bookBadgeClass = "gold";
       }
     }
 
-    // 4. Soul Awakening & Empowerment Bonus (up to 10 pts)
-    const soulScore = Math.min(10, awakening * 2 + empower * 2);
+    // 3. Kit Utility + Curated Meta/HH Reference + Multipliers LOWEST (0–3 pts max, Attack/MAX-HP only!)
+    const utilityTags = ["revive", "block_damage", "unkillable", "block_buffs", "hex", "provoke", "cleanse", "block_debuffs", "aoe_dec_def", "dec_atk", "veil", "ally_attack", "cd_reset", "buff_extend", "enemy_max_hp", "aoe_hp_burn", "ally_protect", "tm_boost", "tm_control"];
+    const kitHits = utilityTags.filter(t => tags.has(t));
+    const multEval = evaluateMultiplierStrength(c.multipliers || [], c.role);
+    const customHh = Number(ov.hh_rating || 0);
+    const effHh = customHh > 0 ? customHh : (meta?.hh || 0);
+    const metaPts = customHh > 0
+      ? Math.round(Math.max(0, (customHh - 2.5) * 6))
+      : (meta ? Math.round(meta.boost * 0.85) : 0);
+    const kitScore = Math.min(24, kitHits.length * 2 + metaPts + multEval.score);
 
-    // 5. Existing Investment + Multi-Mode Secret Room Bonus (up to 10 pts)
-    let investScore = (rank === 5 && level >= 50) ? 4 : (rank === 5 ? 3 : (rank === 4 && level >= 40 ? 2 : 0));
+    // 4. Soul Awakening & Empowerment Bonus (up to 6 pts)
+    const soulScore = Math.min(6, awakening + empower * 2);
+
+    // 5. Existing Investment + Multi-Mode Secret Room Bonus (up to 6 pts)
+    let investScore = (rank === 5 && level >= 50) ? 3 : (rank === 5 ? 2 : (rank === 4 && level >= 40 ? 1 : 0));
     const srMatches = blockedSrRooms.filter(r => {
       const cond = String(r.condition || "").toLowerCase();
       return (c.faction && cond.includes(String(c.faction).toLowerCase())) ||
              (c.rarity && cond.includes(`${String(c.rarity).toLowerCase()} champions`));
     }).length;
-    if (srMatches > 0) investScore += Math.min(4, srMatches * 2);
-    investScore = Math.min(10, investScore);
+    if (srMatches > 0) investScore += Math.min(3, srMatches);
+    investScore = Math.min(6, investScore);
 
-    const totalScore = Math.min(100, Math.round(gapScore + kitScore + bookScore + soulScore + investScore));
+    const totalScore = Math.max(0, Math.min(100, Math.round(gapScore + bookScore + kitScore + soulScore + investScore)));
     const readableKit = [...tags].map(t => KIT_LABELS[t]).filter(Boolean).slice(0, 5);
     const whyParts = [];
+    if (lockedQueueRank < 999) whyParts.push(`Locked 6★ Queue #${lockedQueueRank}`);
+    if (lockedBook) whyParts.push(`Book Queue: ${lockedBook.breakpoint} (${lockedBook.spent || 0}/${lockedBook.needed})`);
     if (ov.note) whyParts.push(ov.note);
     else if (meta?.note) whyParts.push(meta.note);
     if (solvedGaps.length > 0) whyParts.push(`Fills: ${solvedGaps.slice(0, 2).join(" + ")}`);
-    if (awakening >= 3) whyParts.push(`${awakening}★ Soul Awakening boost`);
+    if (awakening >= 3) whyParts.push(`${awakening}★ Soul`);
     if (srMatches > 0) whyParts.push(`Helps ${srMatches} Secret Room${srMatches > 1 ? "s" : ""}`);
 
     return {
@@ -2028,7 +2072,8 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
       solvedGaps,
       why: whyParts.join(" • ") || (readableKit.length ? `Kit: ${readableKit.join(", ")}` : "Solid roster depth candidate"),
       score: totalScore,
-      breakdown: { gapScore, kitScore, bookScore, soulScore, investScore },
+      breakdown: { gapScore, bookScore, kitScore, multScore: multEval.score, soulScore, investScore },
+      lockedQueueRank: lockedQueueRank < 999 ? lockedQueueRank : null,
       pinned: Boolean(ov.pinned),
       ignored: Boolean(ov.ignored)
     };
@@ -2038,6 +2083,9 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
     .filter(c => !c.ignored)
     .sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      const aLock = a.lockedQueueRank ?? 999;
+      const bLock = b.lockedQueueRank ?? 999;
+      if (aLock !== bLock) return aLock - bLock;
       if (b.score !== a.score) return b.score - a.score;
       if (b.rank !== a.rank) return b.rank - a.rank;
       return b.level - a.level;
@@ -2052,6 +2100,7 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
     sixStarCount: sixStars.length,
     coverage,
     accountGaps,
+    lockedSixStarQueue,
     food5Pool,
     readySixStars,
     food5Shortfall: food5Pool % 5 === 0 && food5Pool > 0 ? 0 : (5 - (food5Pool % 5)),
@@ -2777,15 +2826,45 @@ export function buildDailyPlan(db, nowInput = null) {
       reason: "Leave stage-clear energy tiles unclaimed off-season as an on-demand fusion battery. First item dropped in Weekend Triage."
     }] : [])
   ];
-  const candidateTasks = rawTasks.map(t => ({
-    ...t,
-    gemEqPerMin: Number((t.gemEqValue / Math.max(1, t.estMinutes)).toFixed(1)),
-    completed: completedSet.has(t.id)
-  }));
+  const isNearDailyReset = utc.msToDailyReset <= 3 * 3600 * 1000;
+  const isNearCbReset = utc.msToCbReset <= 3 * 3600 * 1000;
+  const dailyQGroup = db.live_quests?.groups?.find(g => g.group === "daily");
+  const candidateTasks = rawTasks.map(t => {
+    // Reserve PRIORITY strictly for actively expiring or blocking items (eliminate priority inflation!)
+    let isUrgentPriority = false;
+    let badgeText = t.tier === "A_CORE" ? "CORE DAILY" : t.tier === "B_WEEKEND" ? "HIGH VALUE" : "OPTIONAL";
+    let badgeClass = t.tier === "A_CORE" ? "info" : "muted";
 
-  // Stage 5: Time-Budget Knapsack sorted by tier priority then Gem-Eq / min
+    if (t.id === "task-drain-energy" && energy.isOvercapped) {
+      isUrgentPriority = true; badgeText = "BLOCKING (OVERCAP)"; badgeClass = "fail";
+    } else if (t.id === "task-sunday-void-it") {
+      isUrgentPriority = true; badgeText = "EXPIRING (SUN ONLY)"; badgeClass = "gold";
+    } else if (t.id === "task-demon-lord" && (liveDynamics.clanBoss.dlMode === "rescue_key" || (isNearCbReset && !liveDynamics.clanBoss.bothTopLocked))) {
+      isUrgentPriority = true; badgeText = "PRIORITY (CB RESET)"; badgeClass = "fail";
+    } else if (t.id === "task-adv-quests-fast" && liveDynamics.questDynamics.escalateAdvQuestForCb) {
+      isUrgentPriority = true; badgeText = "PRIORITY (CB KEY)"; badgeClass = "fail";
+    } else if (t.id === "task-daily-7" && ((dailyQGroup && dailyQGroup.readyToClaim > 0) || isNearDailyReset)) {
+      isUrgentPriority = true; badgeText = dailyQGroup?.readyToClaim > 0 ? "CLAIM NOW" : "EXPIRING SOON"; badgeClass = "gold";
+    } else if (t.id === "task-fw-super" && liveDynamics.questDynamics.pendingFwKeys > 0 && isNearDailyReset) {
+      isUrgentPriority = true; badgeText = "EXPIRING KEYS"; badgeClass = "gold";
+    } else if (t.id === "task-dt-gold-keys" && isNearDailyReset && Number(account.dt_gold_keys_today ?? 10) > 0) {
+      isUrgentPriority = true; badgeText = "EXPIRING KEYS"; badgeClass = "gold";
+    }
+
+    return {
+      ...t,
+      isUrgentPriority,
+      badgeText,
+      badgeClass,
+      gemEqPerMin: Number((t.gemEqValue / Math.max(1, t.estMinutes)).toFixed(1)),
+      completed: completedSet.has(t.id)
+    };
+  });
+
+  // Stage 5: Time-Budget Knapsack sorted by urgent expiring/blocking first, then tier priority, then Gem-Eq / min
   const tierRank = { A_CORE: 1, B_WEEKEND: 2, C_FULL: 3 };
   const sortedTasks = [...candidateTasks].sort((a, b) => {
+    if (a.isUrgentPriority !== b.isUrgentPriority) return a.isUrgentPriority ? -1 : 1;
     if (tierRank[a.tier] !== tierRank[b.tier]) return tierRank[a.tier] - tierRank[b.tier];
     return b.gemEqPerMin - a.gemEqPerMin;
   });

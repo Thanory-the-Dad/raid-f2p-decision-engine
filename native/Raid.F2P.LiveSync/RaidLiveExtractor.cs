@@ -129,6 +129,7 @@ public sealed class RaidMetadataOffsets
     public ulong QuestState_QuestId { get; init; }
     public ulong QuestState_PrizeGiven { get; init; }
     public ulong QuestState_StateId { get; init; }
+    public ulong QuestState_Completions { get; init; }
     public ulong QuestState_Prize { get; init; }
     public ulong QuestState_Prizes { get; init; }
     public ulong QuestState_PeriodicQuestGroupId { get; init; }
@@ -354,6 +355,7 @@ public sealed class RaidMetadataOffsets
             QuestState_QuestId = FieldOffset("SharedModel.Meta.Quests.Data.QuestState", "QuestId"),
             QuestState_PrizeGiven = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "PrizeGiven"),
             QuestState_StateId = FieldOffset("SharedModel.Meta.Quests.Data.QuestState", "StateId"),
+            QuestState_Completions = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "Completions"),
             QuestState_Prize = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "Prize"),
             QuestState_Prizes = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "Prizes"),
             QuestState_PeriodicQuestGroupId = TryFieldOffset("SharedModel.Meta.Quests.Data.QuestState", "PeriodicQuestGroupId"),
@@ -461,6 +463,8 @@ public sealed class LiveQuestEntry
     public string Group { get; set; } = "daily"; // daily | weekly | monthly | advanced
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
+    public int CountCollected { get; set; }
+    public int CountRequired { get; set; }
     public bool Completed { get; set; }
     public bool ReadyToClaim { get; set; }
     public bool Claimed { get; set; }
@@ -1168,7 +1172,43 @@ public static class RaidLiveExtractor
                     return rw;
                 }
 
-                (int catId, string name, string desc) ReadQuestMeta(int qId)
+                (int collected, int required) ReadQuestProgress(ulong statePtr)
+                {
+                    if (statePtr < 0x10000 || off.QuestState_Completions == 0) return (0, 0);
+                    try
+                    {
+                        foreach (ulong compPtr in mem.ReadListPointers(mem.ReadUInt64(statePtr + off.QuestState_Completions), 8))
+                        {
+                            // QuestCompletion holds active subtype pointer at +0x18..+0xD0; every By* subtype has CountRequired@+0x10, CountCollected@+0x14
+                            for (ulong slot = 0x18; slot <= 0xD0; slot += 8)
+                            {
+                                ulong subPtr = mem.ReadUInt64(compPtr + slot);
+                                if (subPtr < 0x10000) continue;
+                                int req = mem.ReadInt32(subPtr + 0x10);
+                                int col = mem.ReadInt32(subPtr + 0x14);
+                                if (req > 0 && req <= 1000000 && col >= 0 && col <= req * 10)
+                                    return (Math.Min(col, req), req);
+                            }
+                        }
+                    }
+                    catch { }
+                    return (0, 0);
+                }
+
+                string CleanQuestText(string raw, int req)
+                {
+                    if (string.IsNullOrWhiteSpace(raw)) return "";
+                    string s = raw.Trim();
+                    if (req > 0)
+                        s = s.Replace("{0}", req.ToString(), StringComparison.Ordinal);
+                    // Clean any remaining format tokens like "{0} of {1}", "{1}", "{2}" so raw placeholders never appear in UI
+                    s = System.Text.RegularExpressions.Regex.Replace(s, @"\s*of\s*\{\d+\}", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    s = System.Text.RegularExpressions.Regex.Replace(s, @"\{\d+\}", req > 0 ? req.ToString() : "required");
+                    s = System.Text.RegularExpressions.Regex.Replace(s, @"\s{2,}", " ").Trim();
+                    return s;
+                }
+
+                (int catId, string name, string desc) ReadQuestMeta(int qId, int req)
                 {
                     if (!qDefMap.TryGetValue(qId, out ulong qDefPtr) || qDefPtr < 0x10000)
                         return (0, $"Quest #{qId}", "");
@@ -1184,8 +1224,10 @@ public static class RaidLiveExtractor
                         if (dPtr >= 0x10000)
                             ds = mem.ReadManagedString(mem.ReadUInt64(dPtr + off.SharedLTextKey_DefaultValue));
                     }
-                    string label = !string.IsNullOrWhiteSpace(nm) ? nm.Trim() : (!string.IsNullOrWhiteSpace(ds) ? ds.Trim() : $"Quest #{qId}");
-                    return (cId, label, ds.Trim());
+                    string cleanNm = CleanQuestText(nm, req);
+                    string cleanDs = CleanQuestText(ds, req);
+                    string label = !string.IsNullOrWhiteSpace(cleanNm) ? cleanNm : (!string.IsNullOrWhiteSpace(cleanDs) ? cleanDs : $"Quest #{qId}");
+                    return (cId, label, cleanDs);
                 }
 
                 if (qData >= 0x10000)
@@ -1252,7 +1294,8 @@ public static class RaidLiveExtractor
                                             }
                                         }
 
-                                        var (catId, qName, qDesc) = ReadQuestMeta(qId);
+                                        var (col, req) = ReadQuestProgress(innerQs);
+                                        var (catId, qName, qDesc) = ReadQuestMeta(qId, req);
                                         var qRewards = ReadQuestRewards(qId, innerQs);
                                         seenPeriodicIds.Add(qId);
                                         snap.Quests.Add(new LiveQuestEntry
@@ -1262,6 +1305,8 @@ public static class RaidLiveExtractor
                                             Group = grpName,
                                             Name = qName,
                                             Description = qDesc,
+                                            CountCollected = col,
+                                            CountRequired = req,
                                             Completed = completed,
                                             ReadyToClaim = readyToClaim,
                                             Claimed = claimed,
@@ -1281,7 +1326,8 @@ public static class RaidLiveExtractor
                         if (qId <= 0 || seenPeriodicIds.Contains(qId)) continue;
                         int stateId = mem.ReadInt32(stPtr + off.QuestState_StateId);
                         bool prizeGiven = off.QuestState_PrizeGiven > 0 && mem.ReadBool(stPtr + off.QuestState_PrizeGiven);
-                        var (catId, qName, qDesc) = ReadQuestMeta(qId);
+                        var (col, req) = ReadQuestProgress(stPtr);
+                        var (catId, qName, qDesc) = ReadQuestMeta(qId, req);
 
                         if (catId == 16) // AdvancedDaily
                         {
@@ -1300,6 +1346,8 @@ public static class RaidLiveExtractor
                                 Group = "advanced",
                                 Name = qName,
                                 Description = qDesc,
+                                CountCollected = col,
+                                CountRequired = req,
                                 Completed = completed,
                                 ReadyToClaim = completed && !prizeGiven,
                                 Claimed = completed && prizeGiven,
@@ -1323,6 +1371,8 @@ public static class RaidLiveExtractor
                                 Group = grpName,
                                 Name = qName,
                                 Description = qDesc,
+                                CountCollected = col,
+                                CountRequired = req,
                                 Completed = completed,
                                 ReadyToClaim = completed && !prizeGiven,
                                 Claimed = completed && prizeGiven,

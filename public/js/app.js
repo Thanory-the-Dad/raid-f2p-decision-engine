@@ -145,14 +145,46 @@ function getEffectiveNow() {
   return sim ? new Date(sim) : new Date();
 }
 
+function formatChicagoTime(dateOrIso, withSeconds = false) {
+  try {
+    const d = dateOrIso instanceof Date ? dateOrIso : new Date(dateOrIso);
+    if (isNaN(d.getTime())) return "";
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Chicago",
+      hour: "numeric",
+      minute: "2-digit",
+      ...(withSeconds ? { second: "2-digit" } : {}),
+      timeZoneName: "short"
+    }).format(d);
+  } catch {
+    return "";
+  }
+}
+
+function formatSyncBadge(iso) {
+  if (!iso) return `<span class="sync-stamp">Not synced yet</span>`;
+  const ct = formatChicagoTime(iso, false);
+  const utcShort = String(iso).slice(11, 16) + " UTC";
+  return `<span class="sync-stamp" title="Last synced: ${esc(iso)}">Synced ${esc(ct ? `${ct} (${utcShort})` : utcShort)}</span>`;
+}
+
+function cleanQuestTextClient(raw, req) {
+  if (!raw) return "";
+  let s = String(raw).trim();
+  if (req > 0) s = s.replace(/\{0\}/g, String(req));
+  s = s.replace(/\s*of\s*\{\d+\}/gi, "").replace(/\{\d+\}/g, req > 0 ? String(req) : "required").replace(/\s{2,}/g, " ").trim();
+  return s;
+}
+
 function updateTopClock() {
   const now = getEffectiveNow();
   const isSim = Boolean(store.db?.settings?.simulated_utc);
   const utcStr = now.toISOString().replace("T", " ").slice(0, 19) + " UTC";
+  const ctStr = formatChicagoTime(now, false);
   const topClock = $("#utc-clock");
-  if (topClock) topClock.textContent = (isSim ? "[SIM] " : "") + utcStr;
+  if (topClock) topClock.textContent = (isSim ? "[SIM] " : "") + utcStr + (ctStr ? ` • ${ctStr} (Chicago)` : "");
   const hudClock = $("#hud-utc-clock");
-  if (hudClock) hudClock.textContent = utcStr.slice(11, 19) + " UTC";
+  if (hudClock) hudClock.textContent = utcStr.slice(11, 19) + " UTC" + (ctStr ? ` • ${ctStr}` : "");
 }
 
 function playEnergyPingChime() {
@@ -584,6 +616,7 @@ function renderDashboard(plan) {
       </div>
     </details>` : "");
 
+  const hasConfiguredEvents = Array.isArray(store.db.calendar_events) && store.db.calendar_events.length > 0;
   const overlapHtml = plan.overlaps.recommendations.length > 0
     ? plan.overlaps.recommendations.map(r => `
         <div class="alert ${r.severity}" style="margin-bottom:8px;">
@@ -591,15 +624,37 @@ function renderDashboard(plan) {
           <div class="alert-body">${esc(r.detail)}</div>
         </div>
       `).join("")
-    : `<div class="muted-text">No active event overlaps detected in the next 48 hours. Follow the Energy Waterfall below.</div>`;
+    : (hasConfiguredEvents
+        ? `<div class="muted-text">Nothing needed — no active double-dip overlaps in the next 48h ✓ (follow Energy Waterfall).</div>`
+        : `<div class="muted-text">Not configured — add events in <strong>UTC Clocks &amp; Events</strong> to track Fusion / Double-Dip overlaps.</div>`);
 
   const completedCount = plan.selectedTasks.filter(t => t.completed).length;
   const orderedTasks = [
     ...plan.selectedTasks.filter(t => !t.completed),
     ...plan.selectedTasks.filter(t => t.completed)
   ];
+  const topThreeTasks = orderedTasks.slice(0, 3);
+  const extraTasks = orderedTasks.slice(3);
   const topActiveWf = plan.energy.waterfall.find(w => w.activeToday);
   const nba = plan.nextBestAction;
+  const mainSyncIso = store.db.account_snapshot?.snapshot_utc || store.db.meta?.last_updated_utc || null;
+
+  const renderTaskRow = (t) => `
+    <div class="task-item ${t.completed ? "done" : ""}">
+      <input type="checkbox" data-toggle-task="${esc(t.id)}" ${t.completed ? "checked" : ""} />
+      <div class="task-body">
+        <div class="task-title">${esc(t.title)}</div>
+        <div class="task-meta">
+          <span class="badge ${t.badgeClass || (t.tier === "A_CORE" ? "info" : "muted")}">
+            ${esc(t.badgeText || (t.tier === "A_CORE" ? "CORE DAILY" : t.tier === "B_WEEKEND" ? "HIGH VALUE" : "OPTIONAL"))}
+          </span>
+          <span class="badge muted mono">${t.estMinutes}m</span>
+          <span class="muted-text">${esc(t.resetLabel)}</span>
+        </div>
+        <div class="task-reason">${esc(t.reason)}</div>
+      </div>
+    </div>
+  `;
 
   return `
     <div class="focus-hero urgency-${esc(nba.urgency || "gold")}">
@@ -701,34 +756,29 @@ function renderDashboard(plan) {
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Today's Checklist (${completedCount}/${plan.selectedTasks.length} Done • ${plan.usedMinutes}m / ${plan.availMinutes}m)</h2>
-              <p class="card-subtitle">Check items off as you go — completed tasks automatically move to the bottom</p>
+              <h2 class="card-title">Do Now — Top 3 Priorities (${completedCount}/${plan.selectedTasks.length} Done • ${plan.usedMinutes}m / ${plan.availMinutes}m)</h2>
+              <p class="card-subtitle">Only expiring/blocking items wear PRIORITY badges • Completed tasks shuffle to the bottom</p>
             </div>
-            <div class="flex-row">
-              <button class="btn btn-sm" data-preset-min="20">Quick 20m</button>
-              <button class="btn btn-sm" data-preset-min="90">Full 90m</button>
+            <div class="flex-row" style="gap:6px;">
+              ${formatSyncBadge(mainSyncIso)}
+              <button class="btn btn-sm" data-preset-min="20">20m</button>
+              <button class="btn btn-sm" data-preset-min="90">90m</button>
             </div>
           </div>
 
-          ${orderedTasks.map(t => `
-            <div class="task-item ${t.completed ? "done" : ""}">
-              <input type="checkbox" data-toggle-task="${esc(t.id)}" ${t.completed ? "checked" : ""} />
-              <div class="task-body">
-                <div class="task-title">${esc(t.title)}</div>
-                <div class="task-meta">
-                  <span class="badge ${t.tier === "A_CORE" ? "gold" : t.tier === "B_WEEKEND" ? "info" : "muted"}">
-                    ${t.tier === "A_CORE" ? "PRIORITY" : t.tier === "B_WEEKEND" ? "HIGH VALUE" : "OPTIONAL"}
-                  </span>
-                  <span class="badge muted mono">${t.estMinutes}m</span>
-                  <span class="muted-text">${esc(t.resetLabel)}</span>
-                </div>
-                <div class="task-reason">${esc(t.reason)}</div>
+          ${topThreeTasks.map(renderTaskRow).join("")}
+
+          ${extraTasks.length > 0 ? `
+            <details class="clean-drawer" style="margin-top:10px;margin-bottom:0;">
+              <summary><span>More Daily Tasks in Today's Budget</span><span class="badge info">+${extraTasks.length} more</span></summary>
+              <div style="margin-top:6px;">
+                ${extraTasks.map(renderTaskRow).join("")}
               </div>
-            </div>
-          `).join("")}
+            </details>
+          ` : ""}
 
           ${plan.deferredTasks.length > 0 ? `
-            <details class="clean-drawer" style="margin-top:14px;margin-bottom:0;">
+            <details class="clean-drawer" style="margin-top:10px;margin-bottom:0;">
               <summary><span>Safe to Skip Guilt-Free Today (Outside ${plan.availMinutes}m Budget)</span><span class="badge void">${plan.deferredTasks.length} deferred</span></summary>
               ${plan.deferredTasks.map(t => `
                 <div class="task-item" style="opacity:0.78;background:var(--bg-root);">
@@ -762,7 +812,10 @@ function renderDashboard(plan) {
                   <h2 class="card-title">Live Clan Boss Chests${cb.clanName ? ` — ${esc(cb.clanName)}` : ""}</h2>
                   <p class="card-subtitle">${esc(cb.dlSummary || "Live Demon Lord, Hydra & Chimera chest progress")}</p>
                 </div>
-                <span class="badge ${hdrBadgeCls}">${esc(hdrBadgeTxt)}</span>
+                <div class="flex-row" style="gap:6px;">
+                  ${formatSyncBadge(store.db.live_clan_progress?.synced_utc)}
+                  <span class="badge ${hdrBadgeCls}">${esc(hdrBadgeTxt)}</span>
+                </div>
               </div>
 
               ${dlToShow.length > 0 ? `
@@ -862,9 +915,12 @@ function renderDashboard(plan) {
               <div class="card-header">
                 <div>
                   <h2 class="card-title">Live In-Game Quests Progress</h2>
-                  <p class="card-subtitle">Synced directly from Raid${lq.synced_utc ? ` (${esc(String(lq.synced_utc).slice(11, 19))} UTC)` : ""}${advCum > 0 ? ` • Advanced Milestone: <strong class="mono">${advCum}/${aqCap}</strong>` : ""}</p>
+                  <p class="card-subtitle">${advCum > 0 ? `Advanced Milestone: <strong class="mono">${advCum}/${aqCap}</strong> • ` : ""}Daily, Advanced, Weekly &amp; Monthly live progress</p>
                 </div>
-                <span class="badge ${totalClaimable > 0 ? "gold" : "pass"}">${totalClaimable > 0 ? `${totalClaimable} CLAIM NOW` : "LIVE • DIRECT RAID"}</span>
+                <div class="flex-row" style="gap:6px;">
+                  ${formatSyncBadge(lq.synced_utc)}
+                  <span class="badge ${totalClaimable > 0 ? "gold" : "pass"}">${totalClaimable > 0 ? `${totalClaimable} CLAIM NOW` : "LIVE"}</span>
+                </div>
               </div>
 
               ${totalClaimable > 0 ? `
@@ -898,7 +954,7 @@ function renderDashboard(plan) {
                 }).join("")}
               </div>
 
-              <details class="clean-drawer" style="margin-bottom:0;" ${dailyAdvRem > 0 ? "open" : ""}>
+              <details class="clean-drawer" style="margin-bottom:0;">
                 <summary><span>Quest Breakdown (Remaining &amp; Unclaimed Rewards)</span><span class="badge muted">${groups.reduce((s, g) => s + Number(g.remaining || 0), 0)} remaining</span></summary>
                 <div style="display:grid;gap:10px;margin-top:8px;">
                   ${groups.map(g => {
@@ -915,15 +971,21 @@ function renderDashboard(plan) {
                           <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.4px;color:var(--text-secondary);">${esc(g.label || g.group)} (${g.completed}/${g.total})</strong>
                         </div>
                         ${activeOnly.length === 0
-                          ? `<div class="muted-text" style="font-size:12px;padding-left:6px;">All ${esc(g.group)} quests claimed ✓</div>`
+                          ? `<div class="muted-text" style="font-size:12px;padding-left:6px;">Nothing needed — all ${esc(g.group)} quests claimed ✓</div>`
                           : activeOnly.map(q => {
                               const rwLabels = q.rewards?.labels || q.reward_labels || [];
+                              const reqCnt = Number(q.count_required || 0);
+                              const colCnt = Number(q.count_collected || 0);
+                              const cleanNm = cleanQuestTextClient(q.name, reqCnt);
+                              const cleanDs = cleanQuestTextClient(q.description, reqCnt);
+                              const progBadge = reqCnt > 0 && q.status !== "ready_to_claim" ? `<span class="badge muted mono" style="font-size:10px;">${colCnt}/${reqCnt}</span>` : "";
                               return `
                               <div class="flex-between" style="padding:5px 8px;margin-bottom:4px;background:var(--bg-root);border:1px solid ${q.status === "ready_to_claim" ? "rgba(245,185,66,0.5)" : "var(--border)"};border-radius:6px;font-size:12.5px;gap:8px;">
-                                <span>${esc(q.name)}${q.description && q.description !== q.name ? ` <span class="muted-text" style="font-size:11px;">— ${esc(q.description)}</span>` : ""}</span>
+                                <span>${esc(cleanNm)}${cleanDs && cleanDs !== cleanNm ? ` <span class="muted-text" style="font-size:11px;">— ${esc(cleanDs)}</span>` : ""}</span>
                                 <div class="flex-row" style="gap:5px;flex-shrink:0;">
-                                  ${rwLabels.length ? `<span class="badge info" style="font-size:10px;white-space:nowrap;">${esc(rwLabels.join(", "))}</span>` : ""}
-                                  <span class="badge ${q.status === "ready_to_claim" ? "gold" : "muted"}" style="font-size:10px;white-space:nowrap;">${q.status === "ready_to_claim" ? "CLAIM NOW" : "IN PROGRESS"}</span>
+                                  ${progBadge}
+                                  ${rwLabels.length ? `<span class="badge info" style="font-size:10px;">${esc(rwLabels.join(", "))}</span>` : ""}
+                                  <span class="badge ${q.status === "ready_to_claim" ? "gold" : "muted"}" style="font-size:10px;">${q.status === "ready_to_claim" ? "CLAIM NOW" : "IN PROGRESS"}</span>
                                 </div>
                               </div>
                             `;
@@ -968,24 +1030,20 @@ function renderDashboard(plan) {
           <div class="card-header">
             <div>
               <h2 class="card-title">Where to Spend Expiring Energy</h2>
-              <p class="card-subtitle">Always spend natural energy on the highlighted #1 active sink below</p>
+              <p class="card-subtitle">Active #1 sink right now — lower fallback sinks tucked below</p>
             </div>
+            ${formatSyncBadge(mainSyncIso)}
           </div>
-          ${plan.energy.waterfall.map(w => {
-            const isTopSink = topActiveWf && topActiveWf.priority === w.priority;
-            return `
-            <div class="waterfall-step ${isTopSink ? "active" : ""}" style="${isTopSink ? "border-color:var(--status-pass);background:rgba(52,211,153,0.08);" : ""}">
-              <div class="wf-num" style="${isTopSink ? "background:var(--status-pass);color:#0b0e14;border-color:var(--status-pass);" : ""}">${w.priority}</div>
+          ${topActiveWf ? `
+            <div class="waterfall-step active" style="border-color:var(--status-pass);background:rgba(52,211,153,0.08);margin-bottom:10px;">
+              <div class="wf-num" style="background:var(--status-pass);color:#0b0e14;border-color:var(--status-pass);">${topActiveWf.priority}</div>
               <div style="flex:1;">
-                <div class="flex-between">
-                  <strong style="font-size:13.5px;">${esc(w.title)}</strong>
-                  <div class="flex-row" style="gap:5px;">
-                    ${isTopSink ? `<span class="badge pass">DO THIS NOW</span>` : ""}
-                    <span class="badge ${isTopSink ? "gold" : w.activeToday ? "info" : "muted"}">${esc(w.status)}</span>
-                  </div>
+                <div class="flex-between" style="gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:13.5px;">${esc(topActiveWf.title)}</strong>
+                  <span class="badge pass">DO THIS NOW</span>
                 </div>
-                <div class="muted-text" style="margin-top:3px;">${esc(w.reason)}</div>
-                ${isTopSink && plan.energy.rslRunPlan ? `
+                <div class="muted-text" style="margin-top:3px;">${esc(topActiveWf.reason)}</div>
+                ${plan.energy.rslRunPlan ? `
                   <div style="margin-top:6px;padding:6px 9px;border-radius:6px;background:var(--bg-root);border:1px solid rgba(52,211,153,0.4);font-size:12px;">
                     <strong style="color:var(--status-pass);">Suggested Run Plan:</strong> ${esc(plan.energy.rslRunPlan.summaryText)}
                     <span class="muted-text"> • ${esc(plan.energy.rslRunPlan.note)}</span>
@@ -993,47 +1051,51 @@ function renderDashboard(plan) {
                 ` : ""}
               </div>
             </div>
-          `;
-          }).join("")}
+          ` : ""}
+          <details class="clean-drawer" style="margin-bottom:0;">
+            <summary><span>Full Energy Waterfall (${plan.energy.waterfall.length} tiers)</span><span class="badge muted">Fallback order</span></summary>
+            ${plan.energy.waterfall.map(w => `
+              <div class="waterfall-step ${topActiveWf && topActiveWf.priority === w.priority ? "active" : ""}">
+                <div class="wf-num">${w.priority}</div>
+                <div style="flex:1;">
+                  <div class="flex-between" style="gap:6px;flex-wrap:wrap;">
+                    <strong style="font-size:13px;">${esc(w.title)}</strong>
+                    <span class="badge ${w.activeToday ? "info" : "muted"}">${esc(w.status)}</span>
+                  </div>
+                  <div class="muted-text" style="margin-top:2px;">${esc(w.reason)}</div>
+                </div>
+              </div>
+            `).join("")}
+          </details>
         </div>
 
         ${plan.journey?.upcomingCadence?.length ? `
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">What to Look Forward To (Event Cadence)</h2>
-                <p class="card-subtitle">Day ${plan.journey.dayIsEstimated ? "~" : ""}${plan.journey.estimatedDay} • Next Milestone: <strong>${esc(plan.journey.nextMilestone?.label || "Endgame")}</strong></p>
-              </div>
-              <button class="btn btn-sm" data-goto-tab="playbook">Day 1–90 Guide →</button>
-            </div>
+          <details class="clean-drawer" style="margin-bottom:0;">
+            <summary><span>What to Look Forward To (Event Cadence • Day ${plan.journey.dayIsEstimated ? "~" : ""}${plan.journey.estimatedDay})</span><span class="badge info">${plan.journey.upcomingCadence.length} items</span></summary>
             <div style="display:grid;gap:8px;">
               ${plan.journey.upcomingCadence.map(item => `
                 <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
-                  <div class="flex-between" style="gap:8px;">
+                  <div class="flex-between" style="gap:8px;flex-wrap:wrap;">
                     <strong style="font-size:13px;">${esc(item.label)}</strong>
                     <span class="badge ${item.badgeClass}" style="font-size:10px;">${esc(item.badge)}</span>
                   </div>
                   <div class="muted-text" style="font-size:11.5px;margin-top:2px;">${esc(item.when)} — ${esc(item.advice)}</div>
                 </div>
               `).join("")}
+              <button class="btn btn-sm" data-goto-tab="playbook" style="justify-self:start;">Open Day 1–90 Guide →</button>
             </div>
-          </div>
+          </details>
         ` : ""}
 
         ${!stage.isStarter && stage.unlockedModes?.doomTower && plan.blockerReports.length > 0 ? `
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">Doom Tower &amp; Active Blocker</h2>
-                <p class="card-subtitle">Normal: <strong>${plan.doomTower.normFloor}/120</strong> (SR ${plan.doomTower.normCleared}/12) • Hard: <strong>F${plan.doomTower.hardFloor}/120</strong> (SR ${plan.doomTower.hardCleared}/${plan.doomTower.hardUnlocked} unlocked)</p>
-              </div>
-              <button class="btn btn-primary btn-sm" data-goto-tab="blockers">Open Blockers</button>
-            </div>
-            <div class="alert info">
+          <details class="clean-drawer" style="margin-bottom:0;">
+            <summary><span>Doom Tower &amp; Active Blocker (Normal ${plan.doomTower.normFloor}/120 • Hard F${plan.doomTower.hardFloor})</span><span class="badge void">${esc(plan.blockerReports[0].eval.selectedTier.id)}</span></summary>
+            <div class="alert info" style="margin-bottom:8px;">
               <div class="alert-title">${esc(plan.blockerReports[0].blocker.stage_name)} — ${esc(plan.blockerReports[0].eval.selectedTier.id)}</div>
               <div class="alert-body">${esc(plan.blockerReports[0].eval.zeroKeyLeakAdvice)}</div>
             </div>
-          </div>
+            <button class="btn btn-primary btn-sm" data-goto-tab="blockers">Open Blockers Tab</button>
+          </details>
         ` : ""}
       </div>
     </div>
@@ -1408,7 +1470,8 @@ function renderBank(plan) {
             ? "Powered by <strong>Direct Raid 12.x Live Sync</strong> — Brews, Chickens, Skill Tomes, Inbox Refills, Potions, Shards, Food &amp; Keys all sync directly from live Raid!"
             : "Powered by <strong>Gestal Live Sync</strong> — only Skill Tomes, Brews/Chickens, Inbox Refills &amp; Portal Bank are manual."}</p>
         </div>
-        <div class="flex-row">
+        <div class="flex-row" style="gap:6px;">
+          ${formatSyncBadge(acc.snapshot_utc || store.db.meta?.last_updated_utc)}
           <button class="btn btn-sm" id="btn-bank-sync-now" ${mcpStatus.syncing ? "disabled" : ""}>${mcpStatus.syncing ? "Syncing..." : "Sync Live Resources"}</button>
           <button class="btn btn-primary" id="btn-save-bank-all">Save Manual Bank Counts</button>
         </div>
@@ -1527,7 +1590,7 @@ function renderBank(plan) {
             </tbody>
           </table>
         </div>
-      ` : `<div class="muted-text" style="font-size:12px;">No inbox items expiring within the next 10 days.</div>`}
+      ` : `<div class="muted-text" style="font-size:12px;">Nothing needed — 0 inbox items expiring within the next 10 days ✓</div>`}
     </div>
     ` : ""}
 
@@ -2454,9 +2517,9 @@ function renderRoster(plan) {
     const scoreCls = c.score >= 72 ? "pass" : c.score >= 52 ? "gold" : c.score >= 35 ? "info" : "muted";
     const rarityCls = c.rarity === "Legendary" ? "gold" : c.rarity === "Mythical" ? "fail" : c.rarity === "Epic" ? "void" : "info";
     return `
-      <tr class="${!isIgnored && (c.pinned || idx === 0) ? "highlight-row" : ""}">
+      <tr class="${!isIgnored && (c.pinned || c.lockedQueueRank === 1 || idx === 0) ? "highlight-row" : ""}">
         <td class="num" style="white-space:nowrap;">
-          ${c.pinned ? `<span class="badge gold" style="font-size:10px;margin-right:4px;">PIN</span>` : `<span class="muted-text mono">#${idx + 1}</span> `}
+          ${c.pinned ? `<span class="badge gold" style="font-size:10px;margin-right:4px;">PIN</span>` : c.lockedQueueRank ? `<span class="badge gold" style="font-size:10px;margin-right:4px;">LOCKED #${c.lockedQueueRank}</span>` : `<span class="muted-text mono">#${idx + 1}</span> `}
           <span class="badge ${scoreCls} mono">${c.score}</span>
         </td>
         <td>
@@ -2473,15 +2536,15 @@ function renderRoster(plan) {
         <td>
           <div style="display:flex;flex-wrap:wrap;gap:4px;">
             ${(c.kitLabels || []).map(k => `<span class="badge info" style="font-size:10px;">${esc(k)}</span>`).join("")}
-            ${c.bestMultiplier ? `<span class="badge gold mono" style="font-size:10px;" title="Peak live damage multiplier from Raid">${esc(c.bestMultiplier)}</span>` : ""}
-            ${(!c.kitLabels?.length && !c.bestMultiplier) ? `<span class="muted-text" style="font-size:11px;">Sync live to scan kit</span>` : ""}
+            ${c.bestMultiplier ? `<span class="badge muted mono" style="font-size:10px;" title="Live DPS multiplier from Raid">${esc(c.bestMultiplier)}</span>` : ""}
+            ${(!c.kitLabels?.length && !c.bestMultiplier) ? `<span class="muted-text" style="font-size:11px;">Not synced yet</span>` : ""}
           </div>
         </td>
-        <td style="white-space:nowrap;">
+        <td>
           <span class="badge ${c.bookBadgeClass}" style="font-size:10px;">${esc(c.bookStatus)}</span>
           ${c.hhRating ? `<div class="muted-text mono" style="font-size:10.5px;margin-top:2px;">HH: ${c.hhRating}★${c.hhIsCustom ? " (saved)" : ""}</div>` : ""}
         </td>
-        <td style="font-size:12px;max-width:300px;">${esc(c.why)}</td>
+        <td style="font-size:12px;min-width:220px;">${esc(c.why)}</td>
         <td style="white-space:nowrap;">
           <div class="flex-row" style="gap:4px;">
             <a class="btn btn-xs" href="${esc(c.hhUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" title="Open HellHades profile for ${esc(c.name)}">HH ↗</a>
@@ -2499,9 +2562,10 @@ function renderRoster(plan) {
       <div class="card-header">
         <div>
           <h2 class="card-title">Smart "Who to Build Next" Advisor (${bp.scannedCount} Unbuilt Candidates Scanned)</h2>
-          <p class="card-subtitle">Scores every &lt;6★ champion across Roster &amp; Vaults using live Raid kits, damage multipliers, Awakening Souls, Books Needed &amp; your account's missing roles</p>
+          <p class="card-subtitle">Weights: <strong>Role Gaps &gt; Book Cooldown Breakpoints &gt; Kit/Meta &gt; Multipliers (DPS only)</strong> • Locked 6★ Queue always overrides score</p>
         </div>
         <div class="flex-row" style="gap:6px;">
+          ${formatSyncBadge(store.db.account_snapshot?.snapshot_utc || store.db.meta?.last_updated_utc)}
           <span class="badge ${bp.readySixStars > 0 ? "pass" : "info"}">${bp.readySixStars > 0 ? `READY TO 6★ NOW (${bp.readySixStars}×)` : `5★ Food: ${bp.food5Pool}/5`}</span>
           <span class="badge muted">${bp.sixStarCount}× 6★ Built</span>
         </div>

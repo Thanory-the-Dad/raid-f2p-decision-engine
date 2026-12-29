@@ -187,6 +187,8 @@ public static class DecisionEnginePayloadBuilder
                     id = q.QuestId,
                     name = q.Name,
                     description = q.Description,
+                    count_collected = q.CountCollected,
+                    count_required = q.CountRequired,
                     completed = q.Completed,
                     readyToClaim = q.ReadyToClaim,
                     claimed = q.Claimed,
