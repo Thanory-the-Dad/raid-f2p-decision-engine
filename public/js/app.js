@@ -2448,6 +2448,133 @@ function renderRoster(plan) {
   const lockedTeams = store.db.locked_teams || [];
   const sg = plan.speedGuard;
   const rm = plan.roadmapReadiness || {};
+  const bp = plan.buildPriorities || { candidates: [], ignored: [], accountGaps: [], scannedCount: 0 };
+
+  const renderCandidateRow = (c, idx, isIgnored = false) => {
+    const scoreCls = c.score >= 72 ? "pass" : c.score >= 52 ? "gold" : c.score >= 35 ? "info" : "muted";
+    const rarityCls = c.rarity === "Legendary" ? "gold" : c.rarity === "Mythical" ? "fail" : c.rarity === "Epic" ? "void" : "info";
+    return `
+      <tr class="${!isIgnored && (c.pinned || idx === 0) ? "highlight-row" : ""}">
+        <td class="num" style="white-space:nowrap;">
+          ${c.pinned ? `<span class="badge gold" style="font-size:10px;margin-right:4px;">PIN</span>` : `<span class="muted-text mono">#${idx + 1}</span> `}
+          <span class="badge ${scoreCls} mono">${c.score}</span>
+        </td>
+        <td>
+          <div>
+            <strong>${esc(c.name)}</strong>
+            ${c.awakening > 0 ? `<span class="badge fail" style="font-size:10px;margin-left:4px;">${c.awakening}★ Soul</span>` : ""}
+            ${c.empower > 0 ? `<span class="badge void" style="font-size:10px;margin-left:4px;">+${c.empower}</span>` : ""}
+          </div>
+          <div class="muted-text" style="font-size:11px;">
+            <span class="badge ${rarityCls}" style="font-size:9.5px;padding:1px 5px;">${esc(c.rarity)}</span>
+            ${c.affinity ? ` ${esc(c.affinity)}` : ""}${c.role ? ` ${esc(c.role)}` : ""} • ${c.rank}★ Lvl ${c.level} • ${esc(c.vault_type)}${c.faction ? ` • ${esc(c.faction)}` : ""}
+          </div>
+        </td>
+        <td>
+          <div style="display:flex;flex-wrap:wrap;gap:4px;">
+            ${(c.kitLabels || []).map(k => `<span class="badge info" style="font-size:10px;">${esc(k)}</span>`).join("")}
+            ${c.bestMultiplier ? `<span class="badge gold mono" style="font-size:10px;" title="Peak live damage multiplier from Raid">${esc(c.bestMultiplier)}</span>` : ""}
+            ${(!c.kitLabels?.length && !c.bestMultiplier) ? `<span class="muted-text" style="font-size:11px;">Sync live to scan kit</span>` : ""}
+          </div>
+        </td>
+        <td style="white-space:nowrap;">
+          <span class="badge ${c.bookBadgeClass}" style="font-size:10px;">${esc(c.bookStatus)}</span>
+          ${c.hhRating ? `<div class="muted-text mono" style="font-size:10.5px;margin-top:2px;">HH: ${c.hhRating}★${c.hhIsCustom ? " (saved)" : ""}</div>` : ""}
+        </td>
+        <td style="font-size:12px;max-width:300px;">${esc(c.why)}</td>
+        <td style="white-space:nowrap;">
+          <div class="flex-row" style="gap:4px;">
+            <a class="btn btn-xs" href="${esc(c.hhUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" title="Open HellHades profile for ${esc(c.name)}">HH ↗</a>
+            ${!isIgnored ? `<button class="btn btn-xs ${c.pinned ? "btn-primary" : ""}" data-bp-pin="${esc(c.name)}" title="Pin to #1">${c.pinned ? "Pinned" : "Pin"}</button>` : ""}
+            <button class="btn btn-xs" data-bp-hh="${esc(c.name)}" data-bp-hh-cur="${c.hhRating || ""}" title="Save HellHades star rating (1–5)">★ HH</button>
+            <button class="btn btn-xs" data-bp-ignore="${esc(c.name)}" title="${isIgnored ? "Restore to list" : "Hide from build list"}">${isIgnored ? "Restore" : "Hide"}</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  };
+
+  const buildAdvisorHtml = `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Smart "Who to Build Next" Advisor (${bp.scannedCount} Unbuilt Candidates Scanned)</h2>
+          <p class="card-subtitle">Scores every &lt;6★ champion across Roster &amp; Vaults using live Raid kits, damage multipliers, Awakening Souls, Books Needed &amp; your account's missing roles</p>
+        </div>
+        <div class="flex-row" style="gap:6px;">
+          <span class="badge ${bp.readySixStars > 0 ? "pass" : "info"}">${bp.readySixStars > 0 ? `READY TO 6★ NOW (${bp.readySixStars}×)` : `5★ Food: ${bp.food5Pool}/5`}</span>
+          <span class="badge muted">${bp.sixStarCount}× 6★ Built</span>
+        </div>
+      </div>
+
+      ${bp.accountGaps.length > 0 ? `
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px;padding:8px 10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:12px;">
+          <strong style="color:var(--text-secondary);">Detected Account Gaps:</strong>
+          ${bp.accountGaps.map(g => `<span class="badge warn" style="font-size:10.5px;">${esc(g.label)}</span>`).join("")}
+        </div>
+      ` : ""}
+
+      ${bp.topPick ? `
+        <div class="alert pass" style="margin-bottom:12px;">
+          <div class="flex-between" style="flex-wrap:wrap;gap:8px;">
+            <div>
+              <div class="alert-title">#1 Recommended Next Build: ${esc(bp.topPick.name)} (Score ${bp.topPick.score}/100 • ${bp.topPick.rank}★ Lvl ${bp.topPick.level} ${esc(bp.topPick.rarity)})</div>
+              <div class="alert-body">${esc(bp.topPick.why)}${bp.topPick.bestMultiplier ? ` • Peak Multiplier: ${esc(bp.topPick.bestMultiplier)}` : ""} • Books: ${esc(bp.topPick.bookStatus)}</div>
+            </div>
+            <a class="btn btn-sm btn-primary" href="${esc(bp.topPick.hhUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">View on HellHades ↗</a>
+          </div>
+        </div>
+      ` : `<div class="muted-text" style="margin-bottom:10px;">Run live sync with Raid open to automatically scan your Master &amp; Reserve Vaults for build candidates.</div>`}
+
+      ${bp.candidates.length > 0 ? `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Rank / Score</th>
+                <th>Champion &amp; Location</th>
+                <th>Live Kit &amp; Multipliers</th>
+                <th>Books / HH</th>
+                <th>Why Build Next</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${bp.candidates.slice(0, 15).map((c, idx) => renderCandidateRow(c, idx, false)).join("")}
+            </tbody>
+          </table>
+        </div>
+
+        ${bp.candidates.length > 15 ? `
+          <details class="clean-drawer" style="margin-top:10px;margin-bottom:0;">
+            <summary><span>Show All ${bp.candidates.length - 15} Remaining Candidates</span><span class="badge muted">+${bp.candidates.length - 15}</span></summary>
+            <div class="table-wrap" style="margin-top:8px;">
+              <table>
+                <thead><tr><th>Rank</th><th>Champion</th><th>Live Kit</th><th>Books</th><th>Why</th><th>Actions</th></tr></thead>
+                <tbody>
+                  ${bp.candidates.slice(15).map((c, idx) => renderCandidateRow(c, idx + 15, false)).join("")}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        ` : ""}
+      ` : ""}
+
+      ${bp.ignored.length > 0 ? `
+        <details class="clean-drawer" style="margin-top:10px;margin-bottom:0;">
+          <summary><span>Hidden / Vault-Parked Champions (${bp.ignored.length})</span><span class="badge muted">${bp.ignored.length} hidden</span></summary>
+          <div class="table-wrap" style="margin-top:8px;">
+            <table>
+              <thead><tr><th>Score</th><th>Champion</th><th>Live Kit</th><th>Books</th><th>Why</th><th>Actions</th></tr></thead>
+              <tbody>
+                ${bp.ignored.map((c, idx) => renderCandidateRow(c, idx, true)).join("")}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ` : ""}
+    </div>
+  `;
 
   const roadmapAndBooksHtml = (roadmap || bookQueue.length > 0 || lockedTeams.length > 0) ? `
     <div class="grid-2">
@@ -2624,8 +2751,9 @@ function renderRoster(plan) {
   ` : "";
 
   return `
-    ${roadmapAndBooksHtml}
-    <div class="card ${roadmapAndBooksHtml ? "section-gap" : ""}">
+    ${buildAdvisorHtml}
+    ${roadmapAndBooksHtml ? `<div class="section-gap">${roadmapAndBooksHtml}</div>` : ""}
+    <div class="card section-gap">
       <div class="card-header">
         <div>
           <h2 class="card-title">Strategic Champion Roster &amp; Minotaur 15 Queue (${all.length} Champions)</h2>
@@ -2660,7 +2788,11 @@ function renderRoster(plan) {
           <tbody>
             ${filtered.map(c => `
               <tr>
-                <td><strong>${esc(c.name)}</strong> ${c.locked_core ? `<span class="badge gold">CORE</span>` : ""}</td>
+                <td>
+                  <strong>${esc(c.name)}</strong> ${c.locked_core ? `<span class="badge gold">CORE</span>` : ""}
+                  ${c.awakening > 0 ? `<span class="badge fail" style="font-size:9.5px;margin-left:3px;">${c.awakening}★</span>` : ""}
+                  <a href="https://hellhades.com/raid/champions/${esc(String(c.name || "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""))}/" target="_blank" rel="noopener noreferrer" class="muted-text" style="font-size:10.5px;margin-left:5px;text-decoration:none;" title="View ${esc(c.name)} on HellHades">HH ↗</a>
+                </td>
                 <td>
                   <span class="badge ${c.rarity === "Legendary" ? "gold" : c.rarity === "Mythical" ? "fail" : c.rarity === "Epic" ? "void" : "info"}">${esc(c.rarity)}</span>
                   <span class="badge muted">${esc(c.affinity)}</span>
@@ -3890,6 +4022,49 @@ function bindViewEvents(plan) {
   if (selFilter) {
     selFilter.addEventListener("change", () => { rosterFilter = selFilter.value; render(); });
   }
+  // Build-Next Advisor interactive controls (Pin / Hide / Custom HellHades Rating)
+  document.querySelectorAll("[data-bp-pin]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.bpPin;
+      const key = String(name || "").trim().toLowerCase();
+      store.db.build_priority_overrides = store.db.build_priority_overrides || {};
+      const cur = store.db.build_priority_overrides[key] || {};
+      store.db.build_priority_overrides[key] = { ...cur, pinned: !cur.pinned, ignored: false };
+      await store.save(store.db);
+      render();
+      showToast(`${name} ${!cur.pinned ? "pinned to #1 Build Priority" : "unpinned"}`);
+    });
+  });
+  document.querySelectorAll("[data-bp-ignore]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.bpIgnore;
+      const key = String(name || "").trim().toLowerCase();
+      store.db.build_priority_overrides = store.db.build_priority_overrides || {};
+      const cur = store.db.build_priority_overrides[key] || {};
+      store.db.build_priority_overrides[key] = { ...cur, ignored: !cur.ignored, pinned: false };
+      await store.save(store.db);
+      render();
+      showToast(`${name} ${!cur.ignored ? "hidden from build queue" : "restored to build queue"}`);
+    });
+  });
+  document.querySelectorAll("[data-bp-hh]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.bpHh;
+      const curVal = btn.dataset.bpHhCur || "";
+      const input = window.prompt(`Enter HellHades overall star rating for ${name} (1.0 to 5.0, or blank to clear):`, curVal);
+      if (input === null) return;
+      const key = String(name || "").trim().toLowerCase();
+      store.db.build_priority_overrides = store.db.build_priority_overrides || {};
+      const cur = store.db.build_priority_overrides[key] || {};
+      const parsed = input.trim() === "" ? null : Math.max(1, Math.min(5, Number(input)));
+      if (input.trim() !== "" && isNaN(parsed)) return showToast("Enter a number from 1.0 to 5.0");
+      store.db.build_priority_overrides[key] = { ...cur, hh_rating: parsed };
+      await store.save(store.db);
+      render();
+      showToast(parsed ? `Saved HellHades rating ${parsed}★ for ${name}` : `Cleared custom rating for ${name}`);
+    });
+  });
+
   document.querySelectorAll("[data-toggle-champ-field]").forEach(btn => {
     btn.addEventListener("click", async () => {
       const c = store.db.roster_champions.find(x => x.champ_id === btn.dataset.toggleChampField);

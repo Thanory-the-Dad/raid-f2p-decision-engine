@@ -67,14 +67,29 @@ public sealed class RaidMetadataOffsets
     public ulong Hero_Locked { get; init; }
     public ulong Hero_InStorage { get; init; }
     public ulong Hero_InBathhouse { get; init; }
+    public ulong Hero_EmpowerLevel { get; init; }
+    public ulong Hero_DoubleAscendData { get; init; }
     public ulong Hero_Skills { get; init; }
     public ulong Hero_MasteryData { get; init; }
+    public ulong HeroDoubleAscendData_Grade { get; init; }
     public ulong HeroType_Name { get; init; }
     public ulong HeroType_Fraction { get; init; }
     public ulong HeroType_Rarity { get; init; }
+    public ulong HeroType_AllElements { get; init; }
+    public ulong HeroType_AllRoles { get; init; }
+    public ulong HeroType_LeaderSkills { get; init; }
+    public ulong HeroType_AllSkillTypes { get; init; }
     public ulong SharedLTextKey_DefaultValue { get; init; }
     public ulong HeroMasteryData_Masteries { get; init; }
+    public ulong Skill_Type { get; init; }
     public ulong Skill_Level { get; init; }
+    public ulong SkillType_Targets { get; init; }
+    public ulong SkillType_ExtendedEffectIcons { get; init; }
+    public ulong SkillType_SkillLevelBonuses { get; init; }
+    public ulong SkillType_Effects { get; init; }
+    public ulong SkillBonus_Type { get; init; }
+    public ulong EffectType_KindId { get; init; }
+    public ulong EffectType_MultiplierFormula { get; init; }
 
     // Artifacts (for Bloodshield count + 5*/6* +12..+15 Gear Enhancement backlog)
     public ulong UserArtifactData_Artifacts { get; init; }
@@ -264,14 +279,29 @@ public sealed class RaidMetadataOffsets
             Hero_Locked = FieldOffset("SharedModel.Meta.Heroes.Hero", "Locked"),
             Hero_InStorage = FieldOffset("SharedModel.Meta.Heroes.Hero", "InStorage"),
             Hero_InBathhouse = FieldOffset("SharedModel.Meta.Heroes.Hero", "InBathhouse"),
+            Hero_EmpowerLevel = TryFieldOffset("SharedModel.Meta.Heroes.Hero", "EmpowerLevel"),
+            Hero_DoubleAscendData = TryFieldOffset("SharedModel.Meta.Heroes.Hero", "DoubleAscendData"),
             Hero_Skills = FieldOffset("SharedModel.Meta.Heroes.Hero", "Skills"),
             Hero_MasteryData = FieldOffset("SharedModel.Meta.Heroes.Hero", "MasteryData"),
+            HeroDoubleAscendData_Grade = TryFieldOffset("SharedModel.Meta.DoubleAscend.User.HeroDoubleAscendData", "Grade"),
             HeroType_Name = FieldOffset("SharedModel.Meta.Heroes.HeroType", "Name"),
             HeroType_Fraction = FieldOffset("SharedModel.Meta.Heroes.HeroType", "Fraction"),
             HeroType_Rarity = FieldOffset("SharedModel.Meta.Heroes.HeroType", "Rarity"),
+            HeroType_AllElements = TryFieldOffset("SharedModel.Meta.Heroes.HeroType", "_allElements"),
+            HeroType_AllRoles = TryFieldOffset("SharedModel.Meta.Heroes.HeroType", "_allRoles"),
+            HeroType_LeaderSkills = TryFieldOffset("SharedModel.Meta.Heroes.HeroType", "LeaderSkills"),
+            HeroType_AllSkillTypes = TryFieldOffset("SharedModel.Meta.Heroes.HeroType", "_allSkillTypes"),
             SharedLTextKey_DefaultValue = FieldOffset("SharedModel.Common.Localization.SharedLTextKey", "DefaultValue"),
             HeroMasteryData_Masteries = FieldOffset("SharedModel.Meta.Masteries.HeroMasteryData", "Masteries"),
+            Skill_Type = TryFieldOffset("SharedModel.Meta.Skills.Skill", "_type"),
             Skill_Level = FieldOffset("SharedModel.Meta.Skills.Skill", "Level"),
+            SkillType_Targets = TryFieldOffset("SharedModel.Meta.Skills.SkillType", "Targets"),
+            SkillType_ExtendedEffectIcons = TryFieldOffset("SharedModel.Meta.Skills.SkillType", "ExtendedEffectIcons"),
+            SkillType_SkillLevelBonuses = TryFieldOffset("SharedModel.Meta.Skills.SkillType", "SkillLevelBonuses"),
+            SkillType_Effects = TryFieldOffset("SharedModel.Meta.Skills.SkillType", "Effects"),
+            SkillBonus_Type = TryFieldOffset("SharedModel.Meta.Skills.SkillBonus", "SkillBonusType"),
+            EffectType_KindId = TryFieldOffset("SharedModel.Battle.Effects.EffectType", "KindId"),
+            EffectType_MultiplierFormula = TryFieldOffset("SharedModel.Battle.Effects.EffectType", "MultiplierFormula"),
 
             UserArtifactData_Artifacts = FieldOffset("SharedModel.Meta.Artifacts.UserArtifactData", "Artifacts"),
             Artifact_SetKindId = FieldOffset("SharedModel.Meta.Artifacts.Artifact", "_setKindId"),
@@ -362,14 +392,23 @@ public sealed class LiveHeroEntry
     public string Name { get; set; } = "";
     public int Rarity { get; set; }
     public int Fraction { get; set; }
+    public int Element { get; set; }
+    public int Role { get; set; }
     public int Grade { get; set; }
     public int Level { get; set; }
     public int Ascension { get; set; }
+    public int Awakening { get; set; }
+    public int EmpowerLevel { get; set; }
     public bool Locked { get; set; }
     public bool InStorage { get; set; }
     public bool InBathhouse { get; set; }
     public int MasteryCount { get; set; }
     public int BooksInvested { get; set; }
+    public int BooksTotal { get; set; }
+    public int CooldownBooksLeft { get; set; }
+    public bool HasAura { get; set; }
+    public List<string> KitTags { get; set; } = new();
+    public List<string> Multipliers { get; set; } = new();
 }
 
 public sealed class LiveQuestRewardInfo
@@ -592,9 +631,101 @@ public static class RaidLiveExtractor
                     }
                     catch { }
 
-                    // All champions in Inventory, Master Vault & Reserve Vault
+                    // All champions in Inventory, Master Vault & Reserve Vault (with cached live kit & multipliers per HeroType!)
                     var heroMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(heroData + off.UserHeroData_HeroById), 3000);
-                    var nameCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction)>();
+                    var typeCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction, int Element, int Role, bool HasAura, List<string> KitTags, List<string> Multipliers)>();
+
+                    (List<string> KitTags, List<string> Multipliers) ReadHeroTypeKit(ulong heroTypePtr)
+                    {
+                        var tags = new HashSet<string>(StringComparer.Ordinal);
+                        var mults = new List<string>();
+                        if (off.HeroType_AllSkillTypes == 0) return (new List<string>(), mults);
+                        try
+                        {
+                            foreach (ulong stPtr in mem.ReadListPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_AllSkillTypes), 12))
+                            {
+                                bool isAoe = false;
+                                if (off.SkillType_Targets > 0)
+                                {
+                                    bool hasT = mem.ReadBool(stPtr + off.SkillType_Targets);
+                                    int tVal = mem.ReadInt32(stPtr + off.SkillType_Targets + 4);
+                                    if (hasT && (tVal == 6 || tVal == 2 || tVal == 8)) isAoe = true;
+                                }
+
+                                // StatusEffectTypeId icons on skill
+                                if (off.SkillType_ExtendedEffectIcons > 0)
+                                {
+                                    foreach (int seId in mem.ReadListInts(mem.ReadUInt64(stPtr + off.SkillType_ExtendedEffectIcons), 24))
+                                    {
+                                        switch (seId)
+                                        {
+                                            case 10: case 20: case 30: tags.Add("crowd_control"); break;
+                                            case 40: tags.Add("provoke"); break;
+                                            case 50: tags.Add("counterattack"); break;
+                                            case 60: tags.Add("block_damage"); break;
+                                            case 80: case 81: tags.Add("poison"); break;
+                                            case 100: tags.Add("block_debuffs"); break;
+                                            case 110: tags.Add("block_buffs"); break;
+                                            case 130: case 131: tags.Add("dec_atk"); break;
+                                            case 140: case 141: tags.Add("inc_def"); break;
+                                            case 150: case 151: tags.Add(isAoe ? "aoe_dec_def" : "dec_def"); tags.Add("dec_def"); break;
+                                            case 160: case 161: tags.Add("inc_spd"); break;
+                                            case 170: case 171: tags.Add("dec_spd"); break;
+                                            case 280: tags.Add("shield"); break;
+                                            case 300: tags.Add("revive_on_death"); break;
+                                            case 310: case 311: tags.Add("ally_protect"); break;
+                                            case 320: tags.Add("unkillable"); break;
+                                            case 350: case 351: tags.Add("weaken"); break;
+                                            case 360: tags.Add("block_revive"); break;
+                                            case 440: tags.Add("hex"); break;
+                                            case 460: tags.Add("leech"); break;
+                                            case 470: tags.Add(isAoe ? "aoe_hp_burn" : "hp_burn"); tags.Add("hp_burn"); break;
+                                            case 480: case 481: tags.Add("veil"); break;
+                                            case 500: case 501: tags.Add("poison_sens"); break;
+                                            case 510: case 511: tags.Add("strengthen"); break;
+                                        }
+                                    }
+                                }
+
+                                // Instant EffectKindId & exact MultiplierFormula strings
+                                if (off.SkillType_Effects > 0 && off.EffectType_KindId > 0)
+                                {
+                                    foreach (ulong effPtr in mem.ReadListPointers(mem.ReadUInt64(stPtr + off.SkillType_Effects), 24))
+                                    {
+                                        int kind = mem.ReadInt32(effPtr + off.EffectType_KindId);
+                                        switch (kind)
+                                        {
+                                            case 0: tags.Add("revive"); break;
+                                            case 1000: tags.Add("heal"); break;
+                                            case 4001: tags.Add("tm_boost"); break;
+                                            case 4003: tags.Add("cleanse"); break;
+                                            case 4006: tags.Add("ally_attack"); break;
+                                            case 4009: tags.Add("cd_reset"); break;
+                                            case 4011: tags.Add("buff_extend"); break;
+                                            case 5001: tags.Add("tm_control"); break;
+                                            case 5002: case 5003: tags.Add("buff_strip"); break;
+                                            case 5004: tags.Add("skill_lockout"); break;
+                                            case 6000:
+                                                if (isAoe) tags.Add("aoe_nuke");
+                                                if (off.EffectType_MultiplierFormula > 0)
+                                                {
+                                                    string mf = mem.ReadManagedString(mem.ReadUInt64(effPtr + off.EffectType_MultiplierFormula)).Trim();
+                                                    if (!string.IsNullOrEmpty(mf) && mf.Length <= 48)
+                                                    {
+                                                        if (mf.Contains("TRG_HP", StringComparison.OrdinalIgnoreCase)) tags.Add("enemy_max_hp");
+                                                        if (mults.Count < 4 && !mults.Contains(mf)) mults.Add(mf);
+                                                    }
+                                                }
+                                                break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                        return (tags.ToList(), mults);
+                    }
+
                     foreach (var (_, heroPtr) in heroMap)
                     {
                         try
@@ -606,13 +737,27 @@ public static class RaidLiveExtractor
                             bool locked = mem.ReadBool(heroPtr + off.Hero_Locked);
                             bool inStorage = mem.ReadBool(heroPtr + off.Hero_InStorage);
                             bool inBathhouse = mem.ReadBool(heroPtr + off.Hero_InBathhouse);
+                            int empower = off.Hero_EmpowerLevel > 0 ? mem.ReadInt32(heroPtr + off.Hero_EmpowerLevel) : 0;
+                            int awakening = 0;
+                            if (off.Hero_DoubleAscendData > 0 && off.HeroDoubleAscendData_Grade > 0)
+                            {
+                                ulong daPtr = mem.ReadUInt64(heroPtr + off.Hero_DoubleAscendData);
+                                if (daPtr >= 0x10000)
+                                {
+                                    int g = mem.ReadInt32(daPtr + off.HeroDoubleAscendData_Grade);
+                                    if (g is >= 0 and <= 6) awakening = g;
+                                }
+                            }
 
                             ulong heroTypePtr = mem.ReadUInt64(heroPtr + off.Hero_Type);
                             string hName = $"Champ#{typeId}";
-                            int rarity = 0, fraction = 0;
+                            int rarity = 0, fraction = 0, element = 0, role = 0;
+                            bool hasAura = false;
+                            List<string> kitTags = new();
+                            List<string> multipliers = new();
                             if (heroTypePtr >= 0x10000)
                             {
-                                if (!nameCache.TryGetValue(heroTypePtr, out var cached))
+                                if (!typeCache.TryGetValue(heroTypePtr, out var cached))
                                 {
                                     ulong ltextPtr = mem.ReadUInt64(heroTypePtr + off.HeroType_Name);
                                     string nm = ltextPtr >= 0x10000
@@ -620,10 +765,25 @@ public static class RaidLiveExtractor
                                         : string.Empty;
                                     int r = mem.ReadInt32(heroTypePtr + off.HeroType_Rarity);
                                     int fr = mem.ReadInt32(heroTypePtr + off.HeroType_Fraction);
-                                    cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr);
-                                    nameCache[heroTypePtr] = cached;
+                                    int el = 0;
+                                    if (off.HeroType_AllElements > 0)
+                                    {
+                                        var els = mem.ReadListInts(mem.ReadUInt64(heroTypePtr + off.HeroType_AllElements), 4);
+                                        if (els.Count > 0) el = els[0];
+                                    }
+                                    int rl = 0;
+                                    if (off.HeroType_AllRoles > 0)
+                                    {
+                                        var rls = mem.ReadListInts(mem.ReadUInt64(heroTypePtr + off.HeroType_AllRoles), 4);
+                                        if (rls.Count > 0) rl = rls[0];
+                                    }
+                                    bool aura = off.HeroType_LeaderSkills > 0 && mem.ReadListPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_LeaderSkills), 4).Count > 0;
+                                    // Scan full kit & multipliers for Rare+ champions (skip 1*/2* food for speed)
+                                    var (kTags, mList) = r >= 3 ? ReadHeroTypeKit(heroTypePtr) : (new List<string>(), new List<string>());
+                                    cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr, el, rl, aura, kTags, mList);
+                                    typeCache[heroTypePtr] = cached;
                                 }
-                                (hName, rarity, fraction) = cached;
+                                (hName, rarity, fraction, element, role, hasAura, kitTags, multipliers) = cached;
                             }
 
                             int masteryCount = 0;
@@ -635,13 +795,33 @@ public static class RaidLiveExtractor
                             }
 
                             int booksInvested = 0;
+                            int booksTotal = 0;
+                            int cdBooksLeft = 0;
                             ulong skillsPtr = mem.ReadUInt64(heroPtr + off.Hero_Skills);
                             if (skillsPtr >= 0x10000)
                             {
                                 foreach (ulong skPtr in mem.ReadListPointers(skillsPtr, 12))
                                 {
                                     int lvl = mem.ReadInt32(skPtr + off.Skill_Level);
-                                    if (lvl > 1 && lvl < 20) booksInvested += (lvl - 1);
+                                    int spent = (lvl > 1 && lvl < 20) ? (lvl - 1) : 0;
+                                    booksInvested += spent;
+                                    if (rarity >= 3 && off.Skill_Type > 0 && off.SkillType_SkillLevelBonuses > 0)
+                                    {
+                                        ulong skTypePtr = mem.ReadUInt64(skPtr + off.Skill_Type);
+                                        if (skTypePtr >= 0x10000)
+                                        {
+                                            var bonusPtrs = mem.ReadListPointers(mem.ReadUInt64(skTypePtr + off.SkillType_SkillLevelBonuses), 15);
+                                            booksTotal += bonusPtrs.Count;
+                                            if (off.SkillBonus_Type > 0)
+                                            {
+                                                for (int bi = spent; bi < bonusPtrs.Count; bi++)
+                                                {
+                                                    if (mem.ReadInt32(bonusPtrs[bi] + off.SkillBonus_Type) == 3) // CooltimeTurn
+                                                        cdBooksLeft++;
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -652,14 +832,23 @@ public static class RaidLiveExtractor
                                 Name = hName,
                                 Rarity = rarity,
                                 Fraction = fraction,
+                                Element = element,
+                                Role = role,
                                 Grade = grade,
                                 Level = level,
                                 Ascension = Math.Abs(typeId % 10),
+                                Awakening = awakening,
+                                EmpowerLevel = empower,
                                 Locked = locked,
                                 InStorage = inStorage,
                                 InBathhouse = inBathhouse,
                                 MasteryCount = masteryCount,
                                 BooksInvested = booksInvested,
+                                BooksTotal = booksTotal,
+                                CooldownBooksLeft = cdBooksLeft,
+                                HasAura = hasAura,
+                                KitTags = kitTags,
+                                Multipliers = multipliers,
                             });
                         }
                         catch { }

@@ -87,32 +87,79 @@ public static class DecisionEnginePayloadBuilder
         int rkOwned = new[] { GetOwned(rkIngs[0]) + justOwned, GetOwned(rkIngs[1]), GetOwned(rkIngs[2]), GetOwned(rkIngs[3]) }.Min();
         int rkReady = new[] { GetPrepped(rkIngs[0]), GetPrepped(rkIngs[1]), GetPrepped(rkIngs[2]), GetPrepped(rkIngs[3]) }.Min();
 
-        // Roster champions (5* Lv50+ or 6*)
+        // Roster champions (5* Lv50+ or 6*) + Unbuilt Build Candidates (best copy of every Rare/Epic/Leg/Myth < 6* across Roster & Vaults!)
         string RarityName(int r) => r switch { 1 => "Common", 2 => "Uncommon", 3 => "Rare", 4 => "Epic", 5 => "Legendary", 6 => "Mythical", _ => "Unknown" };
+        string ElemName(int e) => e switch { 1 => "Magic", 2 => "Force", 3 => "Spirit", 4 => "Void", _ => "Unknown" };
+        string RoleName(int r) => r switch { 0 => "Attack", 1 => "Defense", 2 => "HP", 3 => "Support", _ => "Unknown" };
+        string FactionName(int f) => f switch
+        {
+            1 => "Banner Lords", 2 => "High Elves", 3 => "Sacred Order", 4 => "Coven of Magi",
+            5 => "Ogryn Tribes", 6 => "Lizardmen", 7 => "Skinwalkers", 8 => "Orcs",
+            9 => "Demonspawn", 10 => "Undead Hordes", 11 => "Dark Elves", 12 => "Knights Revenant",
+            13 => "Barbarians", 14 => "Sylvan Watchers", 15 => "Shadowkin", 16 => "Dwarves",
+            17 => "Olympians", _ => $"Faction #{f}"
+        };
+
+        object ProjectHero(LiveHeroEntry h)
+        {
+            bool masteriesDone = h.MasteryCount >= 15;
+            var tags = new List<string>(h.KitTags);
+            if (h.Grade >= 6 && !masteriesDone) tags.Add("minotaur_queue");
+            int booksLeft = Math.Max(0, h.BooksTotal - h.BooksInvested);
+            int bookedPct = h.BooksTotal > 0 ? Math.Min(100, (int)Math.Round(100.0 * h.BooksInvested / h.BooksTotal)) : 0;
+            return new
+            {
+                champ_id = h.Id,
+                name = h.Name,
+                rarity = RarityName(h.Rarity),
+                affinity = ElemName(h.Element),
+                role = RoleName(h.Role),
+                faction = FactionName(h.Fraction),
+                rank = h.Grade,
+                level = h.Level,
+                ascension = h.Ascension,
+                awakening = h.Awakening,
+                empower = h.EmpowerLevel,
+                in_vault = h.InStorage || h.InBathhouse,
+                vault_type = h.InBathhouse ? "Reserve Vault" : (h.InStorage ? "Master Vault" : "Roster"),
+                masteries_done = masteriesDone,
+                mastery_count = h.MasteryCount,
+                books_invested = h.BooksInvested,
+                books_total = h.BooksTotal,
+                books_left = booksLeft,
+                booked_pct = bookedPct,
+                cooldown_books_left = h.CooldownBooksLeft,
+                has_aura = h.HasAura,
+                kit_tags = h.KitTags,
+                multipliers = h.Multipliers,
+                role_tags = tags.Distinct().ToList(),
+            };
+        }
+
         var rosterChampions = s.Heroes
             .Where(h => h.Grade >= 6 || (h.Grade == 5 && h.Level >= 50 && h.Rarity >= 3))
             .OrderByDescending(h => h.Grade)
             .ThenByDescending(h => h.Level)
             .ThenByDescending(h => h.Rarity)
-            .Select(h =>
-            {
-                bool masteriesDone = h.MasteryCount >= 15;
-                var tags = new List<string>();
-                if (h.Grade >= 6 && !masteriesDone) tags.Add("minotaur_queue");
-                return new
-                {
-                    champ_id = h.Id,
-                    name = h.Name,
-                    rarity = RarityName(h.Rarity),
-                    rank = h.Grade,
-                    level = h.Level,
-                    ascension = h.Ascension,
-                    masteries_done = masteriesDone,
-                    mastery_count = h.MasteryCount,
-                    books_invested = h.BooksInvested,
-                    role_tags = tags,
-                };
-            })
+            .Select(ProjectHero)
+            .ToList();
+
+        // Build Candidates: deduplicated best copy of every unbuilt Epic/Leg/Myth (and Notable/High-Awakening/Starter Rares) < 6* not already built at 6*
+        var sixStarNames = new HashSet<string>(
+            s.Heroes.Where(h => h.Grade >= 6).Select(h => h.Name.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+
+        var buildCandidates = s.Heroes
+            .Where(h => h.Grade < 6 && h.Rarity >= 3 && !sixStarNames.Contains(h.Name.Trim()))
+            .GroupBy(h => h.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderByDescending(x => x.Grade).ThenByDescending(x => x.Level).ThenByDescending(x => x.Awakening).ThenByDescending(x => x.BooksInvested).First())
+            .Where(h => h.Rarity >= 4 || h.Awakening >= 2 || h.Grade >= 4 || h.Level >= 30 || h.Locked || h.Element == 4)
+            .OrderByDescending(h => h.Rarity)
+            .ThenByDescending(h => h.Grade)
+            .ThenByDescending(h => h.Awakening)
+            .ThenByDescending(h => h.Level)
+            .Take(80)
+            .Select(ProjectHero)
             .ToList();
 
         // Live Quests summary (structured into groups + reward totals matching rulesEngine.js + app.js)
@@ -462,6 +509,7 @@ public static class DecisionEnginePayloadBuilder
                     snapshot_utc = s.SnapshotUtc.ToString("o"),
                 },
                 roster_champions = rosterChampions,
+                build_candidates = buildCandidates,
                 live_quests = liveQuests,
                 live_clan_progress = liveClanProgress,
                 live_borgoth_assets = liveBorgothAssets,
@@ -500,7 +548,7 @@ public static class DecisionEnginePayloadBuilder
             if (incomingAcc.Value<bool?>("inbox_synced_live") == true) verified["inbox"] = true;
         }
 
-        foreach (string key in new[] { "calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions" })
+        foreach (string key in new[] { "calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions", "build_candidates" })
         {
             if (pushedDb[key] != null && pushedDb[key]!.Type != JTokenType.Null)
                 db[key] = pushedDb[key]!.DeepClone();

@@ -629,3 +629,70 @@ export const TYPICAL_EVENT_CADENCE = [
     midEndAdvice: "HARD SKIP Progressive & DoF/Path unless 3+ months pre-hoarded for an S-tier Guaranteed Champ; partial freebie Titan milestones only."
   }
 ];
+
+export function toHellHadesSlug(name) {
+  return String(name || "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+// Curated F2P / Meta Reference Boosts (supplements live Raid kit + multiplier scanning!)
+export const CHAMPION_META_BOOSTS = {
+  "rector drath": { hh: 4.5, boost: 16, areas: ["Hydra", "Doom Tower", "Tag/Siege", "FW"], note: "Top F2P Reviver + Perfect Veil + Heal + Dec ATK — huge Hydra & sustain upgrade." },
+  "tagoar": { hh: 4.5, boost: 15, areas: ["Hydra", "Dungeons", "Doom Tower", "FW"], note: "Premier Epic AoE Reviver + Shield + Increase SPD + Heal — carries everywhere." },
+  "stonebound thisbe": { hh: 4.5, boost: 15, areas: ["Hydra", "Chimera", "Doom Tower"], note: "Hydra specialist: Hex + Block Buffs + Dec ATK + damage amp." },
+  "demytha": { hh: 5.0, boost: 18, areas: ["UNM Clan Boss", "Iron Twins"], note: "Account-defining Block Damage + Buff Extend — unlocks 1-key UNM & Iron Twins 15 (book A3/A2!)." },
+  "warcaster": { hh: 4.0, boost: 14, areas: ["UNM Clan Boss", "Iron Twins"], note: "Block Damage partner for Demytha/Unkillable UNM & Iron Twins 13-15 (book A3)." },
+  "pain keeper": { hh: 4.5, boost: 14, areas: ["UNM Clan Boss", "Iron Twins"], note: "Cooldown reduction + heal — unlocks Budget Unkillable & Iron Twins Block Damage tunes." },
+  "renegade": { hh: 4.0, boost: 11, areas: ["Speed Dungeons", "Spider", "Doom Tower"], note: "2-turn AoE Cooldown Reset — enables fast speed farms (often works at 5★)." },
+  "kurzad deepheart": { hh: 4.0, boost: 11, areas: ["Iron Twins", "Hydra"], note: "Decrease SPD + Increase ACC Void Rare — ideal Iron Twins 15 Block Damage partner." },
+  "geomancer": { hh: 5.0, boost: 18, areas: ["Clan Boss", "Iron Twins", "Hydra", "Borgoth"], note: "S-tier passive HP Burn reflect carry for Clan Boss, Iron Twins 15, Hydra & Borgoth." },
+  "deacon armstrong": { hh: 4.5, boost: 16, areas: ["Arena", "Clan Boss", "Dungeons"], note: "19% Speed Lead + TM Boost + AoE 60% Dec DEF + Leech — everywhere carry." },
+  "uugo": { hh: 4.5, boost: 16, areas: ["Hydra", "Dungeons", "Arena"], note: "S-tier Hydra Epic: AoE Block Buffs + 60% Dec DEF + Leech + Cleanse/Heal." },
+  "seeker": { hh: 4.5, boost: 15, areas: ["UNM Clan Boss", "Hydra", "Arena"], note: "2:1 Myth-Heir UNM Clan Boss enabler + Provoke + TM Boost." },
+  "maneater": { hh: 5.0, boost: 18, areas: ["UNM Clan Boss"], note: "Unlocks Unkillable UNM Clan Boss immediately (pair with Pain Keeper or 2nd Maneater)." },
+  "helicath": { hh: 5.0, boost: 18, areas: ["UNM Clan Boss", "Iron Twins", "Arena"], note: "1-champ UNM Block Damage + massive Shield — easiest UNM unlock in the game." },
+  "wixwell": { hh: 5.0, boost: 18, areas: ["UNM Clan Boss", "Hydra"], note: "Infinite Shield growth + Provoke + Intercept — trivializes 1-key UNM & Hydra." },
+  "gnut": { hh: 5.0, boost: 18, areas: ["Spider Hard", "FK Hard", "Hydra", "Chimera", "DT"], note: "Triple-hit Enemy MAX HP nuker — best PvE boss killer in Raid." },
+  "coldheart": { hh: 4.5, boost: 15, areas: ["Fire Knight", "Spider", "Phantom Shogun", "DT"], note: "Heartseeker (Enemy MAX HP + 100% TM drop) + 4-hit A1 — staple Rare boss killer." },
+  "armiger": { hh: 4.0, boost: 11, areas: ["Spider", "Fire Knight", "Scarab/Borgoth"], note: "Uncommon TM lock + Enemy MAX HP A2 — cheap Scarab & Spider control." },
+  "alure": { hh: 4.5, boost: 14, areas: ["Fire Knight", "Dark Fae", "Doom Tower"], note: "Triple-hit 75% TM reduction A1 — completely locks down Fire Knight & Dark Fae." },
+  "shamael": { hh: 4.5, boost: 16, areas: ["Hydra"], note: "Hard-counters Hydra Head of Torment Fear + massive TM boost to leader." },
+  "inquisitor shamael": { hh: 4.5, boost: 16, areas: ["Hydra"], note: "Hard-counters Hydra Head of Torment Fear + massive TM boost to leader." },
+  "godseeker aniri": { hh: 5.0, boost: 17, areas: ["Sand Devil 25", "Hydra", "Clan Boss"], note: "Enables Sand Devil 25 duo + elite Reviver/Buff Extender everywhere." },
+  "stag knight": { hh: 4.5, boost: 15, areas: ["Dungeons", "Doom Tower", "Hydra"], note: "AoE 60% Dec DEF + 50% Dec ATK + Dec SPD A1 — top progression debuffer." },
+  "dhukk the pierced": { hh: 4.0, boost: 12, areas: ["Dungeons", "Hydra", "FW"], note: "AoE Dec DEF + Dec ATK + Provoke — great Orc progression & Hydra backup." },
+  "toragi the frog": { hh: 4.5, boost: 15, areas: ["Clan Boss", "Scarab", "Dungeons"], note: "Ally Protect + Shield + Poisons + Dec ATK — elite traditional Clan Boss tank." },
+  "miscreated monster": { hh: 4.5, boost: 14, areas: ["Spider", "Borgoth/Scarab", "Waves"], note: "Huge AoE Shield + Stuns + Ally Protect — carries Spider & Scarab King." },
+  "fahrakin the fat": { hh: 4.5, boost: 15, areas: ["Clan Boss", "Fire Knight", "Arena"], note: "Ally Attack + HP Burn + Poisons + Dec DEF — huge Clan Boss & FK DPS spike." },
+  "fayne": { hh: 4.0, boost: 13, areas: ["UNM Clan Boss", "Chimera"], note: "Dec DEF + Weaken + Dec ATK + Poisons — premier Unkillable/Block Damage DPS." },
+  "frozen banshee": { hh: 4.0, boost: 12, areas: ["Clan Boss", "Dragon"], note: "Top Rare Poisoner + Poison Sensitivity for early/mid Clan Boss & Dragon 20." },
+  "apothecary": { hh: 4.0, boost: 12, areas: ["Early Climb", "Fire Knight", "FW"], note: "Speed Boost + Heal + 3-hit A1 — S-tier early-game Rare support." },
+  "warmaiden": { hh: 3.5, boost: 10, areas: ["Starter", "Arena", "Dungeons"], note: "Farmable Campaign Stage 9 AoE 60% Dec DEF — best Day-1 starter #2 champ." },
+  "kael": { hh: 4.0, boost: 13, areas: ["Starter 12-3", "Early CB", "Dragon"], note: "Best Day-1 Starter: 12-3 Campaign farmer + Clan Boss/Dragon poisons." },
+  "sun wukong": { hh: 5.0, boost: 17, areas: ["Arena", "Hydra", "Doom Tower"], note: "Self-reviving nuker + AoE Strip/Block Buffs + 28% Arena Speed Lead." },
+  "artak": { hh: 5.0, boost: 17, areas: ["Spider Hard", "Hydra", "Ice Golem", "Waves"], note: "AoE HP Burn + Burn Activation + Dec ATK — solos Spider & carries Hydra." },
+  "ninja": { hh: 5.0, boost: 17, areas: ["Clan Boss", "Sand Devil", "Hydra", "Chimera"], note: "HP Burn Activation + escalating boss damage — top PvE boss nuker." },
+  "thor faehammer": { hh: 5.0, boost: 17, areas: ["Hydra", "Arena", "Dungeons", "Doom Tower"], note: "Top-tier AoE nuker with huge multipliers and Decrease SPD." },
+  "scyl of the drakes": { hh: 4.5, boost: 15, areas: ["Doom Tower", "Dungeons", "FW"], note: "Day-180 login: Passive AoE heal + Revive + AoE Stun — carries DT waves." },
+  "visix the unbound": { hh: 4.5, boost: 14, areas: ["Hydra", "Doom Tower", "Fire Knight"], note: "Day-270 login: AoE Provoke + Dec SPD + Ally Protect — top Hydra provoker." },
+  "drexthar bloodtwin": { hh: 4.5, boost: 14, areas: ["Doom Tower", "Spider", "Hydra"], note: "Bazaar Legendary: Passive HP Burn + 70 ACC Aura — melts Frost Spider & DT bosses." },
+  "mithrala lifebane": { hh: 5.0, boost: 18, areas: ["Hydra", "Arena", "Doom Tower", "Chimera"], note: "Hydra Fragment Lego: Cleanse + Shield + Strengthen + AoE Hex + massive RES." },
+  "arbiter": { hh: 5.0, boost: 18, areas: ["Arena", "Hydra", "Dungeons"], note: "30% Arena Speed Lead + TM Boost + AoE Revive — core account milestone." },
+  "duchess lilitu": { hh: 5.0, boost: 18, areas: ["Everywhere"], note: "Best AoE Reviver + Perfect Veil + Block Debuffs + AoE damage mitigation." },
+  "pythion": { hh: 5.0, boost: 18, areas: ["Hydra", "Arena", "Doom Tower"], note: "Full Cleanse + Block Debuffs + AoE Revive + passive mitigation." },
+  "elva autumnborn": { hh: 5.0, boost: 18, areas: ["Clan Boss", "Hydra", "Arena", "Chimera"], note: "19% All-Battles Speed Lead + Cleanse + Block Debuffs + Revive + Veil." },
+  "husk": { hh: 4.5, boost: 14, areas: ["Hydra", "Doom Tower"], note: "AoE Enemy MAX HP + Provoke A1 — premier Hydra Epic." },
+  "royal guard": { hh: 4.5, boost: 14, areas: ["Hydra", "Spider", "Dragon", "DT"], note: "AoE Enemy MAX HP nuker + Dec SPD + Dec DEF." },
+  "akemtum": { hh: 4.5, boost: 15, areas: ["Spider Hard", "Hydra", "Doom Tower"], note: "Hex + Poison spread — unlocks fast Spider Hard 10 clears." },
+  "mordecai": { hh: 4.5, boost: 14, areas: ["Spider", "Hydra"], note: "Un-weak-hittable AoE HP Burn — unlocks Spider 20–25 & Hydra burn." },
+  "whisper": { hh: 4.5, boost: 14, areas: ["Hydra", "Chimera", "Clan Boss"], note: "Extra-turn Ignore DEF single-target boss destroyer (huge w/ Relentless)." },
+  "magnarr": { hh: 4.0, boost: 12, areas: ["Arena", "Tag Arena", "FW"], note: "Hard-hitting HP AoE nuker — great Tag Arena & Demonspawn DPS." },
+  "morag bronzelock": { hh: 4.0, boost: 12, areas: ["Fire Knight", "Clan Boss", "FW"], note: "Ally Attack + Strengthen + Counterattack — strong Fire Knight & Dwarves carry." },
+  "matriarch zarguna": { hh: 3.5, boost: 8, areas: ["Hydra", "Orcs FW"], note: "Niche Orc support — park behind Rector Drath, Tagoar & Thisbe." },
+  "alice the wanderer": { hh: 4.5, boost: 15, areas: ["Starter", "Arena", "Waves"], note: "Strong login nuker with skill lockout — excels as early farmer & Arena DPS." },
+  "lady mikage": { hh: 5.0, boost: 19, areas: ["Hydra", "Chimera", "Fire Knight Hard", "Arena"], note: "S-tier Mythical fusion: Ally Attack + Buff Extend + Strip + Stun." },
+  "armanz the magnificent": { hh: 5.0, boost: 19, areas: ["Arena", "Doom Tower", "Cursed City"], note: "Strongest crowd-control + TM steal champion in Raid." }
+};

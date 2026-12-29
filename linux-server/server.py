@@ -590,7 +590,7 @@ class RaidHandler(BaseHTTPRequestHandler):
                 source_label = payload.get("source_label") or "Windows Push Agent (Live MCP)"
                 is_gestal_push = ("all" in source_label.lower()) or ("gestal" in source_label.lower()) or ("manual sync" in source_label.lower())
 
-                for top_key in ("calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions", "mcp_schema_probe"):
+                for top_key in ("calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions", "build_candidates", "mcp_schema_probe"):
                     if top_key in pushed_db and pushed_db[top_key]:
                         db[top_key] = pushed_db[top_key]
 

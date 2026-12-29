@@ -15,7 +15,9 @@ import {
   TYPICAL_EVENT_CADENCE,
   MODE_UNLOCK_ROADMAP,
   DAY_1_TO_90_BENCHMARKS,
-  THREE_MAJOR_EARLY_WALLS
+  THREE_MAJOR_EARLY_WALLS,
+  CHAMPION_META_BOOSTS,
+  toHellHadesSlug
 } from "./constants.js";
 import { computeUtcSchedule, formatDuration } from "./utcSchedule.js";
 
@@ -1796,6 +1798,269 @@ export function evaluateAccountJourney(account, roster = [], utc = {}, readiness
   };
 }
 
+export function evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower) {
+  const roster = Array.isArray(db.roster_champions) ? db.roster_champions : [];
+  const rawCandidates = Array.isArray(db.build_candidates) && db.build_candidates.length > 0
+    ? db.build_candidates
+    : roster.filter(c => Number(c.rank || 0) < 6);
+  const overrides = db.build_priority_overrides || {};
+
+  const sixStars = roster.filter(c => Number(c.rank || 0) >= 6);
+  const hasKitOnSixStar = (tagList) => {
+    const wanted = Array.isArray(tagList) ? tagList : [tagList];
+    return sixStars.filter(c => {
+      const tags = new Set([...(c.kit_tags || []), ...(c.role_tags || [])]);
+      return wanted.some(w => tags.has(w));
+    }).length;
+  };
+
+  // 1. Diagnose live account gaps from Stage + Live Clan Boss + 6* kit coverage + Walls
+  const cb = liveDynamics?.clanBoss || {};
+  const needUnmUnlock = !accountStage.isStarter && !accountStage.isEarly && (!cb.unmLocked && (!cb.unm || (cb.unm.best_1key_m || 0) < 55));
+  const needHydraCore = !accountStage.isStarter && Boolean(accountStage.unlockedModes?.hydra);
+  const activeWalls = (db.account_walls || []).filter(w => w.status !== "SOLVED");
+  const hasBorgothWall = activeWalls.some(w => /borgoth|scarab/i.test(w.wall || "")) || (db.progression_blockers || []).some(b => /borgoth|scarab/i.test(b.stage_name || "") && b.status !== "SOLVED");
+  const hasIronTwinsWall = activeWalls.some(w => /iron twins/i.test(w.wall || ""));
+  const hasLiveArenaWall = activeWalls.some(w => /live arena/i.test(w.wall || ""));
+
+  const coverage = {
+    revive: hasKitOnSixStar("revive"),
+    blockDamageOrUnk: hasKitOnSixStar(["block_damage", "unkillable"]),
+    blockBuffs: hasKitOnSixStar("block_buffs"),
+    hex: hasKitOnSixStar("hex"),
+    provoke: hasKitOnSixStar("provoke"),
+    aoeDecDef: hasKitOnSixStar("aoe_dec_def"),
+    decAtk: hasKitOnSixStar("dec_atk"),
+    hpBurn: hasKitOnSixStar(["aoe_hp_burn", "hp_burn"]),
+    cleanse: hasKitOnSixStar("cleanse"),
+    shield: hasKitOnSixStar("shield"),
+    allyProtect: hasKitOnSixStar("ally_protect"),
+    tmBoost: hasKitOnSixStar(["tm_boost", "inc_spd"]),
+    aoeNuke: hasKitOnSixStar("aoe_nuke"),
+    enemyMaxHp: hasKitOnSixStar("enemy_max_hp")
+  };
+
+  const accountGaps = [];
+  if (accountStage.isStarter) {
+    if (sixStars.length === 0) accountGaps.push({ id: "starter_farmer", label: "First 6★ Campaign 12-3 Farmer", tags: ["aoe_nuke", "poison"], weight: 32 });
+    if (coverage.aoeDecDef === 0) accountGaps.push({ id: "aoe_dec_def", label: "AoE Decrease DEF", tags: ["aoe_dec_def"], weight: 22 });
+    if (coverage.revive === 0) accountGaps.push({ id: "revive", label: "Reviver / Sustain Support", tags: ["revive", "heal"], weight: 18 });
+    if (coverage.tmBoost === 0) accountGaps.push({ id: "speed", label: "Speed / Turn Meter Boost", tags: ["tm_boost", "inc_spd"], weight: 14 });
+  } else if (accountStage.isEarly) {
+    if (coverage.decAtk === 0) accountGaps.push({ id: "dec_atk", label: "Clan Boss Decrease ATK", tags: ["dec_atk"], weight: 22 });
+    if (coverage.revive === 0) accountGaps.push({ id: "revive", label: "Team Reviver (Dragon 20 / Waves)", tags: ["revive"], weight: 22 });
+    if (coverage.allyProtect === 0 && coverage.shield === 0) accountGaps.push({ id: "mitigation", label: "Ally Protect / Shield (Clan Boss)", tags: ["ally_protect", "shield"], weight: 20 });
+    if (coverage.aoeDecDef === 0) accountGaps.push({ id: "aoe_dec_def", label: "AoE Decrease DEF", tags: ["aoe_dec_def"], weight: 18 });
+    if (coverage.hpBurn === 0) accountGaps.push({ id: "burn", label: "HP Burn / Poison Boss DPS", tags: ["aoe_hp_burn", "hp_burn", "poison"], weight: 16 });
+  } else {
+    if (coverage.revive < 2) accountGaps.push({ id: "revive", label: "Dedicated Reviver / Veil Support (Hydra, Tag, Live Arena)", tags: ["revive", "veil"], weight: coverage.revive === 0 ? 34 : 16 });
+    if (needUnmUnlock || hasIronTwinsWall) accountGaps.push({ id: "block_dmg", label: "Block Damage / Unkillable / CD Reset (UNM 1-Key & Iron Twins 15)", tags: ["block_damage", "unkillable", "cd_reset", "buff_extend"], weight: 26 });
+    if (needHydraCore && coverage.blockBuffs === 0) accountGaps.push({ id: "block_buffs", label: "Hydra Block Buffs", tags: ["block_buffs"], weight: 22 });
+    if (needHydraCore && coverage.hex === 0) accountGaps.push({ id: "hex", label: "Hydra Hex Damage Amp", tags: ["hex"], weight: 20 });
+    if (needHydraCore && coverage.provoke === 0) accountGaps.push({ id: "provoke", label: "Hydra Head of Decay Provoker", tags: ["provoke"], weight: 18 });
+    if (needHydraCore && coverage.cleanse < 2) accountGaps.push({ id: "cleanse", label: "Team Cleanse / Block Debuffs", tags: ["cleanse", "block_debuffs"], weight: 14 });
+    if (hasBorgothWall) accountGaps.push({ id: "borgoth", label: "Scarab/Borgoth Shield or RES Support", tags: ["shield", "revive", "cleanse"], weight: 10 });
+    if (hasLiveArenaWall && coverage.revive < 2) accountGaps.push({ id: "live_arena_revive", label: "Live Arena Revive / Speed Depth", tags: ["revive", "tm_boost", "skill_lockout"], weight: 10 });
+  }
+
+  // Secret Rooms that still need more built champions (Faction / Affinity / Rarity)
+  const blockedSrRooms = [...(doomTower?.normRooms || []), ...(doomTower?.hardRooms || [])]
+    .filter(r => !r.cleared && r.eligibility?.supported && r.eligibility.status !== "READY");
+
+  const booksByRarity = {
+    Rare: Number(account.books_rare || 0),
+    Epic: Number(account.books_epic || 0),
+    Legendary: Number(account.books_leg || 0),
+    Mythical: Number(account.books_myth || 0)
+  };
+
+  // Helper: parse peak multiplier quality from live MultiplierFormula strings (e.g. "4.2*ATK", "0.28*HP", "0.1*TRG_HP")
+  function evaluateMultiplierStrength(mults) {
+    if (!Array.isArray(mults) || mults.length === 0) return { score: 0, label: "" };
+    let bestScore = 0;
+    let bestLabel = "";
+    for (const raw of mults) {
+      const f = String(raw || "");
+      if (/TRG_HP/i.test(f)) {
+        return { score: 8, label: `Enemy MAX HP (${f})` };
+      }
+      const mAtk = f.match(/([0-9]+(?:\.[0-9]+)?)\s*\*\s*ATK/i);
+      if (mAtk) {
+        const coeff = Number(mAtk[1]);
+        const s = coeff >= 4.5 ? 7 : coeff >= 3.8 ? 5 : coeff >= 3.2 ? 3 : 1;
+        if (s > bestScore) { bestScore = s; bestLabel = `${coeff}×ATK`; }
+      }
+      const mDef = f.match(/([0-9]+(?:\.[0-9]+)?)\s*\*\s*DEF/i);
+      if (mDef) {
+        const coeff = Number(mDef[1]);
+        const s = coeff >= 4.0 ? 7 : coeff >= 3.3 ? 5 : coeff >= 2.7 ? 3 : 1;
+        if (s > bestScore) { bestScore = s; bestLabel = `${coeff}×DEF`; }
+      }
+      const mHp = f.match(/([0-9]+(?:\.[0-9]+)?)\s*\*\s*HP/i);
+      if (mHp) {
+        const coeff = Number(mHp[1]);
+        const s = coeff >= 0.25 ? 7 : coeff >= 0.2 ? 5 : coeff >= 0.16 ? 3 : 1;
+        if (s > bestScore) { bestScore = s; bestLabel = `${coeff}×HP`; }
+      }
+    }
+    return { score: bestScore, label: bestLabel };
+  }
+
+  const KIT_LABELS = {
+    revive: "Revive", block_damage: "Block Damage", unkillable: "Unkillable",
+    block_buffs: "Block Buffs", hex: "Hex", provoke: "Provoke", cleanse: "Cleanse",
+    block_debuffs: "Block Debuffs", aoe_dec_def: "AoE Dec DEF", dec_atk: "Dec ATK",
+    aoe_hp_burn: "AoE HP Burn", hp_burn: "HP Burn", poison: "Poison",
+    shield: "Shield", ally_protect: "Ally Protect", tm_boost: "TM Boost",
+    inc_spd: "Inc SPD", dec_spd: "Dec SPD", tm_control: "TM Control",
+    ally_attack: "Ally Attack", cd_reset: "CD Reset", buff_extend: "Buff Extend",
+    buff_strip: "Strip Buffs", veil: "Veil", enemy_max_hp: "Enemy MAX HP",
+    skill_lockout: "Skill Lockout", weaken: "Weaken", leech: "Leech", aoe_nuke: "AoE Nuke"
+  };
+
+  const scored = rawCandidates.map(c => {
+    const key = String(c.name || "").trim().toLowerCase();
+    const ov = overrides[key] || {};
+    const meta = CHAMPION_META_BOOSTS[key] || null;
+    const tags = new Set([...(c.kit_tags || []), ...(c.role_tags || [])]);
+    const rarity = c.rarity || "Epic";
+    const rank = Number(c.rank || 4);
+    const level = Number(c.level || 1);
+    const awakening = Number(c.awakening || 0);
+    const empower = Number(c.empower || 0);
+    const booksTotal = Number(c.books_total || 0);
+    const booksInvested = Number(c.books_invested || 0);
+    const booksLeft = c.books_left !== undefined ? Number(c.books_left) : Math.max(0, booksTotal - booksInvested);
+    const cdBooksLeft = Number(c.cooldown_books_left || 0);
+    const tomesOwned = booksByRarity[rarity] ?? 0;
+
+    // 1. Account Gap Fit (up to 40 pts)
+    let gapScore = 0;
+    const solvedGaps = [];
+    for (const g of accountGaps) {
+      if (g.tags.some(t => tags.has(t))) {
+        gapScore += g.weight;
+        solvedGaps.push(g.label);
+      }
+    }
+    gapScore = Math.min(40, gapScore);
+
+    // 2. Kit Depth + Live Multipliers + Meta/HH Reference Boost (up to 32 pts)
+    const highValueTags = ["revive", "block_damage", "unkillable", "block_buffs", "hex", "provoke", "cleanse", "block_debuffs", "aoe_dec_def", "dec_atk", "veil", "ally_attack", "cd_reset", "buff_extend", "enemy_max_hp", "aoe_hp_burn", "ally_protect", "tm_boost", "tm_control"];
+    const kitHits = highValueTags.filter(t => tags.has(t));
+    const multEval = evaluateMultiplierStrength(c.multipliers || []);
+    const customHh = Number(ov.hh_rating || 0);
+    const effHh = customHh > 0 ? customHh : (meta?.hh || 0);
+    const metaPts = customHh > 0
+      ? Math.round(Math.max(0, (customHh - 2.5) * 7))
+      : (meta ? meta.boost : 0);
+    const kitScore = Math.min(32, kitHits.length * 3 + multEval.score + metaPts);
+
+    // 3. Book & Resource Affordability (up to 14 pts)
+    let bookScore = 6;
+    let bookStatus = "Standard";
+    let bookBadgeClass = "muted";
+    if (booksTotal > 0 && booksLeft === 0) {
+      bookScore = 14; bookStatus = "Fully Booked ✓"; bookBadgeClass = "pass";
+    } else if (booksTotal > 0 && cdBooksLeft === 0) {
+      bookScore = 12; bookStatus = "Cooldowns Booked ✓"; bookBadgeClass = "pass";
+    } else if (booksTotal > 0 && tomesOwned >= booksLeft) {
+      bookScore = 11; bookStatus = `Bookable Now (${booksLeft} ${rarity[0]})`; bookBadgeClass = "pass";
+    } else if (rarity === "Rare") {
+      bookScore = 10; bookStatus = `Cheap Rare (${booksLeft || "?"} R)`; bookBadgeClass = "info";
+    } else if (rarity === "Epic") {
+      bookScore = 7; bookStatus = booksTotal > 0 ? `Needs ${booksLeft} Epic (${cdBooksLeft} CD)` : "Epic Tomes"; bookBadgeClass = "info";
+    } else if (rarity === "Legendary" || rarity === "Mythical") {
+      if (tomesOwned < Math.min(6, booksLeft || 10)) {
+        bookScore = 2; bookStatus = `Book-Gated (${booksLeft || "10+"} ${rarity[0]} • Have ${tomesOwned})`; bookBadgeClass = "warn";
+      } else {
+        bookScore = 8; bookStatus = `Needs ${booksLeft || "?"} ${rarity[0]}`; bookBadgeClass = "gold";
+      }
+    }
+
+    // 4. Soul Awakening & Empowerment Bonus (up to 10 pts)
+    const soulScore = Math.min(10, awakening * 2 + empower * 2);
+
+    // 5. Existing Investment + Multi-Mode Secret Room Bonus (up to 10 pts)
+    let investScore = (rank === 5 && level >= 50) ? 4 : (rank === 5 ? 3 : (rank === 4 && level >= 40 ? 2 : 0));
+    const srMatches = blockedSrRooms.filter(r => {
+      const cond = String(r.condition || "").toLowerCase();
+      return (c.faction && cond.includes(String(c.faction).toLowerCase())) ||
+             (c.rarity && cond.includes(`${String(c.rarity).toLowerCase()} champions`));
+    }).length;
+    if (srMatches > 0) investScore += Math.min(4, srMatches * 2);
+    investScore = Math.min(10, investScore);
+
+    const totalScore = Math.min(100, Math.round(gapScore + kitScore + bookScore + soulScore + investScore));
+    const readableKit = [...tags].map(t => KIT_LABELS[t]).filter(Boolean).slice(0, 5);
+    const whyParts = [];
+    if (ov.note) whyParts.push(ov.note);
+    else if (meta?.note) whyParts.push(meta.note);
+    if (solvedGaps.length > 0) whyParts.push(`Fills: ${solvedGaps.slice(0, 2).join(" + ")}`);
+    if (awakening >= 3) whyParts.push(`${awakening}★ Soul Awakening boost`);
+    if (srMatches > 0) whyParts.push(`Helps ${srMatches} Secret Room${srMatches > 1 ? "s" : ""}`);
+
+    return {
+      champ_id: c.champ_id,
+      name: c.name,
+      rarity,
+      affinity: c.affinity || "",
+      role: c.role || "",
+      faction: c.faction || "",
+      rank,
+      level,
+      awakening,
+      empower,
+      in_vault: Boolean(c.in_vault),
+      vault_type: c.vault_type || (c.in_vault ? "Vault" : "Roster"),
+      books_invested: booksInvested,
+      books_total: booksTotal,
+      books_left: booksLeft,
+      cooldown_books_left: cdBooksLeft,
+      bookStatus,
+      bookBadgeClass,
+      kitLabels: readableKit,
+      bestMultiplier: multEval.label,
+      hhRating: effHh || null,
+      hhIsCustom: customHh > 0,
+      hhUrl: `https://hellhades.com/raid/champions/${toHellHadesSlug(c.name)}/`,
+      areas: meta?.areas || [],
+      solvedGaps,
+      why: whyParts.join(" • ") || (readableKit.length ? `Kit: ${readableKit.join(", ")}` : "Solid roster depth candidate"),
+      score: totalScore,
+      breakdown: { gapScore, kitScore, bookScore, soulScore, investScore },
+      pinned: Boolean(ov.pinned),
+      ignored: Boolean(ov.ignored)
+    };
+  });
+
+  const active = scored
+    .filter(c => !c.ignored)
+    .sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.rank !== a.rank) return b.rank - a.rank;
+      return b.level - a.level;
+    });
+  const ignored = scored.filter(c => c.ignored).sort((a, b) => b.score - a.score);
+
+  const food5Pool = Number(account.food_5_ready || 0) + Number(account.chickens_5 || 0);
+  const readySixStars = Math.floor(food5Pool / 5);
+
+  return {
+    scannedCount: rawCandidates.length,
+    sixStarCount: sixStars.length,
+    coverage,
+    accountGaps,
+    food5Pool,
+    readySixStars,
+    food5Shortfall: food5Pool % 5 === 0 && food5Pool > 0 ? 0 : (5 - (food5Pool % 5)),
+    topPick: active[0] || null,
+    candidates: active,
+    ignored
+  };
+}
+
 export function evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveCbKeys, unlocked) {
   const cp = db.live_clan_progress || null;
   const lq = db.live_quests || null;
@@ -2091,6 +2356,7 @@ export function buildDailyPlan(db, nowInput = null) {
   const pullPlanner = evaluateMercyPullPlanner(account, utc, readiness);
   const journey = evaluateAccountJourney(account, db.roster_champions || [], utc, readiness, accountStage, settings);
   const liveDynamics = evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveCbKeys, unlocked);
+  const buildPriorities = evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower);
 
   // Critical Alerts (Stage 1 Time-Decay + Trap Guards + Speed-Tune Drift + Arbiter Mission Holds + Live Boss & Quest Reward Dynamics)
   const criticalAlerts = [...speedGuard.alerts, ...liveDynamics.dynamicAlerts];
@@ -2586,6 +2852,7 @@ export function buildDailyPlan(db, nowInput = null) {
     pullPlanner,
     journey,
     liveDynamics,
+    buildPriorities,
     criticalAlerts,
     selectedTasks,
     deferredTasks,
