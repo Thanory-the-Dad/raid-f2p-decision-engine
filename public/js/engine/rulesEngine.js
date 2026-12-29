@@ -17,6 +17,15 @@ import {
   DAY_1_TO_90_BENCHMARKS,
   THREE_MAJOR_EARLY_WALLS,
   CHAMPION_META_BOOSTS,
+  UNM_STAT_FLOORS,
+  UNM_TEMPLATES,
+  HYDRA_DIFFICULTIES,
+  HYDRA_SIX_HEADS,
+  HYDRA_POST_REBALANCE_RULES,
+  CHIMERA_DIFFICULTIES,
+  CHIMERA_FORMS,
+  CHIMERA_ENDGAME_RULES,
+  LIVE_ARENA_BONUS_PRIORITY,
   toHellHadesSlug
 } from "./constants.js";
 import { computeUtcSchedule, formatDuration } from "./utcSchedule.js";
@@ -1798,7 +1807,624 @@ export function evaluateAccountJourney(account, roster = [], utc = {}, readiness
   };
 }
 
-export function evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower) {
+export function evaluateMasterGatesAndBestTeams(db, account, accountStage, liveDynamics) {
+  const roster = Array.isArray(db.roster_champions) ? db.roster_champions : [];
+  const candidates = Array.isArray(db.build_candidates) ? db.build_candidates : [];
+
+  // Build unified full-box index (Built 6*s + Vault/Unbuilt Candidates), preferring roster record on collision
+  const fullBoxMap = new Map();
+  for (const c of [...roster, ...candidates]) {
+    if (!c || !c.name) continue;
+    const key = String(c.champ_id || `${c.name}_${c.rank || 0}_${c.level || 0}`);
+    const existing = fullBoxMap.get(key);
+    if (!existing || (Number(c.rank || 0) > Number(existing.rank || 0))) {
+      fullBoxMap.set(key, c);
+    }
+  }
+  const fullBox = [...fullBoxMap.values()];
+  const builtSix = fullBox.filter(c => Number(c.rank || 0) >= 6);
+  const unbuilt = fullBox.filter(c => Number(c.rank || 0) < 6);
+
+  const normName = (n) => String(n || "").trim().toLowerCase();
+  const hasChampionByName = (pattern) => fullBox.some(c => normName(c.name).includes(pattern));
+  const getTags = (c) => new Set([...(c.kit_tags || []), ...(c.role_tags || [])]);
+  const getEquippedCount = (c) => Number(c.equipped_gear_count || 0);
+
+  const ownsMithrala = hasChampionByName("mithrala");
+  const ownsEmbrys = hasChampionByName("embrys");
+  const ownsWixwell = hasChampionByName("wixwell");
+
+  const cb = liveDynamics?.clanBoss || {};
+  const unmBest = Number(cb.unm?.best_1key_m || 0);
+  const unmDmgToday = Number(cb.unm?.damage_m || 0);
+  const nmBest = Number(cb.nm?.best_1key_m || 0);
+  const cbText = String(account.progression_profile?.cb_keys_per_day || account.cb_tier || "").toLowerCase();
+  const hasUnm2Key = Boolean(cb.unmLocked || unmBest >= 35.15 || unmDmgToday >= 70.273 || /unm/.test(cbText));
+  const hasUnm1Key = Boolean(unmBest >= 70.273 || /1[- ]?key\s+unm/.test(cbText));
+  const hasNm1Key = Boolean(cb.nmLocked || nmBest >= 39.166 || /1[- ]?key\s+nm|nm\s+1[- ]?key/.test(cbText));
+  const dragon20Done = Boolean(account.stage20_dungeons?.dragon || /20|hard/i.test(String(account.progression_profile?.dungeons?.dragon || "")));
+
+  const hydraList = Array.isArray(cb.hydra) ? cb.hydra : [];
+  const hydraHardBest = Number((hydraList.find(h => /hard/i.test(h.difficulty || "")) || {}).best_1key_m || 0);
+  const hydraBrutalBest = Number((hydraList.find(h => /brutal/i.test(h.difficulty || "")) || {}).best_1key_m || 0);
+  const hydraHardCleared = Boolean(hydraHardBest >= 20.4 || /hard|brutal|nm/i.test(String(account.progression_profile?.hydra_status || "")));
+
+  const chimeraList = Array.isArray(cb.chimera) ? cb.chimera : [];
+  const chimeraBrutalBest = Number((chimeraList.find(c => /brutal/i.test(c.difficulty || "")) || {}).best_1key_m || 0);
+  const chimeraUnmBest = Number((chimeraList.find(c => /ultra|unm/i.test(c.difficulty || "")) || {}).best_1key_m || 0);
+  const chimeraBrutalCleared = Boolean(chimeraBrutalBest >= 36.0 || /brutal|nm|unm/i.test(String(account.progression_profile?.chimera_status || "")));
+
+  // -------------------------------------------------------------------------
+  // 1. 5-GATE MASTER ROSTER-EVALUATION WATERFALL
+  // -------------------------------------------------------------------------
+  const gates = [
+    {
+      gate: 1,
+      title: "Gate 1: Campaign 12-3 & Dragon 20 Core (5× 6★)",
+      done: builtSix.length >= 5 && dragon20Done,
+      status: builtSix.length >= 5 && dragon20Done ? "CLEARED" : "ACTIVE",
+      summary: `${builtSix.length}/5× 6★ built • Dragon 20 ${dragon20Done ? "Cleared ✓" : "In Progress"}`,
+      goal: "Build 6★ Campaign Farmer + Core 5 (Dec ATK, AoE Dec DEF, Burn/Poison, Ally Protect/Shield, Revive/Speed) to farm Dragon 20."
+    },
+    {
+      gate: 2,
+      title: "Gate 2: Daily 2× UNM Transcendent + 2× NM Ultimate",
+      done: hasUnm2Key && hasNm1Key,
+      status: hasUnm2Key && hasNm1Key ? (hasUnm1Key ? "1-KEY MASTERED" : "2-KEY LOCKED ✓") : "ACTIVE",
+      summary: hasUnm1Key
+        ? `UNM 1-Key Mastered (PB ${unmBest ? unmBest + "M" : "70.3M+"}) • 100% Sacred/Leggo Tome faucet active!`
+        : hasUnm2Key
+          ? `UNM 2-Key + NM 1-Key locked (${unmBest ? `PB ${unmBest}M` : "active"}) — 100% of Sacreds & Leggo Tomes captured!`
+          : "Highest F2P priority: unlock daily 2× UNM (~11.86 Sacreds & ~10.16 Leggo Tomes/mo).",
+      goal: "Lock 2-key UNM (70.273M) + 1-key NM (39.166M). Use Free Gear Removal for ONE-TIME full-auto 70.273M+ run to unlock UNM Quick Battle."
+    },
+    {
+      gate: 3,
+      title: "Gate 3: Mithrala, Embrys (Chimera Brutal 36M) & Abyss Talents",
+      done: ownsMithrala && (ownsEmbrys || chimeraBrutalCleared),
+      status: (ownsMithrala && ownsEmbrys) ? "CLEARED" : (hasUnm2Key ? "ACTIVE" : "UPCOMING"),
+      summary: `Mithrala: ${ownsMithrala ? "Owned ✓" : "Farming Hydra"} • Embrys: ${ownsEmbrys ? "Owned ✓" : (chimeraBrutalCleared ? "Brutal 36M+ Active ✓" : "Push Chimera Brutal 36.0M")} • Abyss 3k/wk`,
+      goal: "Pre-Mithrala: spread Hydra keys for 4–6 doubled chests/wk. Chimera: rush 2× Brutal Master Chest (36.0M+) for guaranteed Embrys frags. Spend all 3 weekly Abyss keys for Bitter Eyes."
+    },
+    {
+      gate: 4,
+      title: "Gate 4: Hydra 35M Clash Floor & 3-Key Graduation Cascade",
+      done: hydraHardCleared && (hydraBrutalBest >= 29.4),
+      status: (hydraHardCleared && hydraBrutalBest >= 29.4) ? "CLEARED" : (ownsMithrala || hasUnm2Key ? "ACTIVE" : "UPCOMING"),
+      summary: `Hydra Team 1 Target: 1-Key Hard (20.4M × 2× = 40.8M Clash) → Brutal (29.4M) → NM (36.6M)`,
+      goal: "Funnel your 6 best Hydra champs into Team 1 first (never spread thin!) to clear 35M Clash floor + unlock Hard Quick Battle, then cascade displaced champs down to Teams 2 & 3."
+    },
+    {
+      gate: 5,
+      title: "Gate 5: Endgame Double-UNM Chimera Trials & Pure Mythical Relics",
+      done: ownsEmbrys && chimeraUnmBest >= 112.5,
+      status: (ownsEmbrys && chimeraUnmBest >= 112.5) ? "ACTIVE ENDGAME" : "UPCOMING",
+      summary: ownsEmbrys ? "Embrys owned — pivot BOTH weekly keys to UNM Trials for Mythical Ocular Masses + Basalt!" : "Unlocks after Embrys + Chimera UNM (305 SPD / 475 ACC / 550 RES).",
+      goal: "Run BOTH keys on UNM targeting only Trial chains with Mythical Ocular Masses & 3★/4★ Basalt (skip lethal Savage Evolution filler trials); craft PURE 4-slot Mythical materials (Patch 11.90 mercy)."
+    }
+  ];
+  const activeGate = gates.find(g => !g.done) || gates[gates.length - 1];
+
+  // Track Milestone / Team Unlock bonuses to feed straight back into evaluateChampionBuildPriorities!
+  const champUnlockMap = new Map();
+  const addUnlock = (name, mode, label, bonusPts) => {
+    const k = normName(name);
+    if (!k) return;
+    const list = champUnlockMap.get(k) || [];
+    if (!list.some(x => x.mode === mode && x.label === label)) {
+      list.push({ mode, label, bonusPts });
+      champUnlockMap.set(k, list);
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // 2. UNM DEMON LORD BEST TEAM COMPOSER (Scans all 9 proven templates!)
+  // -------------------------------------------------------------------------
+  const findBestMatches = (names, kitFallback = [], minCount = 1, usedIds = new Set()) => {
+    const matches = fullBox.filter(c => {
+      const idKey = String(c.champ_id || c.name);
+      if (usedIds.has(idKey)) return false;
+      const cn = normName(c.name);
+      if (names.some(nm => cn === nm || cn.includes(nm))) return true;
+      if (kitFallback.length > 0) {
+        const tg = getTags(c);
+        return kitFallback.some(k => tg.has(k));
+      }
+      return false;
+    }).sort((a, b) => {
+      // Exact name match preferred over kit fallback, then 6*, then books done, then geared!
+      const aExact = names.some(nm => normName(a.name) === nm || normName(a.name).includes(nm)) ? 1 : 0;
+      const bExact = names.some(nm => normName(b.name) === nm || normName(b.name).includes(nm)) ? 1 : 0;
+      if (bExact !== aExact) return bExact - aExact;
+      if ((b.rank || 0) !== (a.rank || 0)) return (b.rank || 0) - (a.rank || 0);
+      const aCd = Number(a.cooldown_books_left || 0);
+      const bCd = Number(b.cooldown_books_left || 0);
+      if (aCd !== bCd) return aCd - bCd;
+      return getEquippedCount(b) - getEquippedCount(a);
+    });
+    const picked = matches.slice(0, minCount);
+    for (const p of picked) usedIds.add(String(p.champ_id || p.name));
+    return picked;
+  };
+
+  const cbDpsScore = (c) => {
+    const cn = normName(c.name);
+    const tg = getTags(c);
+    let s = (Number(c.rank || 0) >= 6 ? 35 : Number(c.rank || 0) * 4);
+    if (c.masteries_done) s += 10;
+    s += Math.min(9, getEquippedCount(c));
+    if (["geomancer", "fayne", "fahrakin the fat", "ninja", "anax", "turvold", "dracomorph", "jintoro", "gnut", "whisper", "thor faehammer", "kael", "frozen banshee", "venomage", "pelops the victor", "mavara the web diviner", "dorothy gale"].some(x => cn.includes(x))) s += 26;
+    if (tg.has("poison") || tg.has("hp_burn") || tg.has("aoe_hp_burn")) s += 12;
+    if (tg.has("dec_def") || tg.has("aoe_dec_def") || tg.has("weaken")) s += 10;
+    if (tg.has("ally_attack")) s += 12;
+    if (tg.has("cleanse") || tg.has("block_debuffs")) s += 8;
+    if (Number(c.awakening || 0) >= 1) s += Math.min(6, Number(c.awakening) * 2);
+    return s;
+  };
+
+  const templateMatches = UNM_TEMPLATES.map(tpl => {
+    const usedIds = new Set();
+    let reqTotal = 0;
+    let reqOwned = 0;
+    let unbuiltEnablers = 0;
+    let unbookedEnablers = 0;
+    const slotResults = [];
+    const missingRoles = [];
+
+    for (const req of tpl.requiredSlots) {
+      reqTotal += req.minCount;
+      const picked = findBestMatches(req.names, req.kitFallback || [], req.minCount, usedIds);
+      reqOwned += picked.length;
+      if (picked.length < req.minCount) {
+        missingRoles.push(`${req.role} (need ${req.minCount - picked.length} more: ${req.names.slice(0, 3).map(n => n.replace(/\b\w/g, m => m.toUpperCase())).join(" / ")})`);
+      }
+      for (const p of picked) {
+        const isBuilt = Number(p.rank || 0) >= 6;
+        const cdLeft = Number(p.cooldown_books_left || 0);
+        if (!isBuilt) unbuiltEnablers++;
+        if (cdLeft > 0) unbookedEnablers++;
+        slotResults.push({
+          role: req.role,
+          name: p.name,
+          rank: Number(p.rank || 0),
+          level: Number(p.level || 0),
+          rarity: p.rarity || "",
+          cdBooksLeft: cdLeft,
+          booksLeft: Number(p.books_left || 0),
+          equippedGear: getEquippedCount(p),
+          masteriesDone: Boolean(p.masteries_done),
+          isEnabler: true
+        });
+      }
+    }
+
+    // Fill DPS / Cleanse flex slots from user's strongest remaining champions
+    const dpsPool = fullBox
+      .filter(c => !usedIds.has(String(c.champ_id || c.name)))
+      .sort((a, b) => cbDpsScore(b) - cbDpsScore(a))
+      .slice(0, tpl.dpsSlots);
+
+    const lineup = [
+      ...slotResults,
+      ...dpsPool.map(p => ({
+        role: getTags(p).has("cleanse") || getTags(p).has("block_debuffs") ? "DPS / Affinity Cleanse" : "DPS / Debuffer",
+        name: p.name,
+        rank: Number(p.rank || 0),
+        level: Number(p.level || 0),
+        rarity: p.rarity || "",
+        cdBooksLeft: Number(p.cooldown_books_left || 0),
+        booksLeft: Number(p.books_left || 0),
+        equippedGear: getEquippedCount(p),
+        masteriesDone: Boolean(p.masteries_done),
+        isEnabler: false
+      }))
+    ];
+
+    const complete = reqOwned >= reqTotal;
+    const oneAway = !complete && (reqTotal - reqOwned === 1);
+    let status = "MISSING PIECES";
+    let statusClass = "muted";
+    if (complete && unbuiltEnablers === 0 && unbookedEnablers === 0) {
+      status = "OWNED & READY ✓";
+      statusClass = "pass";
+    } else if (complete) {
+      status = unbookedEnablers > 0 ? "OWNED — NEEDS COOLDOWN BOOKS" : "OWNED — NEEDS 6★ BUILD";
+      statusClass = "gold";
+    } else if (oneAway) {
+      status = "1 PIECE AWAY";
+      statusClass = "info";
+    }
+
+    // Preference score: owned Unkillable/Block Damage/Wixwell beats generic killable
+    const isUnkOrWix = tpl.id !== "double-ally-protect";
+    const rankScore = (complete ? 100 : (oneAway ? 45 : 0))
+      + (isUnkOrWix && complete ? 25 : 0)
+      + (tpl.id === "wixwell-shield" && complete ? 20 : 0)
+      + (tpl.qbReady ? 5 : 0)
+      - unbuiltEnablers * 8
+      - unbookedEnablers * 6;
+
+    // Feed Milestone Unlock back to unbuilt/unbooked enablers of owned UNM templates
+    if (complete && isUnkOrWix && !hasUnm1Key) {
+      for (const m of slotResults) {
+        if (m.rank < 6 || m.cdBooksLeft > 0) {
+          addUnlock(m.name, "UNM", `UNM Enabler (${tpl.name})`, 16);
+        }
+      }
+    }
+
+    return {
+      ...tpl,
+      reqOwned,
+      reqTotal,
+      complete,
+      oneAway,
+      unbuiltEnablers,
+      unbookedEnablers,
+      status,
+      statusClass,
+      missingRoles,
+      lineup,
+      rankScore
+    };
+  }).sort((a, b) => b.rankScore - a.rankScore);
+
+  const ownedTemplates = templateMatches.filter(t => t.complete);
+  const nearTemplates = templateMatches.filter(t => t.oneAway).slice(0, 2);
+  const bestUnmTemplate = ownedTemplates[0] || templateMatches[0];
+  const qbUnlockOpportunity = Boolean(!hasUnm1Key && (unmBest >= 48 || hasUnm2Key));
+
+  const demonLord = {
+    hasUnm2Key,
+    hasUnm1Key,
+    hasNm1Key,
+    unmBest,
+    nmBest,
+    ownsWixwell,
+    qbUnlockOpportunity,
+    qbAdvice: hasUnm1Key
+      ? "UNM 1-Key & Quick Battle already unlocked — collect your 2× UNM + 2× NM chests in 10 seconds daily!"
+      : qbUnlockOpportunity
+        ? `ONE-TIME QUICK BATTLE TRICK: You already secure 2-key UNM + 1-key NM (100% of Sacreds & Leggo Tomes!). Don't waste Leggo Tomes forcing daily 1-key for Hard loot — instead, once ${bestUnmTemplate?.name || "your tune"} books land, use Permanent Free Gear Removal for ONE full-auto 70.273M+ run (zero manual turns!) to unlock UNM Quick Battle forever.`
+        : "Focus 100% of Clan Boss books & gear on reaching daily 2-key UNM + 1-key NM (~11.86 Sacreds + ~10.16 Leggo Tomes/month).",
+    economyRule: UNM_STAT_FLOORS.economyRule,
+    statFloors: UNM_STAT_FLOORS,
+    tuneTraps: UNM_STAT_FLOORS.tuneTraps,
+    bestTemplate: bestUnmTemplate,
+    ownedTemplates,
+    nearTemplates
+  };
+
+  // -------------------------------------------------------------------------
+  // 3. HYDRA BEST TEAM COMPOSER & 6-HEAD AUDIT (Post-Rebalance Rules)
+  // -------------------------------------------------------------------------
+  const hydraPhase = !ownsMithrala
+    ? {
+        id: "pre_mithrala",
+        label: "Phase 1 (Pre-Mithrala): Spread Keys + Build Team 1 to Hard 20.4M",
+        badgeClass: "gold",
+        detail: "Mithrala is NOT in your box yet — prioritize 4–6 doubled Hydra chests/week (never overkill Normal past 6.66M!) while funneling your 6 strongest Hydra champs into Team 1 toward 1-Key Hard (20.4M = 40.8M Clash pts > 35M floor)."
+      }
+    : (!hydraHardCleared
+        ? {
+            id: "hard_funnel",
+            label: "Phase 2 (Post-Mithrala): Funnel Best 6 into Team 1 → 1-Key Hard (20.4M / 40.8M Clash)",
+            badgeClass: "info",
+            detail: "Funnel your 6 best Hydra champions into Team 1 first — NEVER spread thin across 3 weak teams! 1-Key Hard (20.4M × 2× = 40.8M Clash) clears the 35M Clash minimum and unlocks Hard Quick Battle."
+          }
+        : {
+            id: "brutal_nm_cascade",
+            label: "Phase 3 (Graduation Cascade): Push Team 1 Brutal (29.4M) / NM (36.6M) → Cascade to Teams 2 & 3",
+            badgeClass: "pass",
+            detail: "Graduate Team 1 up to Brutal (88.2M Clash) and Nightmare (146.4M Clash), cascading displaced champions down into Teams 2 & 3 for 6 top chests/week toward the 1.2B Personal Milestone."
+          });
+
+  const champCoversHead = (c, headDef) => {
+    const cn = normName(c.name);
+    if (headDef.names.some(nm => cn === nm || cn.includes(nm))) return true;
+    const tg = getTags(c);
+    return headDef.tags.some(t => tg.has(t));
+  };
+
+  const isDpsChamp = (c) => {
+    const role = String(c.role || "").toLowerCase();
+    const tg = getTags(c);
+    const cn = normName(c.name);
+    if (["thor faehammer", "gnut", "ninja", "geomancer", "husk", "royal guard", "whisper", "artak", "pelops the victor", "kael", "fayne", "fahrakin the fat", "sun wukong", "michinaki", "acrizia", "trunda"].some(x => cn.includes(x))) return true;
+    return role === "attack" || tg.has("enemy_max_hp") || tg.has("aoe_nuke") || tg.has("aoe_hp_burn") || tg.has("hp_burn");
+  };
+
+  const hydraChampScore = (c, uncoveredHeadIds) => {
+    const tg = getTags(c);
+    const cn = normName(c.name);
+    let s = (Number(c.rank || 0) >= 6 ? 25 : 0) + (c.masteries_done ? 6 : 0) + Math.min(6, Math.floor(getEquippedCount(c) * 0.7));
+    for (const h of HYDRA_SIX_HEADS) {
+      if (uncoveredHeadIds.has(h.id) && champCoversHead(c, h)) {
+        s += h.critical ? 24 : 16;
+      }
+    }
+    if (tg.has("revive")) s += 14;
+    if (tg.has("block_buffs")) s += 16;
+    if (tg.has("hex")) s += 14;
+    if (tg.has("provoke")) s += 14;
+    if (tg.has("inc_spd") || tg.has("tm_boost")) s += 10;
+    if (tg.has("aoe_dec_def") || tg.has("weaken")) s += 8;
+    const meta = CHAMPION_META_BOOSTS[cn];
+    if (meta && (meta.areas || []).some(a => /hydra/i.test(a))) s += 12;
+    return s;
+  };
+
+  // Greedy 6-champ composer on BUILT 6*s (enforcing >= 2 DPS rule!)
+  const hydraTeam1 = [];
+  const hydraUsedIds = new Set();
+  const hydraUncovered = new Set(HYDRA_SIX_HEADS.map(h => h.id));
+
+  // First reserve top 2 built DPS so we NEVER violate Post-Rebalance Digestion HP rule!
+  const builtHydraDps = [...builtSix]
+    .filter(isDpsChamp)
+    .sort((a, b) => hydraChampScore(b, hydraUncovered) - hydraChampScore(a, hydraUncovered));
+
+  for (const dps of builtHydraDps.slice(0, 2)) {
+    hydraUsedIds.add(String(dps.champ_id || dps.name));
+    const coveredHeads = HYDRA_SIX_HEADS.filter(h => champCoversHead(dps, h)).map(h => h.head.replace("Head of ", ""));
+    for (const h of HYDRA_SIX_HEADS) if (champCoversHead(dps, h)) hydraUncovered.delete(h.id);
+    hydraTeam1.push({
+      name: dps.name,
+      role: "Primary Hydra DPS",
+      rank: Number(dps.rank || 6),
+      level: Number(dps.level || 60),
+      rarity: dps.rarity || "",
+      equippedGear: getEquippedCount(dps),
+      masteriesDone: Boolean(dps.masteries_done),
+      coveredHeads
+    });
+  }
+
+  // Fill remaining slots (up to 6 total) prioritizing missing Head counters + Revive/Speed
+  while (hydraTeam1.length < 6) {
+    const next = builtSix
+      .filter(c => !hydraUsedIds.has(String(c.champ_id || c.name)))
+      .sort((a, b) => hydraChampScore(b, hydraUncovered) - hydraChampScore(a, hydraUncovered))[0];
+    if (!next) break;
+    hydraUsedIds.add(String(next.champ_id || next.name));
+    const coveredHeads = HYDRA_SIX_HEADS.filter(h => champCoversHead(next, h)).map(h => h.head.replace("Head of ", ""));
+    for (const h of HYDRA_SIX_HEADS) if (champCoversHead(next, h)) hydraUncovered.delete(h.id);
+    const tg = getTags(next);
+    const roleLbl = tg.has("revive") ? "Reviver / Sustain"
+      : tg.has("provoke") ? "Decay Provoker"
+      : (tg.has("block_buffs") || tg.has("hex")) ? "Block Buffs / Hex"
+      : (tg.has("cleanse") || tg.has("veil")) ? "Cleanse / Torment Control"
+      : (tg.has("aoe_dec_def") || tg.has("inc_spd")) ? "Speed / Debuffer"
+      : "Support / Flex";
+    hydraTeam1.push({
+      name: next.name,
+      role: roleLbl,
+      rank: Number(next.rank || 6),
+      level: Number(next.level || 60),
+      rarity: next.rarity || "",
+      equippedGear: getEquippedCount(next),
+      masteriesDone: Boolean(next.masteries_done),
+      coveredHeads
+    });
+  }
+
+  // Evaluate 6-Head Audit on Team 1
+  const hydraHeadAudit = HYDRA_SIX_HEADS.map(h => {
+    const coverers = hydraTeam1.filter(m => {
+      const orig = builtSix.find(c => normName(c.name) === normName(m.name));
+      return orig && champCoversHead(orig, h);
+    });
+    return {
+      ...h,
+      covered: coverers.length > 0,
+      coveredBy: coverers.map(x => x.name)
+    };
+  });
+  const missingHydraHeads = hydraHeadAudit.filter(h => !h.covered);
+
+  // Find Top 3 Unbuilt Vault Upgrades that directly fix missing Hydra Heads (or add Revive/Block Buffs/Hex/Provoke!)
+  const hydraVaultUpgrades = unbuilt.map(c => {
+    const fixesHeads = missingHydraHeads.filter(h => champCoversHead(c, h));
+    const coversAllHeads = HYDRA_SIX_HEADS.filter(h => champCoversHead(c, h));
+    const tg = getTags(c);
+    const cn = normName(c.name);
+    const meta = CHAMPION_META_BOOSTS[cn];
+    const isHydraMeta = Boolean(meta && (meta.areas || []).some(a => /hydra/i.test(a)));
+    const score = fixesHeads.length * 28
+      + (tg.has("block_buffs") ? 18 : 0)
+      + (tg.has("hex") ? 15 : 0)
+      + (tg.has("provoke") ? 16 : 0)
+      + (tg.has("revive") ? 16 : 0)
+      + (tg.has("veil") ? 12 : 0)
+      + (isHydraMeta ? 15 : 0)
+      + Math.min(8, getEquippedCount(c))
+      - (Number(c.cooldown_books_left || 0) >= 4 && c.rarity === "Legendary" ? 10 : 0);
+    return {
+      name: c.name,
+      rank: Number(c.rank || 4),
+      level: Number(c.level || 1),
+      rarity: c.rarity || "",
+      equippedGear: getEquippedCount(c),
+      cdBooksLeft: Number(c.cooldown_books_left || 0),
+      fixesHeads: fixesHeads.map(h => `${h.head.replace("Head of ", "")} (${h.counterLabel})`),
+      allHeads: coversAllHeads.map(h => h.head.replace("Head of ", "")),
+      score
+    };
+  })
+  .filter(x => x.fixesHeads.length > 0 || x.score >= 38)
+  .sort((a, b) => b.score - a.score)
+  .slice(0, 4);
+
+  for (const upg of hydraVaultUpgrades.slice(0, 3)) {
+    const tagTxt = upg.fixesHeads.length > 0
+      ? `Hydra Team 1: ${upg.fixesHeads.slice(0, 2).join(" + ")}`
+      : `Hydra Team 1 Upgrade (${upg.allHeads.slice(0, 2).join("/")})`;
+    addUnlock(upg.name, "Hydra", tagTxt, upg.fixesHeads.length > 0 ? 15 : 9);
+  }
+
+  const hydra = {
+    ownsMithrala,
+    phase: hydraPhase,
+    difficulties: HYDRA_DIFFICULTIES,
+    rules: HYDRA_POST_REBALANCE_RULES,
+    team1: hydraTeam1,
+    headAudit: hydraHeadAudit,
+    headsCoveredCount: hydraHeadAudit.filter(h => h.covered).length,
+    missingHeads: missingHydraHeads,
+    vaultUpgrades: hydraVaultUpgrades
+  };
+
+  // -------------------------------------------------------------------------
+  // 4. CHIMERA BEST TEAM COMPOSER & 4-FORM / TRIALS AUDIT
+  // -------------------------------------------------------------------------
+  const chimeraPhase = !ownsEmbrys
+    ? (!chimeraBrutalCleared
+        ? {
+            id: "rush_brutal_36m",
+            label: "Phase 1 (Pre-Embrys): 100% Chest Damage → Rush 2× Brutal Master (36.0M+)",
+            badgeClass: "gold",
+            detail: "Brutal Master Chest (36.0M+) is the exact deterministic Embrys fragment breakpoint (1–2 frags/chest). Ignore difficult Trials until Brutal 36M is locked — bring Dec DEF, Weaken, Dec ATK, Block Buffs, Cleanse & Burn/Poison."
+          }
+        : {
+            id: "brutal_nm_embrys",
+            label: "Phase 2 (Embrys Farm): Lock 2× Brutal / NM Weekly + Safe Trial Chains",
+            badgeClass: "info",
+            detail: "Keep locking 2× Brutal (36M+) or NM (84M+) for steady Embrys fragments. Layer in low-risk Trial chains, but stop before lethal Savage Evolution cliffs (7+, 13+, 22+)."
+          })
+    : {
+        id: "double_unm_trials",
+        label: "Phase 3 (Post-Embrys Endgame): 100% Double-UNM Chimera Trials + Pure Mythical Relics",
+        badgeClass: "pass",
+        detail: "Embrys is unlocked! Abandon NM chests and run BOTH weekly keys on UNM targeting ONLY Trial chains with Mythical Ocular Masses (up to 25/key) & 3★/4★ Basalt. Craft ONLY pure 4-slot Mythical materials (Patch 11.90 mercy)!"
+      };
+
+  const champCoversChimeraForm = (c, formDef) => {
+    const tg = getTags(c);
+    const cn = normName(c.name);
+    if (formDef.id === "ram" && ["lydia the deathsiren", "ma'shalled", "mashalled", "tuhanarak", "elva autumnborn", "pythion", "mithrala lifebane"].some(x => cn.includes(x))) return true;
+    return formDef.tags.some(t => tg.has(t));
+  };
+
+  const chimeraChampScore = (c, uncoveredFormIds) => {
+    const tg = getTags(c);
+    const cn = normName(c.name);
+    let s = (Number(c.rank || 0) >= 6 ? 25 : 0) + (c.masteries_done ? 6 : 0) + Math.min(6, Math.floor(getEquippedCount(c) * 0.7));
+    for (const f of CHIMERA_FORMS) {
+      if (uncoveredFormIds.has(f.id) && champCoversChimeraForm(c, f)) s += 18;
+    }
+    if (tg.has("dec_def") || tg.has("aoe_dec_def")) s += 12;
+    if (tg.has("weaken")) s += 12;
+    if (tg.has("dec_atk")) s += 14;
+    if (tg.has("block_buffs")) s += 14;
+    if (tg.has("cleanse") || tg.has("block_debuffs")) s += 14;
+    if (tg.has("revive")) s += 12;
+    if (tg.has("hp_burn") || tg.has("aoe_hp_burn") || tg.has("poison")) s += 12;
+    if (["fayne", "gnut", "ninja", "geomancer", "lydia the deathsiren", "elva autumnborn", "mithrala lifebane", "pelops the victor", "mavara the web diviner", "dorothy gale", "thor faehammer", "kael", "rector drath", "tagoar", "stonebound thisbe"].some(x => cn.includes(x))) s += 14;
+    return s;
+  };
+
+  const chimeraTeam = [];
+  const chimeraUsedIds = new Set();
+  const chimeraUncovered = new Set(CHIMERA_FORMS.map(f => f.id));
+
+  while (chimeraTeam.length < 5) {
+    const next = builtSix
+      .filter(c => !chimeraUsedIds.has(String(c.champ_id || c.name)))
+      .sort((a, b) => chimeraChampScore(b, chimeraUncovered) - chimeraChampScore(a, chimeraUncovered))[0];
+    if (!next) break;
+    chimeraUsedIds.add(String(next.champ_id || next.name));
+    const formsCovered = CHIMERA_FORMS.filter(f => champCoversChimeraForm(next, f)).map(f => f.form.replace(" Form", ""));
+    for (const f of CHIMERA_FORMS) if (champCoversChimeraForm(next, f)) chimeraUncovered.delete(f.id);
+    const tg = getTags(next);
+    const roleLbl = tg.has("revive") ? "Revive / Viper Safety"
+      : (tg.has("cleanse") || tg.has("block_debuffs")) ? "Cleanse / Ram-Viper"
+      : (tg.has("dec_def") || tg.has("weaken")) ? "Debuffer + Boss DPS"
+      : (tg.has("hp_burn") || tg.has("poison") || isDpsChamp(next)) ? "Primary Boss DPS"
+      : "Mitigation / Buffs";
+    chimeraTeam.push({
+      name: next.name,
+      role: roleLbl,
+      rank: Number(next.rank || 6),
+      level: Number(next.level || 60),
+      rarity: next.rarity || "",
+      equippedGear: getEquippedCount(next),
+      masteriesDone: Boolean(next.masteries_done),
+      formsCovered
+    });
+  }
+
+  const chimeraFormAudit = CHIMERA_FORMS.map(f => {
+    const coverers = chimeraTeam.filter(m => {
+      const orig = builtSix.find(c => normName(c.name) === normName(m.name));
+      return orig && champCoversChimeraForm(orig, f);
+    });
+    return {
+      ...f,
+      covered: coverers.length > 0,
+      coveredBy: coverers.map(x => x.name)
+    };
+  });
+  const missingChimeraForms = chimeraFormAudit.filter(f => !f.covered);
+
+  const chimeraVaultUpgrades = unbuilt.map(c => {
+    const fixesForms = missingChimeraForms.filter(f => champCoversChimeraForm(c, f));
+    const tg = getTags(c);
+    const score = fixesForms.length * 24
+      + (tg.has("revive") ? 14 : 0)
+      + (tg.has("block_buffs") ? 14 : 0)
+      + (tg.has("cleanse") || tg.has("block_debuffs") ? 14 : 0)
+      + (tg.has("dec_atk") ? 12 : 0)
+      + (tg.has("weaken") ? 10 : 0)
+      + Math.min(8, getEquippedCount(c));
+    return {
+      name: c.name,
+      rank: Number(c.rank || 4),
+      level: Number(c.level || 1),
+      rarity: c.rarity || "",
+      equippedGear: getEquippedCount(c),
+      cdBooksLeft: Number(c.cooldown_books_left || 0),
+      fixesForms: fixesForms.map(f => `${f.form.replace(" Form", "")} (${f.counterLabel})`),
+      score
+    };
+  })
+  .filter(x => x.fixesForms.length > 0 || x.score >= 34)
+  .sort((a, b) => b.score - a.score)
+  .slice(0, 3);
+
+  for (const upg of chimeraVaultUpgrades.slice(0, 2)) {
+    if (upg.fixesForms.length > 0) {
+      addUnlock(upg.name, "Chimera", `Chimera: ${upg.fixesForms[0].split("(")[0].trim()}`, 10);
+    }
+  }
+
+  const chimera = {
+    ownsEmbrys,
+    chimeraBrutalCleared,
+    chimeraBrutalBest,
+    phase: chimeraPhase,
+    difficulties: CHIMERA_DIFFICULTIES,
+    endgameRules: CHIMERA_ENDGAME_RULES,
+    team: chimeraTeam,
+    formAudit: chimeraFormAudit,
+    formsCoveredCount: chimeraFormAudit.filter(f => f.covered).length,
+    missingForms: missingChimeraForms,
+    vaultUpgrades: chimeraVaultUpgrades
+  };
+
+  return {
+    gates,
+    activeGate,
+    ownsMithrala,
+    ownsEmbrys,
+    demonLord,
+    hydra,
+    chimera,
+    liveArenaBonusPriority: LIVE_ARENA_BONUS_PRIORITY,
+    champUnlockMap
+  };
+}
+
+export function evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower, teamComposer = null) {
   const roster = Array.isArray(db.roster_champions) ? db.roster_champions : [];
   const rawCandidates = Array.isArray(db.build_candidates) && db.build_candidates.length > 0
     ? db.build_candidates
@@ -1962,7 +2588,7 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
     const lockedQueueRank = getLockedQueueRank(c.name);
     const lockedBook = findLockedBookTarget(c.name);
 
-    // 1. Account Role Gap Fit — HIGHEST WEIGHT (up to 46 pts: Revive, Block Damage, Cleanse, Hydra)
+    // 1. Account Role Gap Fit — HIGHEST WEIGHT (up to 40 pts: Revive, Block Damage, Cleanse, Hydra)
     let gapScore = 0;
     const solvedGaps = [];
     for (const g of accountGaps) {
@@ -1971,29 +2597,33 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
         solvedGaps.push(g.label);
       }
     }
-    gapScore = Math.min(46, gapScore);
+    gapScore = Math.min(40, gapScore);
 
-    // 2. Book Cooldown Breakpoints — SECOND HIGHEST (up to +22 pts; penalizes heavy book sinks down to -10!)
-    let bookScore = 6;
+    // 2. Milestone / Activity Team Unlock — SECOND HIGHEST (up to 18 pts: UNM Template, Hydra Head, Chimera Form)
+    const teamUnlocks = teamComposer?.champUnlockMap?.get(key) || [];
+    const milestoneScore = Math.min(18, teamUnlocks.reduce((sum, u) => sum + Number(u.bonusPts || 0), 0));
+
+    // 3. Book Cooldown Breakpoints — THIRD (up to +20 pts; penalizes heavy book sinks down to -10!)
+    let bookScore = 5;
     let bookStatus = "Standard";
     let bookBadgeClass = "muted";
     if (booksTotal > 0 && booksLeft === 0) {
-      bookScore = 22; bookStatus = "Fully Booked ✓"; bookBadgeClass = "pass";
+      bookScore = 20; bookStatus = "Fully Booked ✓"; bookBadgeClass = "pass";
     } else if (booksTotal > 0 && cdBooksLeft === 0) {
-      bookScore = 20; bookStatus = "0 CD Books Needed ✓"; bookBadgeClass = "pass";
+      bookScore = 18; bookStatus = "0 CD Books Needed ✓"; bookBadgeClass = "pass";
     } else if (booksTotal > 0 && cdBooksLeft === 1) {
-      bookScore = tomesOwned >= 1 ? 19 : 16;
+      bookScore = tomesOwned >= 1 ? 18 : 15;
       bookStatus = `1-Tome CD Breakpoint! (${booksLeft} total)`;
       bookBadgeClass = "pass";
     } else if (booksTotal > 0 && tomesOwned >= booksLeft) {
-      bookScore = 15; bookStatus = `Bookable Now (${booksLeft} ${rarity[0]})`; bookBadgeClass = "pass";
+      bookScore = 14; bookStatus = `Bookable Now (${booksLeft} ${rarity[0]})`; bookBadgeClass = "pass";
     } else if (rarity === "Rare") {
-      bookScore = 12; bookStatus = `Cheap Rare (${booksLeft || "?"} R)`; bookBadgeClass = "info";
+      bookScore = 11; bookStatus = `Cheap Rare (${booksLeft || "?"} R)`; bookBadgeClass = "info";
     } else if (rarity === "Epic") {
       if (booksLeft >= 11 && cdBooksLeft >= 3 && tomesOwned < 4) {
         bookScore = 1; bookStatus = `Book-Heavy (${booksLeft} E • ${cdBooksLeft} CD)`; bookBadgeClass = "warn";
       } else {
-        bookScore = cdBooksLeft <= 2 ? 10 : 5;
+        bookScore = cdBooksLeft <= 2 ? 9 : 4;
         bookStatus = booksTotal > 0 ? `Needs ${booksLeft} Epic (${cdBooksLeft} CD)` : "Epic Tomes";
         bookBadgeClass = "info";
       }
@@ -2003,44 +2633,46 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
         bookStatus = `Book-Gated (${booksLeft || "10+"} ${rarity[0]} • Have ${tomesOwned})`;
         bookBadgeClass = "warn";
       } else {
-        bookScore = cdBooksLeft <= 2 ? 11 : 6;
+        bookScore = cdBooksLeft <= 2 ? 10 : 5;
         bookStatus = `Needs ${booksLeft || "?"} ${rarity[0]} (${cdBooksLeft} CD)`;
         bookBadgeClass = "gold";
       }
     }
 
-    // 3. Kit Utility + Curated Meta/HH Reference + Multipliers LOWEST (0–3 pts max, Attack/MAX-HP only!)
+    // 4. Gear Already Owned (live equipped_gear_count!) + Investment + Souls + Kit/Meta (up to 19 pts)
+    const equippedGear = Number(c.equipped_gear_count || 0);
+    const gearOwnedScore = equippedGear >= 8 ? 6 : equippedGear >= 6 ? 5 : equippedGear >= 4 ? 3 : equippedGear >= 2 ? 1 : 0;
     const utilityTags = ["revive", "block_damage", "unkillable", "block_buffs", "hex", "provoke", "cleanse", "block_debuffs", "aoe_dec_def", "dec_atk", "veil", "ally_attack", "cd_reset", "buff_extend", "enemy_max_hp", "aoe_hp_burn", "ally_protect", "tm_boost", "tm_control"];
     const kitHits = utilityTags.filter(t => tags.has(t));
-    const multEval = evaluateMultiplierStrength(c.multipliers || [], c.role);
     const customHh = Number(ov.hh_rating || 0);
     const effHh = customHh > 0 ? customHh : (meta?.hh || 0);
     const metaPts = customHh > 0
-      ? Math.round(Math.max(0, (customHh - 2.5) * 6))
-      : (meta ? Math.round(meta.boost * 0.85) : 0);
-    const kitScore = Math.min(24, kitHits.length * 2 + metaPts + multEval.score);
-
-    // 4. Soul Awakening & Empowerment Bonus (up to 6 pts)
-    const soulScore = Math.min(6, awakening + empower * 2);
-
-    // 5. Existing Investment + Multi-Mode Secret Room Bonus (up to 6 pts)
-    let investScore = (rank === 5 && level >= 50) ? 3 : (rank === 5 ? 2 : (rank === 4 && level >= 40 ? 1 : 0));
+      ? Math.round(Math.max(0, (customHh - 2.5) * 5))
+      : (meta ? Math.round(meta.boost * 0.65) : 0);
+    const kitScore = Math.min(13, kitHits.length + metaPts);
+    const soulScore = Math.min(4, awakening + empower);
+    let investScore = (rank === 5 && level >= 50) ? 2 : (rank === 5 ? 1 : 0);
     const srMatches = blockedSrRooms.filter(r => {
       const cond = String(r.condition || "").toLowerCase();
       return (c.faction && cond.includes(String(c.faction).toLowerCase())) ||
              (c.rarity && cond.includes(`${String(c.rarity).toLowerCase()} champions`));
     }).length;
-    if (srMatches > 0) investScore += Math.min(3, srMatches);
-    investScore = Math.min(6, investScore);
+    if (srMatches > 0) investScore += Math.min(2, srMatches);
+    const gearAndKitScore = Math.min(19, gearOwnedScore + Math.round(kitScore * 0.7) + soulScore + investScore);
 
-    const totalScore = Math.max(0, Math.min(100, Math.round(gapScore + bookScore + kitScore + soulScore + investScore)));
+    // 5. Skill Multipliers — LOWEST WEIGHT (0–3 pts max, Attack/Enemy MAX HP only!)
+    const multEval = evaluateMultiplierStrength(c.multipliers || [], c.role);
+
+    const totalScore = Math.max(0, Math.min(100, Math.round(gapScore + milestoneScore + bookScore + gearAndKitScore + multEval.score)));
     const readableKit = [...tags].map(t => KIT_LABELS[t]).filter(Boolean).slice(0, 5);
     const whyParts = [];
     if (lockedQueueRank < 999) whyParts.push(`Locked 6★ Queue #${lockedQueueRank}`);
     if (lockedBook) whyParts.push(`Book Queue: ${lockedBook.breakpoint} (${lockedBook.spent || 0}/${lockedBook.needed})`);
+    if (teamUnlocks.length > 0) whyParts.push(`Unlocks ${teamUnlocks.map(u => u.label).slice(0, 2).join(" • ")}`);
     if (ov.note) whyParts.push(ov.note);
     else if (meta?.note) whyParts.push(meta.note);
     if (solvedGaps.length > 0) whyParts.push(`Fills: ${solvedGaps.slice(0, 2).join(" + ")}`);
+    if (equippedGear >= 6) whyParts.push(`${equippedGear}/9 Geared`);
     if (awakening >= 3) whyParts.push(`${awakening}★ Soul`);
     if (srMatches > 0) whyParts.push(`Helps ${srMatches} Secret Room${srMatches > 1 ? "s" : ""}`);
 
@@ -2055,6 +2687,7 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
       level,
       awakening,
       empower,
+      equipped_gear_count: equippedGear,
       in_vault: Boolean(c.in_vault),
       vault_type: c.vault_type || (c.in_vault ? "Vault" : "Roster"),
       books_invested: booksInvested,
@@ -2064,6 +2697,7 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
       bookStatus,
       bookBadgeClass,
       kitLabels: readableKit,
+      teamUnlocks: teamUnlocks.map(u => u.label),
       bestMultiplier: multEval.label,
       hhRating: effHh || null,
       hhIsCustom: customHh > 0,
@@ -2072,7 +2706,7 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
       solvedGaps,
       why: whyParts.join(" • ") || (readableKit.length ? `Kit: ${readableKit.join(", ")}` : "Solid roster depth candidate"),
       score: totalScore,
-      breakdown: { gapScore, bookScore, kitScore, multScore: multEval.score, soulScore, investScore },
+      breakdown: { gapScore, milestoneScore, bookScore, gearOwnedScore, gearAndKitScore, multScore: multEval.score },
       lockedQueueRank: lockedQueueRank < 999 ? lockedQueueRank : null,
       pinned: Boolean(ov.pinned),
       ignored: Boolean(ov.ignored)
@@ -2405,7 +3039,8 @@ export function buildDailyPlan(db, nowInput = null) {
   const pullPlanner = evaluateMercyPullPlanner(account, utc, readiness);
   const journey = evaluateAccountJourney(account, db.roster_champions || [], utc, readiness, accountStage, settings);
   const liveDynamics = evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveCbKeys, unlocked);
-  const buildPriorities = evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower);
+  const teamComposer = evaluateMasterGatesAndBestTeams(db, account, accountStage, liveDynamics);
+  const buildPriorities = evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower, teamComposer);
 
   // Critical Alerts (Stage 1 Time-Decay + Trap Guards + Speed-Tune Drift + Arbiter Mission Holds + Live Boss & Quest Reward Dynamics)
   const criticalAlerts = [...speedGuard.alerts, ...liveDynamics.dynamicAlerts];
@@ -2931,6 +3566,7 @@ export function buildDailyPlan(db, nowInput = null) {
     pullPlanner,
     journey,
     liveDynamics,
+    teamComposer,
     buildPriorities,
     criticalAlerts,
     selectedTasks,

@@ -106,8 +106,10 @@ public sealed class RaidMetadataOffsets
     public ulong EffectType_KindId { get; init; }
     public ulong EffectType_MultiplierFormula { get; init; }
 
-    // Artifacts (for Bloodshield count + 5*/6* +12..+15 Gear Enhancement backlog)
+    // Artifacts (for Bloodshield count + 5*/6* +12..+15 Gear Enhancement backlog + equipped gear per champ)
     public ulong UserArtifactData_Artifacts { get; init; }
+    public ulong UserArtifactData_ArtifactDataByHeroId { get; init; }
+    public ulong HeroArtifactData_ArtifactIdByKind { get; init; }
     public ulong Artifact_SetKindId { get; init; }
     public ulong Artifact_Level { get; init; }
     public ulong Artifact_RankId { get; init; }
@@ -335,6 +337,8 @@ public sealed class RaidMetadataOffsets
             EffectType_MultiplierFormula = TryFieldOffset("SharedModel.Battle.Effects.EffectType", "MultiplierFormula"),
 
             UserArtifactData_Artifacts = FieldOffset("SharedModel.Meta.Artifacts.UserArtifactData", "Artifacts"),
+            UserArtifactData_ArtifactDataByHeroId = TryFieldOffset("SharedModel.Meta.Artifacts.UserArtifactData", "ArtifactDataByHeroId"),
+            HeroArtifactData_ArtifactIdByKind = TryFieldOffset("SharedModel.Meta.Artifacts.HeroArtifactData", "ArtifactIdByKind"),
             Artifact_SetKindId = FieldOffset("SharedModel.Meta.Artifacts.Artifact", "_setKindId"),
             Artifact_Level = TryFieldOffset("SharedModel.Meta.Artifacts.Artifact", "_level", "Level"),
             Artifact_RankId = TryFieldOffset("SharedModel.Meta.Artifacts.Artifact", "_rankId", "RankId", "_grade"),
@@ -435,6 +439,7 @@ public sealed class LiveHeroEntry
     public bool InStorage { get; set; }
     public bool InBathhouse { get; set; }
     public int MasteryCount { get; set; }
+    public int EquippedGearCount { get; set; }
     public int BooksInvested { get; set; }
     public int BooksTotal { get; set; }
     public int CooldownBooksLeft { get; set; }
@@ -982,7 +987,7 @@ public static class RaidLiveExtractor
                     }
                 }
 
-                // Artifacts: count Bloodshield accessories (SetKindId == 1002) + 5*/6* gear parked at +12..+15
+                // Artifacts: count Bloodshield accessories (SetKindId == 1002) + 5*/6* gear parked at +12..+15 + equipped gear count per champ
                 try
                 {
                     ulong artData = mem.ReadUInt64(heroesWrapper + off.HeroesWrapper_ArtifactData);
@@ -1008,6 +1013,26 @@ public static class RaidLiveExtractor
                         {
                             snap.GearBacklog12To15 = backlogCount;
                             snap.GearBacklogScanned = true;
+                        }
+
+                        // Equipped gear slots per champion (0..9) for "Gear Already Owned" build-priority factor
+                        if (off.UserArtifactData_ArtifactDataByHeroId > 0 && off.HeroArtifactData_ArtifactIdByKind > 0 && snap.Heroes.Count > 0)
+                        {
+                            try
+                            {
+                                var byHero = mem.ReadDictionaryIntPointer(mem.ReadUInt64(artData + off.UserArtifactData_ArtifactDataByHeroId), 3000);
+                                if (byHero.Count > 0)
+                                {
+                                    var heroLookup = snap.Heroes.ToDictionary(h => h.Id);
+                                    foreach (var (hId, hadPtr) in byHero)
+                                    {
+                                        if (!heroLookup.TryGetValue(hId, out var hero)) continue;
+                                        var kindMap = mem.ReadDictionaryIntInt(mem.ReadUInt64(hadPtr + off.HeroArtifactData_ArtifactIdByKind), 16);
+                                        hero.EquippedGearCount = kindMap.Values.Count(v => v > 0);
+                                    }
+                                }
+                            }
+                            catch { }
                         }
                     }
                 }

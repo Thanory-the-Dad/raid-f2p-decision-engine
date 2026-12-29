@@ -36,6 +36,7 @@ let capAlertEnabled = localStorage.getItem("raid_f2p_cap_alert_v1") !== "0";
 let capAlertFired = false;
 let rosterFilter = "all";
 let rosterSearch = "";
+let teamComposerTab = "unm"; // "unm" | "hydra" | "chimera" | "bonuses"
 let dungeonCalcDtPts = 2250;
 let dungeonCalcGhPts = 3700;
 let detectedSources = null;
@@ -2512,6 +2513,7 @@ function renderRoster(plan) {
   const sg = plan.speedGuard;
   const rm = plan.roadmapReadiness || {};
   const bp = plan.buildPriorities || { candidates: [], ignored: [], accountGaps: [], scannedCount: 0 };
+  const tc = plan.teamComposer || null;
 
   const renderCandidateRow = (c, idx, isIgnored = false) => {
     const scoreCls = c.score >= 72 ? "pass" : c.score >= 52 ? "gold" : c.score >= 35 ? "info" : "muted";
@@ -2527,6 +2529,7 @@ function renderRoster(plan) {
             <strong>${esc(c.name)}</strong>
             ${c.awakening > 0 ? `<span class="badge fail" style="font-size:10px;margin-left:4px;">${c.awakening}★ Soul</span>` : ""}
             ${c.empower > 0 ? `<span class="badge void" style="font-size:10px;margin-left:4px;">+${c.empower}</span>` : ""}
+            ${(c.equipped_gear_count || 0) >= 4 ? `<span class="badge pass" style="font-size:9.5px;margin-left:4px;" title="Live equipped artifacts/accessories">${c.equipped_gear_count}/9 Geared</span>` : ""}
           </div>
           <div class="muted-text" style="font-size:11px;">
             <span class="badge ${rarityCls}" style="font-size:9.5px;padding:1px 5px;">${esc(c.rarity)}</span>
@@ -2535,9 +2538,10 @@ function renderRoster(plan) {
         </td>
         <td>
           <div style="display:flex;flex-wrap:wrap;gap:4px;">
+            ${(c.teamUnlocks || []).slice(0, 2).map(u => `<span class="badge gold" style="font-size:10px;">★ ${esc(u)}</span>`).join("")}
             ${(c.kitLabels || []).map(k => `<span class="badge info" style="font-size:10px;">${esc(k)}</span>`).join("")}
             ${c.bestMultiplier ? `<span class="badge muted mono" style="font-size:10px;" title="Live DPS multiplier from Raid">${esc(c.bestMultiplier)}</span>` : ""}
-            ${(!c.kitLabels?.length && !c.bestMultiplier) ? `<span class="muted-text" style="font-size:11px;">Not synced yet</span>` : ""}
+            ${(!c.kitLabels?.length && !c.bestMultiplier && !c.teamUnlocks?.length) ? `<span class="muted-text" style="font-size:11px;">Not synced yet</span>` : ""}
           </div>
         </td>
         <td>
@@ -2562,7 +2566,7 @@ function renderRoster(plan) {
       <div class="card-header">
         <div>
           <h2 class="card-title">Smart "Who to Build Next" Advisor (${bp.scannedCount} Unbuilt Candidates Scanned)</h2>
-          <p class="card-subtitle">Weights: <strong>Role Gaps &gt; Book Cooldown Breakpoints &gt; Kit/Meta &gt; Multipliers (DPS only)</strong> • Locked 6★ Queue always overrides score</p>
+          <p class="card-subtitle">Weights: <strong>Role Gaps &gt; Milestone / Team Unlock &gt; Book Cooldown Breakpoints &gt; Gear Owned &gt; Multipliers (DPS only)</strong> • Locked 6★ Queue overrides score</p>
         </div>
         <div class="flex-row" style="gap:6px;">
           ${formatSyncBadge(store.db.account_snapshot?.snapshot_utc || store.db.meta?.last_updated_utc)}
@@ -2814,8 +2818,308 @@ function renderRoster(plan) {
     ` : ""}
   ` : "";
 
+  const teamComposerHtml = tc ? (() => {
+    const dl = tc.demonLord;
+    const hy = tc.hydra;
+    const ch = tc.chimera;
+
+    let bodyHtml = "";
+    if (teamComposerTab === "unm") {
+      const topTpl = dl.bestTemplate;
+      bodyHtml = `
+        <div class="alert ${dl.hasUnm1Key ? "pass" : dl.qbUnlockOpportunity ? "info" : "warn"}" style="margin-bottom:10px;">
+          <div class="alert-title">${dl.hasUnm1Key ? "UNM 1-Key & Quick Battle Unlocked ✓" : dl.qbUnlockOpportunity ? "UNM 2-Key + NM 1-Key Economy Rule & One-Time Quick Battle Trick" : "Gate 2 Focus: Unlock Daily 2× UNM + 2× NM"}</div>
+          <div class="alert-body">${esc(dl.qbAdvice)}</div>
+        </div>
+
+        ${topTpl ? `
+          <div style="padding:12px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);margin-bottom:10px;">
+            <div class="flex-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <div>
+                <strong style="font-size:14px;">Top Matched UNM Template: ${esc(topTpl.name)}</strong>
+                <div class="muted-text" style="font-size:11.5px;">${esc(topTpl.tier)} • Gear: ${esc(topTpl.gearDifficulty)}</div>
+              </div>
+              <span class="badge ${topTpl.statusClass}">${esc(topTpl.status)}</span>
+            </div>
+            <div style="font-size:12px;margin-bottom:8px;color:var(--text-secondary);">
+              <strong>Speed Tune Target:</strong> ${esc(topTpl.speedSummary)}<br/>
+              <strong>Book Rule:</strong> ${esc(topTpl.bookRule)}
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Slot / Role</th><th>Champion</th><th>Status</th><th>Cooldown Books</th><th>Equipped Gear</th></tr></thead>
+                <tbody>
+                  ${(topTpl.lineup || []).map(m => `
+                    <tr class="${m.isEnabler ? "highlight-row" : ""}">
+                      <td><strong>${esc(m.role)}</strong></td>
+                      <td><strong>${esc(m.name)}</strong> <span class="muted-text" style="font-size:11px;">(${esc(m.rarity)})</span></td>
+                      <td><span class="badge ${m.rank >= 6 ? "pass" : "warn"}" style="font-size:10px;">${m.rank}★ Lvl ${m.level}${m.rank >= 6 && !m.masteriesDone ? " • Mino" : ""}</span></td>
+                      <td><span class="badge ${m.cdBooksLeft === 0 ? "pass" : "warn"}" style="font-size:10px;">${m.cdBooksLeft === 0 ? "CD Ready ✓" : `${m.cdBooksLeft} CD Left (${m.booksLeft} tot)`}</span></td>
+                      <td class="num"><span class="badge ${m.equippedGear >= 6 ? "pass" : "muted"}" style="font-size:10px;">${m.equippedGear}/9</span></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ""}
+
+        <details class="clean-drawer" style="margin-bottom:8px;">
+          <summary><span>All Owned &amp; 1-Piece-Away UNM Templates (${dl.ownedTemplates.length} owned • ${dl.nearTemplates.length} near)</span><span class="badge info">9 Proven Comps Scanned</span></summary>
+          <div style="display:grid;gap:8px;margin-top:8px;">
+            ${[...dl.ownedTemplates, ...dl.nearTemplates].map(t => `
+              <div style="padding:8px 10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;font-size:12px;">
+                <div class="flex-between" style="flex-wrap:wrap;gap:6px;">
+                  <strong>${esc(t.name)}</strong>
+                  <span class="badge ${t.statusClass}" style="font-size:10px;">${esc(t.status)}</span>
+                </div>
+                <div class="muted-text" style="margin-top:3px;">${esc(t.expectedOutput)}</div>
+                ${t.missingRoles?.length ? `<div style="color:var(--status-warn);margin-top:3px;"><strong>Missing:</strong> ${esc(t.missingRoles.join(" • "))}</div>` : ""}
+              </div>
+            `).join("")}
+          </div>
+        </details>
+
+        <details class="clean-drawer" style="margin-bottom:0;">
+          <summary><span>UNM Stat Floors &amp; DeadwoodJedi Speed-Tune Traps (Never Equip!)</span><span class="badge warn">Guardrails</span></summary>
+          <div style="font-size:12px;display:grid;gap:6px;margin-top:8px;">
+            <div><strong>Boss Stat Floors:</strong> UNM 190 SPD / 250 ACC (70.273M) • NM 170 SPD / 195 ACC (39.166M) • Killable ≥3,500 DEF &amp; ≥42.5k HP • Wixwell ≥4,000 DEF + 1 Shield set (NOT Bolster).</div>
+            <ul class="starter-list" style="margin-top:4px;">
+              ${(dl.tuneTraps || []).map((tr, i) => `<li><span class="starter-num">${i + 1}</span><span>${esc(tr)}</span></li>`).join("")}
+            </ul>
+          </div>
+        </details>
+      `;
+    } else if (teamComposerTab === "hydra") {
+      bodyHtml = `
+        <div class="alert ${hy.phase.badgeClass === "pass" ? "pass" : hy.phase.badgeClass === "gold" ? "warn" : "info"}" style="margin-bottom:10px;">
+          <div class="alert-title">${esc(hy.phase.label)}</div>
+          <div class="alert-body">${esc(hy.phase.detail)}</div>
+        </div>
+
+        <div class="grid-3" style="gap:8px;margin-bottom:12px;">
+          ${(hy.headAudit || []).map(h => `
+            <div style="padding:8px 10px;background:var(--bg-root);border:1px solid ${h.covered ? "rgba(52,211,153,0.45)" : "rgba(251,191,36,0.55)"};border-radius:6px;font-size:11.5px;">
+              <div class="flex-between" style="gap:4px;">
+                <strong>${esc(h.head)}</strong>
+                <span class="badge ${h.covered ? "pass" : "warn"}" style="font-size:9.5px;">${h.covered ? "COVERED ✓" : "GAP"}</span>
+              </div>
+              <div class="muted-text" style="font-size:10.5px;margin-top:2px;">Need: <strong>${esc(h.counterLabel)}</strong></div>
+              <div style="font-size:10.5px;margin-top:3px;color:${h.covered ? "var(--status-pass)" : "var(--status-warn)"};">
+                ${h.covered ? esc(h.coveredBy.slice(0, 2).join(", ")) : "Missing in Built 6★ Team 1"}
+              </div>
+            </div>
+          `).join("")}
+        </div>
+
+        <div class="grid-2" style="gap:12px;margin-bottom:10px;">
+          <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;">
+            <div class="flex-between" style="margin-bottom:6px;">
+              <strong style="font-size:13px;">Best Built 6★ Hydra Team 1 (${hy.team1.length}/6 • ≥2 DPS)</strong>
+              <span class="badge ${hy.headsCoveredCount >= 5 ? "pass" : "gold"}" style="font-size:10px;">${hy.headsCoveredCount}/6 Heads Covered</span>
+            </div>
+            ${hy.team1.map(m => `
+              <div class="flex-between" style="padding:5px 0;border-bottom:1px solid rgba(38,50,72,0.5);font-size:12px;gap:6px;">
+                <div>
+                  <strong>${esc(m.name)}</strong> <span class="muted-text" style="font-size:11px;">• ${esc(m.role)}</span>
+                  ${m.coveredHeads?.length ? `<div class="muted-text" style="font-size:10.5px;">Counters: ${esc(m.coveredHeads.join(", "))}</div>` : ""}
+                </div>
+                <span class="badge ${m.equippedGear >= 6 ? "pass" : "muted"}" style="font-size:10px;">${m.equippedGear}/9</span>
+              </div>
+            `).join("")}
+          </div>
+
+          <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;">
+            <div class="flex-between" style="margin-bottom:6px;">
+              <strong style="font-size:13px;">Top Unbuilt Vault Upgrades for Team 1</strong>
+              <span class="badge info" style="font-size:10px;">Auto-Boosted in Advisor</span>
+            </div>
+            ${hy.vaultUpgrades.length === 0
+              ? `<div class="muted-text" style="font-size:12px;">Nothing needed — built 6★s already cover your available Hydra counters ✓</div>`
+              : hy.vaultUpgrades.map(u => `
+                <div style="padding:6px 0;border-bottom:1px solid rgba(38,50,72,0.5);font-size:12px;">
+                  <div class="flex-between" style="gap:6px;">
+                    <strong>${esc(u.name)}</strong>
+                    <span class="badge gold" style="font-size:10px;">${u.rank}★ Lvl ${u.level} • ${u.equippedGear}/9</span>
+                  </div>
+                  <div style="color:var(--status-pass);font-size:11px;margin-top:2px;">
+                    ${u.fixesHeads.length ? `Fixes Gap: ${esc(u.fixesHeads.join(" • "))}` : `Covers: ${esc(u.allHeads.join(", "))}`}
+                  </div>
+                </div>
+              `).join("")}
+          </div>
+        </div>
+
+        <details class="clean-drawer" style="margin-bottom:0;">
+          <summary><span>Hydra Clash Multipliers (Hard 20.4M = 40.8M Clash!) &amp; Post-Rebalance Rules</span><span class="badge muted">Doc 5 Rules</span></summary>
+          <div style="display:grid;gap:8px;margin-top:8px;font-size:12px;">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Difficulty</th><th>Top Chest</th><th>Clash Mult</th><th>Clash Pts at Top</th><th>Target Role</th></tr></thead>
+                <tbody>
+                  ${(hy.difficulties || []).map(d => `
+                    <tr class="${d.id === "hard" ? "highlight-row" : ""}">
+                      <td><strong>${esc(d.label)}</strong></td>
+                      <td class="num">${d.topChestM}M</td>
+                      <td class="num">${d.clashMult}×</td>
+                      <td class="num"><strong>${d.clashAtTopM}M</strong></td>
+                      <td class="muted-text">${esc(d.note)}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+            <ul class="starter-list">
+              ${(hy.rules || []).map((r, i) => `<li><span class="starter-num">${i + 1}</span><span>${esc(r)}</span></li>`).join("")}
+            </ul>
+          </div>
+        </details>
+      `;
+    } else if (teamComposerTab === "chimera") {
+      bodyHtml = `
+        <div class="alert ${ch.phase.badgeClass === "pass" ? "pass" : ch.phase.badgeClass === "gold" ? "warn" : "info"}" style="margin-bottom:10px;">
+          <div class="alert-title">${esc(ch.phase.label)}</div>
+          <div class="alert-body">${esc(ch.phase.detail)}</div>
+        </div>
+
+        <div class="grid-2" style="gap:8px;margin-bottom:12px;">
+          ${(ch.formAudit || []).map(f => `
+            <div style="padding:8px 10px;background:var(--bg-root);border:1px solid ${f.covered ? "rgba(52,211,153,0.45)" : "rgba(251,191,36,0.55)"};border-radius:6px;font-size:11.5px;">
+              <div class="flex-between" style="gap:4px;">
+                <strong>${esc(f.form)}</strong>
+                <span class="badge ${f.covered ? "pass" : "warn"}" style="font-size:9.5px;">${f.covered ? "COVERED ✓" : "GAP"}</span>
+              </div>
+              <div class="muted-text" style="font-size:10.5px;margin-top:2px;">${esc(f.mechanic)}</div>
+              <div style="font-size:10.5px;margin-top:3px;color:${f.covered ? "var(--status-pass)" : "var(--status-warn)"};">
+                ${f.covered ? `Covered by: ${esc(f.coveredBy.slice(0, 2).join(", "))}` : `Need: ${esc(f.counterLabel)}`}
+              </div>
+            </div>
+          `).join("")}
+        </div>
+
+        <div class="grid-2" style="gap:12px;margin-bottom:10px;">
+          <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;">
+            <div class="flex-between" style="margin-bottom:6px;">
+              <strong style="font-size:13px;">Best Built 6★ Chimera 5-Man Team</strong>
+              <span class="badge ${ch.formsCoveredCount >= 3 ? "pass" : "gold"}" style="font-size:10px;">${ch.formsCoveredCount}/4 Forms Covered</span>
+            </div>
+            ${ch.team.map(m => `
+              <div class="flex-between" style="padding:5px 0;border-bottom:1px solid rgba(38,50,72,0.5);font-size:12px;gap:6px;">
+                <div>
+                  <strong>${esc(m.name)}</strong> <span class="muted-text" style="font-size:11px;">• ${esc(m.role)}</span>
+                  ${m.formsCovered?.length ? `<div class="muted-text" style="font-size:10.5px;">Forms: ${esc(m.formsCovered.join(", "))}</div>` : ""}
+                </div>
+                <span class="badge ${m.equippedGear >= 6 ? "pass" : "muted"}" style="font-size:10px;">${m.equippedGear}/9</span>
+              </div>
+            `).join("")}
+          </div>
+
+          <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;">
+            <div class="flex-between" style="margin-bottom:6px;">
+              <strong style="font-size:13px;">Top Unbuilt Chimera Upgrades</strong>
+              <span class="badge info" style="font-size:10px;">Embrys / Trials</span>
+            </div>
+            ${ch.vaultUpgrades.length === 0
+              ? `<div class="muted-text" style="font-size:12px;">Built 6★ squad already covers your core Chimera forms ✓</div>`
+              : ch.vaultUpgrades.map(u => `
+                <div style="padding:6px 0;border-bottom:1px solid rgba(38,50,72,0.5);font-size:12px;">
+                  <div class="flex-between" style="gap:6px;">
+                    <strong>${esc(u.name)}</strong>
+                    <span class="badge gold" style="font-size:10px;">${u.rank}★ Lvl ${u.level} • ${u.equippedGear}/9</span>
+                  </div>
+                  <div style="color:var(--status-pass);font-size:11px;margin-top:2px;">
+                    ${u.fixesForms.length ? esc(u.fixesForms.join(" • ")) : "Strong Chimera kit upgrade"}
+                  </div>
+                </div>
+              `).join("")}
+          </div>
+        </div>
+
+        <details class="clean-drawer" style="margin-bottom:0;">
+          <summary><span>Chimera Difficulty Floors (Brutal 36.0M Embrys!), Savage Evolution Cliffs &amp; Patch 11.90 Relic Mercy</span><span class="badge void">Reference</span></summary>
+          <div style="display:grid;gap:8px;margin-top:8px;font-size:12px;">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Difficulty</th><th>Top Chest</th><th>Boss SPD / ACC / RES</th><th>Strategic Role</th></tr></thead>
+                <tbody>
+                  ${(ch.difficulties || []).map(d => `
+                    <tr class="${d.embrysBreakpoint || d.id === "unm" ? "highlight-row" : ""}">
+                      <td><strong>${esc(d.label)}</strong></td>
+                      <td class="num"><strong>${d.topChestM}M</strong></td>
+                      <td class="num mono">${d.spd} / ${d.acc} / ${d.res}</td>
+                      <td class="muted-text">${esc(d.note)}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+            ${(ch.endgameRules || []).map(r => `<div class="alert warn" style="margin:0;padding:7px 10px;"><div class="alert-body">${esc(r)}</div></div>`).join("")}
+          </div>
+        </details>
+      `;
+    } else {
+      bodyHtml = `
+        <div class="alert info" style="margin-bottom:10px;">
+          <div class="alert-title">Live Arena Area Bonus Routing (Doc 5 + Muse Priority)</div>
+          <div class="alert-body">Prioritize Hydra first (Ignore DEF, RES, ACC, SPD), then cheap Grade-1 FW Hard crests, then Cursed City — NEVER upgrade Demon Lord SPD mid-tune!</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Order</th><th>Area</th><th>Recommended Crests</th><th>Why</th></tr></thead>
+            <tbody>
+              ${(tc.liveArenaBonusPriority || []).map(row => `
+                <tr class="${row.order === 1 ? "highlight-row" : ""}">
+                  <td class="num"><span class="badge ${row.order === 4 ? "fail" : row.order === 1 ? "pass" : "info"}">#${row.order}</span></td>
+                  <td><strong>${esc(row.area)}</strong></td>
+                  <td style="font-size:12px;">${esc(row.focus)}</td>
+                  <td class="muted-text" style="font-size:12px;">${esc(row.why)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="card section-gap">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Best Activity Teams &amp; 5-Gate Master Progression Composer</h2>
+            <p class="card-subtitle">Current Focus: <strong>${esc(tc.activeGate?.title || "")}</strong> — auto-scans your full built + vault roster for UNM, Hydra &amp; Chimera</p>
+          </div>
+          <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm ${teamComposerTab === "unm" ? "btn-primary" : ""}" data-team-tab="unm">UNM Demon Lord</button>
+            <button class="btn btn-sm ${teamComposerTab === "hydra" ? "btn-primary" : ""}" data-team-tab="hydra">Hydra (${hy.headsCoveredCount}/6 Heads)</button>
+            <button class="btn btn-sm ${teamComposerTab === "chimera" ? "btn-primary" : ""}" data-team-tab="chimera">Chimera (${ch.formsCoveredCount}/4 Forms)</button>
+            <button class="btn btn-sm ${teamComposerTab === "bonuses" ? "btn-primary" : ""}" data-team-tab="bonuses">Area Bonuses</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px;margin-bottom:12px;">
+          ${(tc.gates || []).map(g => {
+            const isAct = tc.activeGate && tc.activeGate.gate === g.gate;
+            return `
+              <div style="padding:7px 9px;background:var(--bg-root);border:1px solid ${g.done ? "rgba(52,211,153,0.45)" : isAct ? "var(--accent-gold)" : "var(--border)"};border-radius:6px;font-size:11px;">
+                <div class="flex-between" style="gap:4px;">
+                  <strong>Gate ${g.gate}</strong>
+                  <span class="badge ${g.done ? "pass" : isAct ? "gold" : "muted"}" style="font-size:9px;">${esc(g.status)}</span>
+                </div>
+                <div style="font-weight:600;margin-top:3px;color:${g.done ? "var(--status-pass)" : "var(--text-primary)"};">${esc(g.title.replace(/^Gate \d+:\s*/, ""))}</div>
+                <div class="muted-text" style="font-size:10px;margin-top:2px;">${esc(g.summary)}</div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+
+        ${bodyHtml}
+      </div>
+    `;
+  })() : "";
+
   return `
     ${buildAdvisorHtml}
+    ${teamComposerHtml}
     ${roadmapAndBooksHtml ? `<div class="section-gap">${roadmapAndBooksHtml}</div>` : ""}
     <div class="card section-gap">
       <div class="card-header">
@@ -4086,6 +4390,14 @@ function bindViewEvents(plan) {
   if (selFilter) {
     selFilter.addEventListener("change", () => { rosterFilter = selFilter.value; render(); });
   }
+  // Best Activity Team Composer sub-tab switcher
+  document.querySelectorAll("[data-team-tab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      teamComposerTab = btn.dataset.teamTab || "unm";
+      render();
+    });
+  });
+
   // Build-Next Advisor interactive controls (Pin / Hide / Custom HellHades Rating)
   document.querySelectorAll("[data-bp-pin]").forEach(btn => {
     btn.addEventListener("click", async () => {

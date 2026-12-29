@@ -696,3 +696,216 @@ export const CHAMPION_META_BOOSTS = {
   "lady mikage": { hh: 5.0, boost: 19, areas: ["Hydra", "Chimera", "Fire Knight Hard", "Arena"], note: "S-tier Mythical fusion: Ally Attack + Buff Extend + Strip + Stun." },
   "armanz the magnificent": { hh: 5.0, boost: 19, areas: ["Arena", "Doom Tower", "Cursed City"], note: "Strongest crowd-control + TM steal champion in Raid." }
 };
+
+// =========================================================================
+// 5-GATE MASTER ROSTER WATERFALL & PROVEN ACTIVITY TEAM COMPOSERS
+// Grounded in Raid Champion Build Priority Guide (Doc 5) + Muse Framework
+// =========================================================================
+
+export const UNM_STAT_FLOORS = {
+  unm: { spd: 190, acc: 250, res: 225, topChestM: 70.273, label: "UNM Transcendent (70.273M)" },
+  nm:  { spd: 170, acc: 195, res: 170, topChestM: 39.166, label: "NM Ultimate (39.166M)" },
+  killable: { def: 3500, hp: 42500 },
+  wixwell:  { def: 4000, note: "1× standard Shield set (NOT Bolster!) + 4pc Reflex on Wixwell" },
+  economyRule: "2-Key UNM + 1-Key NM (+ 1-Key Brutal) captures 100% of Sacred Shards (~11.86/mo) & Legendary Tomes (~10.16/mo). Brutal/Hard drop 0% Sacreds & 0% Leggo Tomes — never burn Legendary Tomes forcing daily 1-key UNM for Hard loot! Instead, use Permanent Free Gear Removal for a ONE-TIME full-auto 70.273M+ run to permanently unlock UNM Quick Battle.",
+  tuneTraps: [
+    "NEVER equip Relentless, Reflex, Impulse, or Merciless on speed-tuned Block Damage / Unkillable enablers.",
+    "NEVER take Arcane Celerity, Rapid Response, Cycle of Magic, Timely Intervention, or Cycle of Revenge on tuners.",
+    "NO Lasting Gifts mastery on Demytha (desyncs buffs); NO Counterattack accessories/masteries on Pain Keeper.",
+    "Check Emic Trunkheart & Helicath A2 cooldowns before booking — over-booking breaks specific tunes.",
+    "NEVER upgrade Demon Lord Area Bonus SPD mid-tune — breaks True Speeds!"
+  ]
+};
+
+export const UNM_TEMPLATES = [
+  {
+    id: "wixwell-shield",
+    name: "Budget Wixwell Shield Growth",
+    tier: "1-Key UNM (Full Auto / QB Ready!)",
+    gearDifficulty: "Low (4,000+ DEF + 1 Shield set, NOT Bolster)",
+    qbReady: true,
+    requiredSlots: [
+      { role: "Shield Growth Anchor", names: ["wixwell"], minCount: 1 },
+      { role: "3-Turn Buff Extenders (×2)", names: ["valerie", "hellborn sprite", "anchorite", "godseeker aniri", "sandlashed survivor", "demytha", "demetra", "brogni", "corvis the corruptor", "krisk the ageless", "lady mikage"], kitFallback: ["buff_extend"], minCount: 2 }
+    ],
+    dpsSlots: 2,
+    speedSummary: "Wixwell ~205–220 SPD (4pc Reflex) • Extenders ~185–210 SPD • 1 Shield set (NOT Bolster) + 1–2 DPS (Geomancer / Poison / Burn).",
+    bookRule: "Book Wixwell A2/A3 & both Buff Extenders' 3-turn extension cooldowns first.",
+    expectedOutput: "1-Key UNM (75M–200M+ Full Auto) — Easiest F2P UNM Quick Battle unlock!"
+  },
+  {
+    id: "dem-warcaster",
+    name: "Dem-Warcaster Block Damage",
+    tier: "1–2 Key UNM (Affinity-Friendly w/ Cleanse)",
+    gearDifficulty: "Moderate (Demytha 274–290 SPD, Warcaster 245–265 SPD)",
+    qbReady: true,
+    requiredSlots: [
+      { role: "Block Damage + Extend", names: ["demytha"], minCount: 1 },
+      { role: "Block Damage Partner", names: ["warcaster", "roshcard the tower", "sir nicholas", "helicath", "alzgard"], minCount: 1 }
+    ],
+    dpsSlots: 3,
+    speedSummary: "Demytha 274–290 SPD • Warcaster 245–265 SPD • 3 DPS/Cleanse (e.g. Fayne/Geomancer/Fahrakin/Thor + Block Debuffs/Cleanser for Spirit).",
+    bookRule: "Demytha A3 (1-tome cooldown!) + A2 (3t) & Warcaster A3 (4t) MUST be booked before locking speeds. Skip Demytha A1!",
+    expectedOutput: "Comfortable 2-Key UNM → 1-Key UNM (70M+) once DPS gear/blessings scale. Also unlocks Iron Twins 13–15!"
+  },
+  {
+    id: "myth-heir-fu",
+    name: "Myth-Heir / Myth-Fu (2:1 or 3:1)",
+    tier: "1-Key UNM (Full Auto / Affinity-Friendly)",
+    gearDifficulty: "Moderate–High (Demytha 274–290 SPD, Seeker 185)",
+    qbReady: true,
+    requiredSlots: [
+      { role: "Block Damage", names: ["demytha"], minCount: 1 },
+      { role: "Cleanse + Inc SPD", names: ["heiress"], minCount: 1 },
+      { role: "TM Booster (2:1)", names: ["seeker"], minCount: 1 },
+      { role: "SPD Aura Lead", names: ["deacon armstrong", "fu-shan", "elva autumnborn", "high khatun"], minCount: 1 }
+    ],
+    dpsSlots: 1,
+    speedSummary: "Demytha 274–290 • Heiress 245–263 • Deacon/Fu-Shan 185–195 • Seeker 169–185 • 1 DPS (Fayne / Anax / Ninja / Turvold) 156–168.",
+    bookRule: "Demytha A3/A2, Seeker A2, Deacon A2/A3 & Heiress A2 must be booked for 3-turn/2-turn cycles.",
+    expectedOutput: "True 1-Key UNM (75M–115M+ Full Auto on all affinities when Force DPS protects Heiress on Spirit)."
+  },
+  {
+    id: "budget-myth-heir",
+    name: "Budget Myth-Heir (2× Pain Keeper)",
+    tier: "1–2 Key UNM",
+    gearDifficulty: "Low–Moderate (Rare-friendly)",
+    qbReady: true,
+    requiredSlots: [
+      { role: "Block Damage", names: ["demytha"], minCount: 1 },
+      { role: "Cleanse + Inc SPD", names: ["heiress"], minCount: 1 },
+      { role: "CD Reduction (×2)", names: ["pain keeper"], minCount: 2 }
+    ],
+    dpsSlots: 1,
+    speedSummary: "Demytha ~288 • Heiress ~261 • Pain Keeper #1 ~242 • Pain Keeper #2 ~238 • 1 DPS ~220 (NO Counterattack on Pain Keepers!).",
+    bookRule: "Book Demytha A3 + both Pain Keepers' A3 cooldowns.",
+    expectedOutput: "Reliable 2-Key UNM → 1-Key UNM with Toxic sets on Pain Keepers + strong DPS."
+  },
+  {
+    id: "slow-hellcat",
+    name: "Slow Hellcat (Helicath Solo BD)",
+    tier: "1–2 Key UNM",
+    gearDifficulty: "Very Low (Helicath 246–248, DPS 173–178!)",
+    qbReady: true,
+    requiredSlots: [
+      { role: "Solo Block Damage + Shield", names: ["helicath"], minCount: 1 },
+      { role: "3-Turn Block Debuffs / Cleanse", names: ["doompriest", "tuhanarak", "brogni", "sepulcher sentinel", "tatura rimehide", "elva autumnborn", "pythion", "cardiel", "demytha"], kitFallback: ["block_debuffs", "cleanse"], minCount: 1 }
+    ],
+    dpsSlots: 3,
+    speedSummary: "Helicath 246–248 • Block Debuffs/Doompriest 186 • 3 DPS 173–178 (easiest speed floor in Raid!).",
+    bookRule: "Book Helicath A3 to 4-turn cooldown (STOP before A2 hits 3-turn if tuning requires 4t A2!).",
+    expectedOutput: "1–2 Key UNM across all affinities with low gear pressure."
+  },
+  {
+    id: "heart-myth-eater",
+    name: "Heart Eater / MythEater",
+    tier: "1–2 Key UNM",
+    gearDifficulty: "Low–Moderate",
+    qbReady: true,
+    requiredSlots: [
+      { role: "Unkillable Anchor #1", names: ["maneater"], minCount: 1 },
+      { role: "Unkillable / BD Partner #2", names: ["emic trunkheart", "demytha"], minCount: 1 }
+    ],
+    dpsSlots: 3,
+    speedSummary: "Maneater ~286–288 (or 248 w/ Emic) • Demytha/Emic ~171–246 • 3 DPS 160–205.",
+    bookRule: "Book Maneater A3 & partner A3 cooldowns (check Emic A2 before fully booking).",
+    expectedOutput: "Easy 2-Key → 1-Key UNM with 3 full DPS slots."
+  },
+  {
+    id: "bateater",
+    name: "Bateater (2:1 Double Maneater)",
+    tier: "1-Key UNM (Classic)",
+    gearDifficulty: "Moderate (ME 265 / 240, Seeker 248)",
+    qbReady: true,
+    requiredSlots: [
+      { role: "Double Maneater (×2)", names: ["maneater"], minCount: 2 },
+      { role: "TM Booster", names: ["seeker"], minCount: 1 },
+      { role: "CD Reduction", names: ["pain keeper"], minCount: 1 }
+    ],
+    dpsSlots: 1,
+    speedSummary: "Fast ME 265 • Seeker 248 • Slow ME 240 • Pain Keeper 240 • 1 DPS 220 (NO CA on Pain Keeper).",
+    bookRule: "Book both Maneaters A3, Seeker A2 & Pain Keeper A3.",
+    expectedOutput: "Consistent 1-Key UNM (75M–95M+) on all affinities & difficulties."
+  },
+  {
+    id: "budget-maneater",
+    name: "Budget Maneater (Stun Target)",
+    tier: "2-Key UNM",
+    gearDifficulty: "Low (ME 240–241, PK 218–222)",
+    qbReady: false,
+    requiredSlots: [
+      { role: "Unkillable", names: ["maneater"], minCount: 1 },
+      { role: "CD Reduction", names: ["pain keeper"], minCount: 1 }
+    ],
+    dpsSlots: 3,
+    speedSummary: "Maneater 240–241 • Pain Keeper 218–222 • 2 DPS 175–178 • Slow Boi Stun Target 111–118 (highest HP, lowest DEF).",
+    bookRule: "Book Maneater A3 & Pain Keeper A3 cooldowns. Requires 2–3 manual setup turns (no Quick Battle until 1-key auto).",
+    expectedOutput: "Reliable 2-Key UNM + 1-Key NM (100% Sacred/Leggo Tome capture!)."
+  },
+  {
+    id: "double-ally-protect",
+    name: "Traditional Killable / Double Ally Protect",
+    tier: "2–3 Key UNM (1-Key NM)",
+    gearDifficulty: "Moderate (≥3,500 DEF, ≥42.5k HP, 250 ACC)",
+    qbReady: true,
+    requiredSlots: [
+      { role: "Ally Protect / Heavy Mitigation", names: ["toragi the frog", "skullcrusher", "kyoku", "tyrant ixilimor", "jareg", "visix the unbound", "rearguard sergeant", "miscreated monster", "sandlashed survivor", "pelops the victor", "dorothy gale"], kitFallback: ["ally_protect", "shield"], minCount: 1 },
+      { role: "50% Decrease ATK", names: ["toragi the frog", "sepulcher sentinel", "jareg", "venomage", "tayrel", "fayne", "mavara the web diviner", "rector drath"], kitFallback: ["dec_atk"], minCount: 1 }
+    ],
+    dpsSlots: 3,
+    speedSummary: "191–209 SPD band (1:1) • ≥3,500 DEF & ≥42.5k–45k HP • 250 ACC on debuffers • Leech/Lifesteal + Warmaster/Giant Slayer.",
+    bookRule: "Book 3-turn Ally Protect & 100% uptime Decrease ATK first.",
+    expectedOutput: "1-Key NM + 2-Key UNM (matches your proven Mavara / Dorothy / Pelops / Kael / Fahrakin core!)."
+  }
+];
+
+export const HYDRA_DIFFICULTIES = [
+  { id: "normal",    label: "Normal",    topChestM: 6.66,  clashMult: 1, clashAtTopM: 6.66,  note: "Pre-Mithrala farm floor (never overkill past 6.66M before Mithrala!)" },
+  { id: "hard",      label: "Hard",      topChestM: 20.4,  clashMult: 2, clashAtTopM: 40.8,  note: "KEY GATE 4 TARGET: 1-Key Hard = 40.8M Clash pts (clears 35M Hydra Clash floor + Hard QB!)" },
+  { id: "brutal",    label: "Brutal",    topChestM: 29.4,  clashMult: 3, clashAtTopM: 88.2,  note: "Graduate Team 1 here after Hard is locked (88.2M Clash pts/key)" },
+  { id: "nightmare", label: "Nightmare", topChestM: 36.6,  clashMult: 4, clashAtTopM: 146.4, note: "Endgame Team 1 ceiling (146.4M Clash pts/key toward 1.2B Personal Milestone)" }
+];
+
+export const HYDRA_SIX_HEADS = [
+  { id: "decay",     head: "Head of Decay",     threat: "Cleanses all Hydra debuffs + 100% Life Barrier", counterLabel: "Provoke",                tags: ["provoke"],                         names: ["visix the unbound", "wixwell", "husk", "bivald of the thorn", "krisk the ageless", "dhukk the pierced", "seeker", "maulie tankard", "archmage hellmut", "harima", "ukko"], critical: true },
+  { id: "mischief",  head: "Head of Mischief",  threat: "Steals & spreads buffs + 75% AoE redirect",      counterLabel: "Block Buffs + Hex",      tags: ["block_buffs", "hex"],              names: ["uugo", "stonebound thisbe", "mithrala lifebane", "sun wukong", "mighty ukko", "michinaki", "akemtum", "archbishop pinthroy", "deliana"], critical: true },
+  { id: "blight",    head: "Head of Blight",    threat: "Poison Cloud blocks non-burn crits",             counterLabel: "Block Buffs / AoE Burn", tags: ["block_buffs", "aoe_hp_burn", "hp_burn"], names: ["uugo", "stonebound thisbe", "artak", "mordecai", "drexthar bloodtwin", "geomancer", "ninja", "fahrakin the fat", "sun wukong"], critical: true },
+  { id: "torment",   head: "Head of Torment",   threat: "True Fear counterattack when hit",               counterLabel: "Perfect Veil / Shamael / Cleanse", tags: ["veil", "cleanse", "block_debuffs"], names: ["inquisitor shamael", "shamael", "rector drath", "duchess lilitu", "elva autumnborn", "pythion", "mithrala lifebane", "tatura rimehide", "mavara the web diviner"], critical: true },
+  { id: "wrath",     head: "Head of Wrath",     threat: "Massive Vengeance AoE nuke at 15 hits",          counterLabel: "50% Dec ATK + Revive",   tags: ["dec_atk", "revive"],               names: ["rector drath", "tagoar", "duchess lilitu", "pythion", "elva autumnborn", "dorothy gale", "stag knight", "stonebound thisbe", "artak", "visix the unbound"], critical: true },
+  { id: "suffering", head: "Head of Suffering", threat: "Reflects dmg + Shields/Ally Protect",            counterLabel: "Dec SPD + Dual DPS",     tags: ["dec_spd", "aoe_dec_def", "enemy_max_hp", "aoe_nuke"], names: ["thor faehammer", "gnut", "husk", "royal guard", "stag knight", "visix the unbound", "deacon armstrong", "ninja", "whisper", "pelops the victor"], critical: false }
+];
+
+export const HYDRA_POST_REBALANCE_RULES = [
+  "1,000-turn hard cap & 2× Neck HP damage cap — build steady multi-DPS throughput, not stalled infinite loops.",
+  "Taunt NO LONGER blocks Devour, and Digestion HP scales steeply — NEVER run a single-DPS team (always bring 2 DPS!).",
+  "Regrown heads gain 100% DR Serpent's Will — save AoE nukes until shields/DR drop or lean on HP Burn / Hex / Ignore DEF.",
+  "Pre-Mithrala: Spread 3 keys for 4–6 doubled chests/wk (never overkill Normal). Post-Mithrala: Funnel best 6 into Team 1 → 1-Key Hard (20.4M = 40.8M Clash) → Brutal → NM!"
+];
+
+export const CHIMERA_DIFFICULTIES = [
+  { id: "easy",      label: "Easy",            topChestM: 4.15,  spd: 150, acc: 150, res: 100, embrysBreakpoint: false, note: "Early Clan Gold + starter Relic mats (unlocks Lvl 33)" },
+  { id: "normal",    label: "Normal",          topChestM: 9.75,  spd: 175, acc: 200, res: 150, embrysBreakpoint: false, note: "Early progression chest" },
+  { id: "hard",      label: "Hard",            topChestM: 20.5,  spd: 210, acc: 260, res: 250, embrysBreakpoint: false, note: "Stepping stone before Brutal Embrys farm" },
+  { id: "brutal",    label: "Brutal",          topChestM: 36.0,  spd: 245, acc: 330, res: 350, embrysBreakpoint: true,  note: "GATE 3 EMBRYS BREAKPOINT: 2× Brutal Master Chest (36.0M+) = deterministic 1–2 Embrys frags/chest!" },
+  { id: "nightmare", label: "Nightmare",       topChestM: 84.0,  spd: 275, acc: 400, res: 450, embrysBreakpoint: false, note: "Strong Mythical/Leggo Relic mats pre-UNM" },
+  { id: "unm",       label: "Ultra-Nightmare", topChestM: 112.5, spd: 305, acc: 475, res: 550, embrysBreakpoint: false, note: "GATE 5 ENDGAME: Run BOTH weekly keys on UNM purely for Trial chains with Mythical Ocular Masses (up to 25/key) + 3★/4★ Basalt!" }
+];
+
+export const CHIMERA_FORMS = [
+  { id: "ultimate", form: "Ultimate Form", mechanic: "-10% dmg per unbuffed champ; gains Savage Evolution every 3 Trials!", counterLabel: "50% Dec ATK + Block Buffs + Team Buffs", tags: ["dec_atk", "block_buffs", "inc_spd", "shield"] },
+  { id: "ram",      form: "Ram Form",      mechanic: "Duel targets LOWEST C.DMG champ; A2 AoE Stuns low-RES squads.",       counterLabel: "Fear / True Fear A1 (lowest C.DMG) + RES / Block Debuffs", tags: ["block_debuffs", "cleanse", "fear", "revive"] },
+  { id: "lion",     form: "Lion Form",     mechanic: "Hunter's Gaze targets HIGHEST DEF champ (5× Reflect / Pain Link!).",  counterLabel: "High-HP Tank (NOT Reviver!) + Leech / Heal / Reflect", tags: ["leech", "heal", "shield", "ally_protect"] },
+  { id: "viper",    form: "Viper Form",    mechanic: "100% Heal Reduction + Necrosis punishes deaths; vulnerable to Block Active Skills.", counterLabel: "Cleanse + Shield + Revive / Block Active Skills", tags: ["cleanse", "shield", "revive", "skill_lockout"] }
+];
+
+export const CHIMERA_ENDGAME_RULES = [
+  "Savage Evolution Cliffs: Every 3 Trials empowers Ultimate Form (7–9 ignores 25% DEF • 13–15 ignores Ally Protect • 22–24 ignores Shields • 25–27 ignores 100% DEF!). Skip lethal filler trials — target only chains holding Mythical Ocular Masses & Basalt!",
+  "Patch 11.90 Relic Mercy Rule: ALWAYS craft pure 4-slot Mythical materials (100/craft → 20% base, guaranteed Mythical at 18th craft / 1,700 mats; guaranteed group Relic at 8th / 700 mats). Mixing even ONE lower-rarity slot voids BOTH mercy counters!"
+];
+
+export const LIVE_ARENA_BONUS_PRIORITY = [
+  { order: 1, area: "Hydra", focus: "Ignore DEF → RES → ACC → SPD to Lv 6, then Ignore DEF to Lv 10", why: "Highest recurring Mythical/Stoneskin/Protection & 1.2B Clash milestone ROI." },
+  { order: 2, area: "Faction Wars Hard", focus: "Cheap Grade 1 Bronze/Silver Crests (SPD / ACC / Ignore DEF)", why: "Unlocks 6★ Glyphs & Mythical Relic materials for minimal crest cost." },
+  { order: 3, area: "Cursed City (Sintranos)", focus: "ACC / RES / SPD on tough Hard Soulcross stages", why: "Unlocks Merciless/Supersonic gear, Remnants & Mythical Relic mats." },
+  { order: 4, area: "Demon Lord (WARNING!)", focus: "ACC only if needed — NEVER upgrade SPD mid-tune!", why: "Demon Lord SPD upgrades permanently alter True Speeds and break Unkillable/Block Damage tunes (and UNM only has 1,520 DEF!)." }
+];

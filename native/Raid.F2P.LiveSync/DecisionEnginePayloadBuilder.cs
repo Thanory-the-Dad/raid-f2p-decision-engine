@@ -124,6 +124,7 @@ public static class DecisionEnginePayloadBuilder
                 vault_type = h.InBathhouse ? "Reserve Vault" : (h.InStorage ? "Master Vault" : "Roster"),
                 masteries_done = masteriesDone,
                 mastery_count = h.MasteryCount,
+                equipped_gear_count = h.EquippedGearCount,
                 books_invested = h.BooksInvested,
                 books_total = h.BooksTotal,
                 books_left = booksLeft,
