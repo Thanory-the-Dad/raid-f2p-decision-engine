@@ -426,6 +426,16 @@ class RaidHandler(BaseHTTPRequestHandler):
             self._send_bytes(200, text.encode("utf-8"), "text/yaml; charset=utf-8")
             return
 
+        if path == "/api/accounts":
+            db = load_db()
+            prof_name = (db.get("meta") or {}).get("profile_name") or "Linux Mint Server"
+            self._send_json(200, {
+                "ok": True,
+                "active_id": "default",
+                "accounts": [{"id": "default", "name": prof_name, "active": True}],
+            })
+            return
+
         if path == "/api/sync/mcp-status":
             db = load_db()
             last_src = (db.get("meta") or {}).get("last_sync_source", "")
@@ -588,11 +598,17 @@ class RaidHandler(BaseHTTPRequestHandler):
                         db["account_snapshot"].setdefault("manual_bank_verified", {})["inbox"] = True
 
                 source_label = payload.get("source_label") or "Windows Push Agent (Live MCP)"
-                is_gestal_push = ("all" in source_label.lower()) or ("gestal" in source_label.lower()) or ("manual sync" in source_label.lower())
+                low_src = source_label.lower()
+                is_gestal_push = ("all" in low_src) or ("gestal" in low_src) or ("manual sync" in low_src) or ("direct" in low_src) or ("mirror" in low_src)
 
                 for top_key in ("calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions", "build_candidates", "mcp_schema_probe"):
                     if top_key in pushed_db and pushed_db[top_key]:
                         db[top_key] = pushed_db[top_key]
+
+                # Sync optional strategy overrides from Windows if sent and present
+                for strat_key in ("build_priority_overrides", "account_roadmap", "book_roi_queue", "locked_teams", "speed_locks", "mission_holds"):
+                    if strat_key in pushed_db and pushed_db[strat_key] and not db.get(strat_key):
+                        db[strat_key] = pushed_db[strat_key]
 
                 # Only refresh roster_champions when Gestal actually ran (or if roster is empty),
                 # and ALWAYS preserve user manual overrides (masteries_done / has_bloodshield).

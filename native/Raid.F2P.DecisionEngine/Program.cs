@@ -31,6 +31,8 @@ internal static class Program
     private static string? GameInitError;
     private static DateTime? LastLiveSyncUtc;
     private static string LastSyncNote = "Waiting for Raid.exe...";
+    private static DateTime? LastMirrorUtc;
+    private static string LastMirrorNote = "Not configured";
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
 
     private static async Task<int> Main(string[] args)
@@ -429,21 +431,10 @@ internal static class Program
             LastSyncNote = $"Live Direct Sync OK — {snap.AccountName} Lvl {snap.AccountLevel} | {energy}/{cap} E | {snap.Heroes.Count} champs | Rem {remnants}/100 | Prisms {prisms} | Q: D {qDailyDone}/{qDailyTot} A {qAdvDone}/{qAdvTot}{cbTag}";
             Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {LastSyncNote}");
 
-            // Optional mirror push to Linux Mint 24/7 server
-            if (!string.IsNullOrEmpty(LinuxPushUrl))
-            {
-                try
-                {
-                    using var req = new HttpRequestMessage(HttpMethod.Post, LinuxPushUrl)
-                    {
-                        Content = new StringContent(payloadObj.ToString(Formatting.None), Encoding.UTF8, "application/json")
-                    };
-                    if (!string.IsNullOrEmpty(LinuxPushToken))
-                        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", LinuxPushToken);
-                    await SharedHttp.SendAsync(req);
-                }
-                catch { }
-            }
+            // Optional mirror push to Linux Mint 24/7 server (reads CLI flags OR saved settings.linux_push_url)
+            var (mUrl, mTok) = GetMirrorConfig(db);
+            if (!string.IsNullOrEmpty(mUrl))
+                await PushMirrorAsync(mUrl, mTok, payloadObj);
 
             return (true, LastSyncNote);
         }
@@ -452,6 +443,54 @@ internal static class Program
             LastSyncNote = $"Live sync waiting: {ex.Message}";
             Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {LastSyncNote}");
             return (false, LastSyncNote);
+        }
+    }
+
+    private static (string Url, string Token) GetMirrorConfig(JObject db)
+    {
+        string rawUrl = !string.IsNullOrWhiteSpace(LinuxPushUrl)
+            ? LinuxPushUrl.Trim()
+            : (db["settings"]?.Value<string>("linux_push_url")?.Trim() ?? "");
+        string rawTok = !string.IsNullOrWhiteSpace(LinuxPushToken)
+            ? LinuxPushToken.Trim()
+            : (db["settings"]?.Value<string>("linux_push_token")?.Trim() ?? "");
+        if (string.IsNullOrWhiteSpace(rawUrl)) return ("", "");
+        if (!rawUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !rawUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            rawUrl = "http://" + rawUrl;
+        rawUrl = rawUrl.TrimEnd('/');
+        if (!rawUrl.EndsWith("/api/sync/push", StringComparison.OrdinalIgnoreCase))
+            rawUrl += "/api/sync/push";
+        return (rawUrl, rawTok);
+    }
+
+    private static async Task<(bool Ok, string Message)> PushMirrorAsync(string mirrorUrl, string mirrorToken, JObject payloadObj)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, mirrorUrl)
+            {
+                Content = new StringContent(payloadObj.ToString(Formatting.None), Encoding.UTF8, "application/json")
+            };
+            if (!string.IsNullOrEmpty(mirrorToken))
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", mirrorToken);
+            using var res = await SharedHttp.SendAsync(req);
+            if (res.IsSuccessStatusCode)
+            {
+                LastMirrorUtc = DateTime.UtcNow;
+                LastMirrorNote = $"Mirrored OK → {mirrorUrl}";
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {LastMirrorNote}");
+                return (true, LastMirrorNote);
+            }
+            string body = await res.Content.ReadAsStringAsync();
+            LastMirrorNote = $"Mirror HTTP {(int)res.StatusCode}: {(string.IsNullOrWhiteSpace(body) ? res.ReasonPhrase : body.Trim())}";
+            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {LastMirrorNote}");
+            return (false, LastMirrorNote);
+        }
+        catch (Exception ex)
+        {
+            LastMirrorNote = $"Mirror unreachable ({ex.Message})";
+            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {LastMirrorNote}");
+            return (false, LastMirrorNote);
         }
     }
 
@@ -539,6 +578,8 @@ internal static class Program
                         gestal_configured = false,
                         last_live_sync_utc = LastLiveSyncUtc?.ToString("o"),
                         last_sync_note = LastSyncNote,
+                        last_mirror_utc = LastMirrorUtc?.ToString("o"),
+                        last_mirror_note = LastMirrorNote,
                     });
                     return;
                 }
@@ -684,6 +725,25 @@ internal static class Program
                     string targetId = reqObj.Value<string>("id") ?? "default";
                     SelectAccountPaths(targetId);
                     await WriteJsonAsync(resp, 200, new { ok = true, active_id = ActiveAccountId, db = LoadDb(), accounts = ListAccounts() });
+                    return;
+                }
+
+                if (path == "/api/sync/mirror-now")
+                {
+                    var db = LoadDb();
+                    var (mUrl, mTok) = GetMirrorConfig(db);
+                    if (string.IsNullOrEmpty(mUrl))
+                    {
+                        await WriteJsonAsync(resp, 400, new { ok = false, message = "Enter your Linux Mint server URL first (e.g. http://192.168.0.12:8765)." });
+                        return;
+                    }
+                    var mirrorPayload = new JObject
+                    {
+                        ["source_label"] = "Direct Raid 12.x Live Mirror",
+                        ["db"] = db,
+                    };
+                    var (mOk, mMsg) = await PushMirrorAsync(mUrl, mTok, mirrorPayload);
+                    await WriteJsonAsync(resp, mOk ? 200 : 502, new { ok = mOk, message = mMsg, last_mirror_utc = LastMirrorUtc?.ToString("o") });
                     return;
                 }
 

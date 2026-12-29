@@ -3825,6 +3825,35 @@ function renderSyncHub(plan) {
     <div class="card" style="margin-bottom:16px;">
       <div class="card-header">
         <div>
+          <h2 class="card-title">Mobile / Linux Mint 24/7 Mirror Sync</h2>
+          <p class="card-subtitle">Automatically mirrors every live Windows Raid sync to your always-on Linux Mint PC so you can view &amp; update from your phone anywhere via Wi-Fi or Tailscale!</p>
+        </div>
+        <span class="badge ${store.db.settings?.linux_push_url ? (mcpStatus.last_mirror_utc ? "pass" : "info") : "muted"}">
+          ${store.db.settings?.linux_push_url ? (mcpStatus.last_mirror_utc ? "MIRROR ACTIVE ✓" : "CONFIGURED") : "NOT CONFIGURED"}
+        </span>
+      </div>
+      <div class="form-grid" style="grid-template-columns:2fr 2fr auto;gap:10px;align-items:end;">
+        <div class="field">
+          <label>Linux Mint Server URL</label>
+          <input type="text" id="inp-mirror-url" value="${esc(store.db.settings?.linux_push_url || "")}" placeholder="http://192.168.0.12:8765" />
+        </div>
+        <div class="field">
+          <label>Sync Token (from <code>data/linux_sync_token.local.txt</code> on Mint)</label>
+          <input type="password" id="inp-mirror-token" value="${esc(store.db.settings?.linux_push_token || "")}" placeholder="Paste token from Mint" />
+        </div>
+        <div class="field">
+          <button class="btn btn-primary" id="btn-save-mirror" style="width:100%;">Save &amp; Mirror Now</button>
+        </div>
+      </div>
+      <div class="muted-text" style="font-size:12px;margin-top:8px;">
+        ${mcpStatus.last_mirror_note ? `<strong>Status:</strong> ${esc(mcpStatus.last_mirror_note)} • ` : ""}
+        <strong>On your phone:</strong> On home Wi-Fi open <code>http://192.168.0.12:8765</code>. Away on 5G, install free <strong>Tailscale</strong> on Mint + your phone and bookmark your Mint Tailscale IP (<code>http://100.x.y.z:8765</code>) to your Home Screen!
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header">
+        <div>
           <h2 class="card-title">Profile Backup, Transfer &amp; Direct Live Sync</h2>
           <p class="card-subtitle">Export your strategy profile (.json) to back up or transfer between PCs, or import a saved profile anytime</p>
         </div>
@@ -4891,6 +4920,32 @@ function bindViewEvents(plan) {
   if (inpDt && inpGh) {
     inpDt.addEventListener("change", () => { dungeonCalcDtPts = Math.max(100, Number(inpDt.value) || 2250); render(); });
     inpGh.addEventListener("change", () => { dungeonCalcGhPts = Math.max(100, Number(inpGh.value) || 3700); render(); });
+  }
+
+  const btnSaveMirror = $("#btn-save-mirror");
+  if (btnSaveMirror) {
+    btnSaveMirror.addEventListener("click", async () => {
+      const url = ($("#inp-mirror-url")?.value || "").trim();
+      const tok = ($("#inp-mirror-token")?.value || "").trim();
+      store.db.settings = store.db.settings || {};
+      store.db.settings.linux_push_url = url;
+      store.db.settings.linux_push_token = tok;
+      await store.save(store.db);
+      if (!url) {
+        render();
+        return showToast("Cleared Linux Mint mirror URL.");
+      }
+      showToast("Testing mirror push to Linux Mint...");
+      try {
+        const res = await fetch("/api/sync/mirror-now", { method: "POST" });
+        const data = await res.json();
+        mcpStatus = { ...mcpStatus, ...(await store.getMcpStatus()) };
+        render();
+        showToast(data.ok ? `Mirrored to Linux Mint! (${data.message})` : `Mirror failed: ${data.message || "Check Mint server & token"}`);
+      } catch (err) {
+        showToast(`Mirror error: ${err.message}`);
+      }
+    });
   }
 
   // Progression Profile Save
