@@ -130,9 +130,13 @@ public static class DecisionEnginePayloadBuilder
                 books_left = booksLeft,
                 booked_pct = bookedPct,
                 cooldown_books_left = h.CooldownBooksLeft,
+                a2_cd_left = h.A2CooldownLeft,
+                a3_cd_left = h.A3CooldownLeft,
+                skill_cd_details = h.SkillCdDetails,
                 has_aura = h.HasAura,
                 kit_tags = h.KitTags,
                 multipliers = h.Multipliers,
+                raw_skill_effects = h.RawSkillEffects,
                 role_tags = tags.Distinct().ToList(),
             };
         }
@@ -303,7 +307,8 @@ public static class DecisionEnginePayloadBuilder
 
         static (string ChestName, long TopThreshold, bool TopUnlocked, long ToTop) EvalChimeraChest(int diffId, long dmg)
         {
-            long topReq = diffId switch { 6 => 115_000_000, 5 => 65_000_000, 4 => 35_500_000, 3 => 19_400_000, 2 => 9_400_000, _ => 4_200_000 };
+            // Aligned with CHIMERA_DIFFICULTIES in constants.js (Doc 5 verified thresholds!)
+            long topReq = diffId switch { 6 => 112_500_000, 5 => 84_000_000, 4 => 36_000_000, 3 => 20_500_000, 2 => 9_750_000, _ => 4_150_000 };
             string chest = dmg >= topReq ? "Top Chest" : dmg >= topReq / 2 ? "Mid Chest" : dmg > 0 ? "Starter Chest" : "None";
             return (chest, topReq, dmg >= topReq, Math.Max(0, topReq - dmg));
         }

@@ -455,9 +455,13 @@ public sealed class LiveHeroEntry
     public int BooksInvested { get; set; }
     public int BooksTotal { get; set; }
     public int CooldownBooksLeft { get; set; }
+    public int A2CooldownLeft { get; set; }
+    public int A3CooldownLeft { get; set; }
+    public List<string> SkillCdDetails { get; set; } = new();
     public bool HasAura { get; set; }
     public List<string> KitTags { get; set; } = new();
     public List<string> Multipliers { get; set; } = new();
+    public List<string> RawSkillEffects { get; set; } = new();
 }
 
 public sealed class LiveQuestRewardInfo
@@ -737,12 +741,31 @@ public static class RaidLiveExtractor
 
                     // All champions in Inventory, Master Vault & Reserve Vault (with cached live kit & multipliers per HeroType!)
                     var heroMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(heroData + off.UserHeroData_HeroById), 3000);
-                    var typeCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction, int Element, int Role, bool HasAura, List<string> KitTags, List<string> Multipliers)>();
+                    var typeCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction, int Element, int Role, bool HasAura, List<string> KitTags, List<string> Multipliers, List<string> RawEffects)>();
 
-                    (List<string> KitTags, List<string> Multipliers) ReadHeroTypeKit(ulong heroTypePtr, List<ulong> formPtrs, int heroRole)
+                    static bool IsStrongAoeNukeFormula(string mf, int heroRole)
+                    {
+                        // HeroRole: 0=Attack, 1=Defense, 2=HP, 3=Support
+                        if (heroRole == 0) return true;
+                        if (string.IsNullOrWhiteSpace(mf)) return false;
+                        if (mf.Contains("TRG_HP", StringComparison.OrdinalIgnoreCase)) return true;
+                        var mHp = System.Text.RegularExpressions.Regex.Match(mf, @"([0-9]+(?:\.[0-9]+)?)\s*\*\s*HP", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        if (mHp.Success && double.TryParse(mHp.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double hpC) && hpC >= 0.18)
+                            return true;
+                        var mDef = System.Text.RegularExpressions.Regex.Match(mf, @"([0-9]+(?:\.[0-9]+)?)\s*\*\s*DEF", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        if (mDef.Success && double.TryParse(mDef.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double defC) && defC >= 3.2)
+                            return true;
+                        var mAtk = System.Text.RegularExpressions.Regex.Match(mf, @"([0-9]+(?:\.[0-9]+)?)\s*\*\s*ATK", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        if (mAtk.Success && double.TryParse(mAtk.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double atkC) && atkC >= 3.4)
+                            return true;
+                        return false;
+                    }
+
+                    (List<string> KitTags, List<string> Multipliers, List<string> RawEffects) ReadHeroTypeKit(ulong heroTypePtr, List<ulong> formPtrs, int heroRole)
                     {
                         var tags = new HashSet<string>(StringComparer.Ordinal);
                         var mults = new List<string>();
+                        var rawEffects = new List<string>();
                         var skillPtrs = new List<ulong>();
 
                         // Primary: read SkillTypeIds from HeroType.Forms (always populated) and resolve via StaticSkillData!
@@ -763,37 +786,47 @@ public static class RaidLiveExtractor
                             skillPtrs.AddRange(mem.ReadListPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_AllSkillTypes), 12));
                         }
 
-                        if (skillPtrs.Count == 0) return (new List<string>(), mults);
+                        if (skillPtrs.Count == 0) return (new List<string>(), mults, rawEffects);
 
-                        void AddStatusTag(int seId, bool aoeEnemy)
+                        void AddStatusTag(int seId, bool aoeEnemy, bool allAllies, bool selfOnly, bool singleAlly)
                         {
                             switch (seId)
                             {
                                 case 10: case 20: case 30: tags.Add("crowd_control"); break;
                                 case 40: tags.Add("provoke"); break;
-                                case 50: tags.Add("counterattack"); break;
-                                case 60: tags.Add("block_damage"); break;
+                                case 50: tags.Add(allAllies ? "counterattack" : "self_counterattack"); break;
+                                case 60:
+                                    tags.Add(allAllies ? "block_damage" : (selfOnly ? "self_block_damage" : "single_block_damage"));
+                                    break;
                                 case 70: case 71: tags.Add("block_heal"); break;
                                 case 80: case 81: tags.Add("poison"); break;
-                                case 90: case 91: tags.Add("heal"); break; // Continuous Heal
-                                case 100: tags.Add("block_debuffs"); break;
-                                case 110: tags.Add("block_buffs"); break;
-                                case 120: case 121: tags.Add("inc_atk"); break;
+                                case 90: case 91:
+                                    tags.Add(selfOnly ? "self_heal" : "heal"); // Continuous Heal
+                                    break;
+                                case 100:
+                                    tags.Add(allAllies ? "block_debuffs" : (selfOnly ? "self_block_debuffs" : "single_block_debuffs"));
+                                    break;
+                                case 110:
+                                    tags.Add(aoeEnemy ? "block_buffs" : "single_block_buffs");
+                                    break;
+                                case 120: case 121: if (!selfOnly) tags.Add("inc_atk"); break;
                                 case 130: case 131: tags.Add("dec_atk"); break;
-                                case 140: case 141: tags.Add("inc_def"); break;
+                                case 140: case 141: if (!selfOnly) tags.Add("inc_def"); break;
                                 case 150: case 151:
                                     if (aoeEnemy) tags.Add("aoe_dec_def");
                                     tags.Add("dec_def");
                                     break;
-                                case 160: case 161: tags.Add("inc_spd"); break;
+                                case 160: case 161: if (allAllies) tags.Add("inc_spd"); break;
                                 case 170: case 171: tags.Add("dec_spd"); break;
-                                case 220: case 221: tags.Add("inc_acc"); break;
+                                case 220: case 221: if (!selfOnly) tags.Add("inc_acc"); break;
                                 case 230: case 231: tags.Add("dec_acc"); break;
-                                case 280: tags.Add("shield"); break;
+                                case 280: tags.Add(allAllies ? "shield" : (selfOnly ? "self_shield" : "single_shield")); break;
                                 case 290: tags.Add("skill_lockout"); break;
-                                case 300: tags.Add("revive_on_death"); break;
-                                case 310: case 311: tags.Add("ally_protect"); break;
-                                case 320: tags.Add("unkillable"); break;
+                                case 300: tags.Add(selfOnly ? "self_revive" : "revive_on_death"); break;
+                                case 310: case 311: tags.Add(allAllies ? "ally_protect" : "single_ally_protect"); break;
+                                case 320:
+                                    tags.Add(allAllies ? "unkillable" : (selfOnly ? "self_unkillable" : "single_unkillable"));
+                                    break;
                                 case 350: case 351: tags.Add("weaken"); break;
                                 case 360: tags.Add("block_revive"); break;
                                 case 410: case 411: tags.Add("reflect_dmg"); break;
@@ -803,146 +836,203 @@ public static class RaidLiveExtractor
                                     if (aoeEnemy) tags.Add("aoe_hp_burn");
                                     tags.Add("hp_burn");
                                     break;
-                                case 480: case 481: tags.Add("veil"); break; // Veil & Perfect Veil
-                                case 490: case 491: tags.Add("fear"); break; // Fear & True Fear
+                                case 480: case 481:
+                                    // Self-only Veil (e.g. Dirandil) is NOT team Torment protection!
+                                    tags.Add(selfOnly ? "self_veil" : "veil");
+                                    break;
+                                case 490: case 491: tags.Add("fear"); break;
                                 case 500: case 501: tags.Add("poison_sens"); break;
-                                case 510: case 511: tags.Add("strengthen"); break;
-                                case 710: case 711: tags.Add("inc_res"); break;
+                                case 510: case 511: if (!selfOnly) tags.Add("strengthen"); break;
+                                case 710: case 711: if (!selfOnly) tags.Add("inc_res"); break;
                                 case 720: case 721: tags.Add("dec_res"); break;
                             }
                         }
 
                         try
                         {
+                            int skIdx = 0;
                             foreach (ulong stPtr in skillPtrs)
                             {
-                                // SkillTargets: ONLY AllEnemies (6) is AoE! AliveEnemies (2) is single-target!
-                                bool skillIsAoeEnemy = false;
+                                skIdx++;
+                                // SkillTargets: 0=Producer, 1=AliveAllies(single), 2=AliveEnemies(single), 3=DeadAllies, 5=AllAllies, 6=AllEnemies, 7=AliveAlliesExceptProducer, 9=AllAlliesExceptProducer, 10=AliveHeroes, 11=DeadAlliesIncludeBlockRevive
+                                bool hasT = false;
+                                int tVal = -1;
                                 if (off.SkillType_Targets > 0)
                                 {
-                                    bool hasT = mem.ReadBool(stPtr + off.SkillType_Targets);
-                                    int tVal = mem.ReadInt32(stPtr + off.SkillType_Targets + 4);
-                                    if (hasT && tVal == 6) skillIsAoeEnemy = true;
+                                    hasT = mem.ReadBool(stPtr + off.SkillType_Targets);
+                                    tVal = mem.ReadInt32(stPtr + off.SkillType_Targets + 4);
+                                }
+                                bool skillIsAoeEnemy = hasT && tVal == 6;
+                                bool skillIsAllAllies = hasT && (tVal == 5 || tVal == 9 || tVal == 10);
+                                bool skillIsSingleAlly = hasT && (tVal == 1 || tVal == 7);
+                                bool skillIsDeadAlly = hasT && (tVal == 3 || tVal == 11);
+                                bool skillIsSelf = hasT && tVal == 0;
+
+                                var effPtrs = (off.SkillType_Effects > 0 && off.EffectType_KindId > 0)
+                                    ? mem.ReadListPointers(mem.ReadUInt64(stPtr + off.SkillType_Effects), 24)
+                                    : new List<ulong>();
+
+                                bool skillHasRevive = false;
+                                foreach (ulong ep in effPtrs)
+                                {
+                                    if (mem.ReadInt32(ep + off.EffectType_KindId) == 0) { skillHasRevive = true; break; }
                                 }
 
-                                // StatusEffectTypeId icons on skill
-                                if (off.SkillType_ExtendedEffectIcons > 0)
+                                // Only fall back to unscoped ExtendedEffectIcons if SkillType.Effects is empty!
+                                // (ExtendedEffectIcons has no per-effect target scope and previously leaked self-only buffs as team tags.)
+                                if (effPtrs.Count == 0 && off.SkillType_ExtendedEffectIcons > 0)
                                 {
                                     foreach (int seId in mem.ReadListInts(mem.ReadUInt64(stPtr + off.SkillType_ExtendedEffectIcons), 24))
-                                        AddStatusTag(seId, skillIsAoeEnemy);
+                                        AddStatusTag(seId, skillIsAoeEnemy, skillIsAllAllies, skillIsSelf, skillIsSingleAlly);
                                 }
 
-                                // Instant & Status EffectKindId + ApplyStatusEffectParams + exact MultiplierFormula strings
-                                if (off.SkillType_Effects > 0 && off.EffectType_KindId > 0)
+                                // Instant & Status EffectKindId + ApplyStatusEffectParams + per-effect TargetParams scope
+                                foreach (ulong effPtr in effPtrs)
                                 {
-                                    foreach (ulong effPtr in mem.ReadListPointers(mem.ReadUInt64(stPtr + off.SkillType_Effects), 24))
+                                    int kind = mem.ReadInt32(effPtr + off.EffectType_KindId);
+                                    int ett = -1;
+                                    bool notAoeDmg = false;
+                                    if (off.EffectType_TargetParams > 0 && off.TargetParams_TargetType > 0)
                                     {
-                                        int kind = mem.ReadInt32(effPtr + off.EffectType_KindId);
-                                        bool effAoeEnemy = skillIsAoeEnemy;
-                                        bool notAoeDmg = false;
-                                        if (off.EffectType_TargetParams > 0 && off.TargetParams_TargetType > 0)
+                                        ulong tpPtr = mem.ReadUInt64(effPtr + off.EffectType_TargetParams);
+                                        if (tpPtr >= 0x10000)
                                         {
-                                            ulong tpPtr = mem.ReadUInt64(effPtr + off.EffectType_TargetParams);
-                                            if (tpPtr >= 0x10000)
+                                            ett = mem.ReadInt32(tpPtr + off.TargetParams_TargetType);
+                                            if (off.TargetParams_NotAoeDamage > 0)
+                                                notAoeDmg = mem.ReadBool(tpPtr + off.TargetParams_NotAoeDamage);
+                                        }
+                                    }
+
+                                    // EffectTargetType: 0=Target, 1=Producer, 2=RelationTarget, 3=RelationProducer, 4=Owner,
+                                    // 5=RandomAlly, 6=RandomEnemy, 7=AllAllies, 8=AllEnemies, 9=AllDeadAllies, 13=RandomDeadAlly,
+                                    // 19=MostInjuredAlly, 25=RandomRevivableAlly, 26=OwnerAllies, 29=AllHeroes, 31=ActiveHero, 32=AllyWithLowestMaxHp
+                                    bool effAoeEnemy = ett == 8 || (ett <= 0 && skillIsAoeEnemy);
+                                    bool effAllAllies = ett == 7 || ett == 26 || ett == 29 || (ett <= 0 && skillIsAllAllies);
+                                    bool effSelfOnly = ett == 1 || ett == 4 || ett == 31 || (ett <= 0 && skillIsSelf);
+                                    bool effReviveTarget = ett == 9 || ett == 13 || ett == 25 || (ett <= 0 && skillIsDeadAlly) || (skillHasRevive && (ett == 0 || ett == 2));
+                                    bool effSingleAlly = !effAllAllies && !effSelfOnly && (ett == 5 || ett == 19 || ett == 32 || ett == 36 || ett == 37 || ett == 44 || effReviveTarget || (ett <= 0 && skillIsSingleAlly));
+
+                                    string scopeTag = effAllAllies ? "AllAllies" : effAoeEnemy ? "AllEnemies" : effSelfOnly ? "Self" : effReviveTarget ? "ReviveTarget" : effSingleAlly ? "SingleAlly" : $"T{ett}";
+
+                                    // Read exact StatusEffectInfos on ApplyBuff (4000) / ApplyDebuff (5000) or any effect carrying ApplyStatusEffectParams
+                                    var seIdsFound = new List<int>();
+                                    if (off.EffectType_ApplyStatusEffectParams > 0 && off.ApplyStatusEffectParams_StatusEffectInfos > 0 && off.StatusEffectInfo_TypeId > 0)
+                                    {
+                                        ulong asepPtr = mem.ReadUInt64(effPtr + off.EffectType_ApplyStatusEffectParams);
+                                        if (asepPtr >= 0x10000)
+                                        {
+                                            foreach (ulong seiPtr in mem.ReadListPointers(mem.ReadUInt64(asepPtr + off.ApplyStatusEffectParams_StatusEffectInfos), 12))
                                             {
-                                                int ett = mem.ReadInt32(tpPtr + off.TargetParams_TargetType);
-                                                if (off.TargetParams_NotAoeDamage > 0)
-                                                    notAoeDmg = mem.ReadBool(tpPtr + off.TargetParams_NotAoeDamage);
-                                                // EffectTargetType: AllEnemies = 8; Target = 0 inherits skill target
-                                                if (ett == 8) effAoeEnemy = true;
-                                                else if (ett != 0) effAoeEnemy = false;
+                                                int seTypeId = mem.ReadInt32(seiPtr + off.StatusEffectInfo_TypeId);
+                                                seIdsFound.Add(seTypeId);
+                                                AddStatusTag(seTypeId, effAoeEnemy, effAllAllies, effSelfOnly, effSingleAlly);
                                             }
                                         }
+                                    }
 
-                                        // Read exact StatusEffectInfos on ApplyBuff (4000) / ApplyDebuff (5000) or any effect carrying ApplyStatusEffectParams
-                                        if (off.EffectType_ApplyStatusEffectParams > 0 && off.ApplyStatusEffectParams_StatusEffectInfos > 0 && off.StatusEffectInfo_TypeId > 0)
-                                        {
-                                            ulong asepPtr = mem.ReadUInt64(effPtr + off.EffectType_ApplyStatusEffectParams);
-                                            if (asepPtr >= 0x10000)
+                                    if (rawEffects.Count < 14 && (kind is 0 or 1000 or 2001 or 2002 or 2003 or 2004 or 2007 or 2008 or 2013 or 3002 or 3008 or 3012 or 3014 or 4000 or 4001 or 4003 or 4006 or 4009 or 4011 or 4020 or 5000 or 6000))
+                                    {
+                                        string seStr = seIdsFound.Count > 0 ? $"[{string.Join(",", seIdsFound)}]" : "";
+                                        rawEffects.Add($"S{skIdx}({scopeTag}):K{kind}{seStr}");
+                                    }
+
+                                    switch (kind)
+                                    {
+                                        case 0:
+                                            // Self-revive passives (e.g. Bushi) are NOT team revivers!
+                                            tags.Add(effSelfOnly ? "self_revive" : "revive");
+                                            break;
+                                        case 1000: case 2003:
+                                            tags.Add(effSelfOnly ? "self_heal" : "heal");
+                                            break;
+                                        case 2001:
+                                            tags.Add(effAllAllies ? "block_damage" : (effSelfOnly ? "self_block_damage" : "single_block_damage"));
+                                            break;
+                                        case 2002:
+                                            tags.Add(effAllAllies ? "block_debuffs" : (effSelfOnly ? "self_block_debuffs" : "single_block_debuffs"));
+                                            break;
+                                        case 2004:
+                                            tags.Add(effAllAllies ? "shield" : (effSelfOnly ? "self_shield" : "single_shield"));
+                                            break;
+                                        case 2005: tags.Add(effAllAllies ? "counterattack" : "self_counterattack"); break;
+                                        case 2006: tags.Add(effSelfOnly ? "self_revive" : "revive_on_death"); break;
+                                        case 2007: tags.Add(effAllAllies ? "ally_protect" : "single_ally_protect"); break;
+                                        case 2008: case 4024:
+                                            tags.Add(effAllAllies ? "unkillable" : (effSelfOnly ? "self_unkillable" : "single_unkillable"));
+                                            break;
+                                        case 2010: case 4017: tags.Add("reflect_dmg"); break;
+                                        case 2013: tags.Add(effSelfOnly ? "self_veil" : "veil"); break;
+                                        case 2014: if (!effSelfOnly) tags.Add("strengthen"); break;
+                                        case 2101: if (!effSelfOnly) tags.Add("inc_atk"); break;
+                                        case 2102: if (!effSelfOnly) tags.Add("inc_def"); break;
+                                        case 2103: if (effAllAllies) tags.Add("inc_spd"); break;
+                                        case 2106: if (!effSelfOnly) tags.Add("inc_acc"); break;
+                                        case 2108: if (!effSelfOnly) tags.Add("inc_res"); break;
+                                        case 3001: case 3003: case 3004: tags.Add("crowd_control"); break;
+                                        case 3002: tags.Add("provoke"); break;
+                                        case 3005: tags.Add("block_heal"); break;
+                                        case 3006: tags.Add("skill_lockout"); break;
+                                        case 3007: tags.Add("poison"); break;
+                                        case 3008: tags.Add(effAoeEnemy ? "block_buffs" : "single_block_buffs"); break;
+                                        case 3010: tags.Add("weaken"); break;
+                                        case 3012: tags.Add("hex"); break;
+                                        case 3013: tags.Add("leech"); break;
+                                        case 3014:
+                                            if (effAoeEnemy) tags.Add("aoe_hp_burn");
+                                            tags.Add("hp_burn");
+                                            break;
+                                        case 3015: tags.Add("fear"); break;
+                                        case 3101: tags.Add("dec_atk"); break;
+                                        case 3102:
+                                            if (effAoeEnemy) tags.Add("aoe_dec_def");
+                                            tags.Add("dec_def");
+                                            break;
+                                        case 3103: tags.Add("dec_spd"); break;
+                                        case 3105: tags.Add("dec_acc"); break;
+                                        case 3107: tags.Add("dec_res"); break;
+                                        case 4001:
+                                            // Only team-wide TM boost counts as tm_boost! Revive TM fill (Rector Drath) & self TM boost are scoped!
+                                            if (effAllAllies && !effReviveTarget) tags.Add("tm_boost");
+                                            else if (effReviveTarget) tags.Add("revive_tm_fill");
+                                            else if (effSelfOnly) tags.Add("self_tm_boost");
+                                            break;
+                                        case 4003:
+                                            tags.Add(effSelfOnly ? "self_cleanse" : "cleanse");
+                                            break;
+                                        case 4006: tags.Add("ally_attack"); break;
+                                        case 4007: tags.Add("extra_turn"); break;
+                                        case 4009:
+                                            // Self-only CD reduction (Ripperfist passive) is NOT team CD Reset!
+                                            tags.Add(effAllAllies ? "cd_reset" : (effSelfOnly ? "self_cd_reset" : "single_cd_reset"));
+                                            break;
+                                        case 4011: tags.Add("buff_extend"); break;
+                                        case 4020: tags.Add("shield_growth"); if (effAllAllies) tags.Add("shield"); break;
+                                        case 5001: tags.Add("tm_control"); break;
+                                        case 5002: case 5003: tags.Add("buff_strip"); break;
+                                        case 5004: tags.Add("skill_lockout"); break;
+                                        case 5009: tags.Add("destroy_hp"); break;
+                                        case 5010: case 5018: tags.Add("detonate"); break;
+                                        case 6000:
+                                            string mf = "";
+                                            if (off.EffectType_MultiplierFormula > 0)
                                             {
-                                                foreach (ulong seiPtr in mem.ReadListPointers(mem.ReadUInt64(asepPtr + off.ApplyStatusEffectParams_StatusEffectInfos), 12))
+                                                mf = mem.ReadManagedString(mem.ReadUInt64(effPtr + off.EffectType_MultiplierFormula)).Trim();
+                                                if (!string.IsNullOrEmpty(mf) && mf.Length <= 48)
                                                 {
-                                                    int seTypeId = mem.ReadInt32(seiPtr + off.StatusEffectInfo_TypeId);
-                                                    AddStatusTag(seTypeId, effAoeEnemy);
+                                                    if (mf.Contains("TRG_HP", StringComparison.OrdinalIgnoreCase)) tags.Add("enemy_max_hp");
+                                                    if (mults.Count < 4 && !mults.Contains(mf)) mults.Add(mf);
                                                 }
                                             }
-                                        }
-
-                                        switch (kind)
-                                        {
-                                            case 0: tags.Add("revive"); break;
-                                            case 1000: case 2003: tags.Add("heal"); break;
-                                            case 2001: tags.Add("block_damage"); break;
-                                            case 2002: tags.Add("block_debuffs"); break;
-                                            case 2004: tags.Add("shield"); break;
-                                            case 2005: tags.Add("counterattack"); break;
-                                            case 2006: tags.Add("revive_on_death"); break;
-                                            case 2007: tags.Add("ally_protect"); break;
-                                            case 2008: case 4024: tags.Add("unkillable"); break;
-                                            case 2010: case 4017: tags.Add("reflect_dmg"); break;
-                                            case 2013: tags.Add("veil"); break;
-                                            case 2014: tags.Add("strengthen"); break;
-                                            case 2101: tags.Add("inc_atk"); break;
-                                            case 2102: tags.Add("inc_def"); break;
-                                            case 2103: tags.Add("inc_spd"); break;
-                                            case 2106: tags.Add("inc_acc"); break;
-                                            case 2108: tags.Add("inc_res"); break;
-                                            case 3001: case 3003: case 3004: tags.Add("crowd_control"); break;
-                                            case 3002: tags.Add("provoke"); break;
-                                            case 3005: tags.Add("block_heal"); break;
-                                            case 3006: tags.Add("skill_lockout"); break;
-                                            case 3007: tags.Add("poison"); break;
-                                            case 3008: tags.Add("block_buffs"); break;
-                                            case 3010: tags.Add("weaken"); break;
-                                            case 3012: tags.Add("hex"); break;
-                                            case 3013: tags.Add("leech"); break;
-                                            case 3014:
-                                                if (effAoeEnemy) tags.Add("aoe_hp_burn");
-                                                tags.Add("hp_burn");
-                                                break;
-                                            case 3015: tags.Add("fear"); break;
-                                            case 3101: tags.Add("dec_atk"); break;
-                                            case 3102:
-                                                if (effAoeEnemy) tags.Add("aoe_dec_def");
-                                                tags.Add("dec_def");
-                                                break;
-                                            case 3103: tags.Add("dec_spd"); break;
-                                            case 3105: tags.Add("dec_acc"); break;
-                                            case 3107: tags.Add("dec_res"); break;
-                                            case 4001: tags.Add("tm_boost"); break;
-                                            case 4003: tags.Add("cleanse"); break;
-                                            case 4006: tags.Add("ally_attack"); break;
-                                            case 4007: tags.Add("extra_turn"); break;
-                                            case 4009: tags.Add("cd_reset"); break;
-                                            case 4011: tags.Add("buff_extend"); break;
-                                            case 4020: tags.Add("shield_growth"); tags.Add("shield"); break;
-                                            case 5001: tags.Add("tm_control"); break;
-                                            case 5002: case 5003: tags.Add("buff_strip"); break;
-                                            case 5004: tags.Add("skill_lockout"); break;
-                                            case 5009: tags.Add("destroy_hp"); break;
-                                            case 5010: case 5018: tags.Add("detonate"); break;
-                                            case 6000:
-                                                string mf = "";
-                                                if (off.EffectType_MultiplierFormula > 0)
-                                                {
-                                                    mf = mem.ReadManagedString(mem.ReadUInt64(effPtr + off.EffectType_MultiplierFormula)).Trim();
-                                                    if (!string.IsNullOrEmpty(mf) && mf.Length <= 48)
-                                                    {
-                                                        if (mf.Contains("TRG_HP", StringComparison.OrdinalIgnoreCase)) tags.Add("enemy_max_hp");
-                                                        if (mults.Count < 4 && !mults.Contains(mf)) mults.Add(mf);
-                                                    }
-                                                }
-                                                // Only tag aoe_nuke on TRUE All-Enemies damage for Attack champs or Enemy MAX HP nukers!
-                                                if (effAoeEnemy && !notAoeDmg && (heroRole == 1 || mf.Contains("TRG_HP", StringComparison.OrdinalIgnoreCase)))
-                                                    tags.Add("aoe_nuke");
-                                                break;
-                                        }
+                                            // True All-Enemies damage for Attack (role==0), Enemy MAX HP, or strong HP/DEF nukers (e.g. Magnarr!)
+                                            if (effAoeEnemy && !notAoeDmg && IsStrongAoeNukeFormula(mf, heroRole))
+                                                tags.Add("aoe_nuke");
+                                            break;
                                     }
                                 }
                             }
                         }
                         catch { }
-                        return (tags.ToList(), mults);
+                        return (tags.ToList(), mults, rawEffects);
                     }
 
                     foreach (var (_, heroPtr) in heroMap)
@@ -980,6 +1070,7 @@ public static class RaidLiveExtractor
                             bool hasAura = false;
                             List<string> kitTags = new();
                             List<string> multipliers = new();
+                            List<string> rawEffects = new();
                             if (heroTypePtr >= 0x10000)
                             {
                                 if (!typeCache.TryGetValue(heroTypePtr, out var cached))
@@ -1011,11 +1102,11 @@ public static class RaidLiveExtractor
                                     }
                                     bool aura = off.HeroType_LeaderSkills > 0 && mem.ReadListPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_LeaderSkills), 4).Count > 0;
                                     // Scan full kit & multipliers for Rare+ champions (skip 1*/2* food for speed)
-                                    var (kTags, mList) = r >= 3 ? ReadHeroTypeKit(heroTypePtr, formPtrs, rl) : (new List<string>(), new List<string>());
-                                    cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr, el, rl, aura, kTags, mList);
+                                    var (kTags, mList, rEffs) = r >= 3 ? ReadHeroTypeKit(heroTypePtr, formPtrs, rl) : (new List<string>(), new List<string>(), new List<string>());
+                                    cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr, el, rl, aura, kTags, mList, rEffs);
                                     typeCache[heroTypePtr] = cached;
                                 }
-                                (hName, rarity, fraction, element, role, hasAura, kitTags, multipliers) = cached;
+                                (hName, rarity, fraction, element, role, hasAura, kitTags, multipliers, rawEffects) = cached;
                             }
 
                             int masteryCount = 0;
@@ -1029,11 +1120,16 @@ public static class RaidLiveExtractor
                             int booksInvested = 0;
                             int booksTotal = 0;
                             int cdBooksLeft = 0;
+                            int a2CdLeft = 0;
+                            int a3CdLeft = 0;
+                            var skillCdDetails = new List<string>();
                             ulong skillsPtr = mem.ReadUInt64(heroPtr + off.Hero_Skills);
                             if (skillsPtr >= 0x10000)
                             {
+                                int skillNum = 0;
                                 foreach (ulong skPtr in mem.ReadListPointers(skillsPtr, 12))
                                 {
+                                    skillNum++;
                                     int lvl = mem.ReadInt32(skPtr + off.Skill_Level);
                                     int spent = (lvl > 1 && lvl < 20) ? (lvl - 1) : 0;
                                     booksInvested += spent;
@@ -1051,14 +1147,19 @@ public static class RaidLiveExtractor
                                         {
                                             var bonusPtrs = mem.ReadListPointers(mem.ReadUInt64(skTypePtr + off.SkillType_SkillLevelBonuses), 15);
                                             booksTotal += bonusPtrs.Count;
+                                            int thisSkillCdLeft = 0;
                                             if (off.SkillBonus_Type > 0)
                                             {
                                                 for (int bi = spent; bi < bonusPtrs.Count; bi++)
                                                 {
                                                     if (mem.ReadInt32(bonusPtrs[bi] + off.SkillBonus_Type) == 3) // CooltimeTurn
-                                                        cdBooksLeft++;
+                                                        thisSkillCdLeft++;
                                                 }
                                             }
+                                            cdBooksLeft += thisSkillCdLeft;
+                                            if (skillNum == 2) a2CdLeft = thisSkillCdLeft;
+                                            if (skillNum == 3) a3CdLeft = thisSkillCdLeft;
+                                            if (thisSkillCdLeft > 0) skillCdDetails.Add($"A{skillNum}: {thisSkillCdLeft} CD");
                                         }
                                     }
                                 }
@@ -1085,9 +1186,13 @@ public static class RaidLiveExtractor
                                 BooksInvested = booksInvested,
                                 BooksTotal = booksTotal,
                                 CooldownBooksLeft = cdBooksLeft,
+                                A2CooldownLeft = a2CdLeft,
+                                A3CooldownLeft = a3CdLeft,
+                                SkillCdDetails = skillCdDetails,
                                 HasAura = hasAura,
                                 KitTags = kitTags,
                                 Multipliers = multipliers,
+                                RawSkillEffects = rawEffects,
                             });
                         }
                         catch { }
@@ -1208,7 +1313,30 @@ public static class RaidLiveExtractor
                                         else if (resMap.Count > 0)
                                         {
                                             var first = resMap.First();
-                                            entry.Kind = "resource"; entry.Label = $"Res #{first.Key} x{(int)Math.Round(first.Value)}"; entry.Amount = (int)Math.Round(first.Value);
+                                            int rAmt = (int)Math.Round(first.Value);
+                                            string resLabel = first.Key switch
+                                            {
+                                                2 => $"{rAmt:N0} Silver",
+                                                3 => $"{rAmt} Classic Arena Tokens",
+                                                4 => $"{rAmt} Gems",
+                                                5 => $"{rAmt} Tag Arena Gold Bars",
+                                                6 => $"{rAmt} Tag Arena Tokens",
+                                                7 => $"{rAmt} Live Arena Tokens",
+                                                8 => $"{rAmt} Abyss Keys",
+                                                300 => $"{rAmt} Clan Boss Key",
+                                                700 => $"{rAmt} DT Gold Keys",
+                                                701 => $"{rAmt} DT Silver Keys",
+                                                800 => $"{rAmt} Clan Gold",
+                                                1000 => $"{rAmt} Hydra Key",
+                                                1050 => $"{rAmt} Chimera Key",
+                                                1101 => $"{rAmt} Iron Twins Keys",
+                                                1301 => $"{rAmt} Cursed City Keys",
+                                                10000 => $"{rAmt} Distorted Energy",
+                                                _ => $"Res #{first.Key} x{rAmt}"
+                                            };
+                                            entry.Kind = first.Key == 3 ? "arena_tokens" : "resource";
+                                            entry.Label = resLabel;
+                                            entry.Amount = rAmt;
                                         }
                                     }
                                     if (entry.Kind == "other")
@@ -1336,9 +1464,11 @@ public static class RaidLiveExtractor
                         s = System.Text.RegularExpressions.Regex.Replace(s, @"\{0(?::[^}]+)?\}\s*(?:of|/)\s*\{1(?::[^}]+)?\}", req.ToString(), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                         s = System.Text.RegularExpressions.Regex.Replace(s, @"\{0(?::[^}]+)?\}", req.ToString());
                     }
-                    // Strip any remaining format tokens cleanly without ugly placeholders
+                    // Strip remaining numbered placeholders AND Weekly/Monthly raw localization tokens like (type), (quantity)
                     s = System.Text.RegularExpressions.Regex.Replace(s, @"\s*(?:of|/)\s*\{\d+(?::[^}]+)?\}", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     s = System.Text.RegularExpressions.Regex.Replace(s, @"\{\d+(?::[^}]+)?\}\s*", "");
+                    s = System.Text.RegularExpressions.Regex.Replace(s, @"\((?:type|quantity|grade|level|rank|count|rarity|affinity|stage|boss)\)", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    s = System.Text.RegularExpressions.Regex.Replace(s, @"\bto\s+(?:grade|level)\s*$", "up", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     s = System.Text.RegularExpressions.Regex.Replace(s, @"\s{2,}", " ").Trim();
                     return s;
                 }

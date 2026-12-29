@@ -273,12 +273,15 @@ internal static class Program
     {
         try
         {
+            if (db["meta"]?.Value<bool?>("is_seed_data") == true) return;
             var acc = db["account_snapshot"] as JObject;
             if (acc == null) return;
-            var rows = File.Exists(HistoryPath)
-                ? JArray.Parse(File.ReadAllText(HistoryPath, Encoding.UTF8))
-                : new JArray();
 
+            int energyCurr = acc.Value<int?>("energy_curr") ?? 0;
+            int energyCap = acc.Value<int?>("energy_cap") ?? 130;
+            double silverM = acc.Value<double?>("silver_m") ?? 0;
+            int gems = acc.Value<int?>("gems") ?? 0;
+            int acctLvl = acc.Value<int?>("account_level") ?? 0;
             int sacred = acc.Value<int?>("shards_sacred") ?? 0;
             int primal = acc.Value<int?>("shards_primal") ?? 0;
             int voidSh = acc.Value<int?>("shards_void") ?? 0;
@@ -286,34 +289,56 @@ internal static class Program
             int mystery = acc.Value<int?>("shards_mystery") ?? 0;
             int srPoints = sacred * 500 + primal * 200 + voidSh * 120 + ancient * 20 + mystery;
 
+            // Never record empty/uninitialized all-zero rows
+            if (acctLvl <= 1 && gems == 0 && silverM == 0 && energyCurr == 0 && srPoints == 0) return;
+
+            var rows = File.Exists(HistoryPath)
+                ? JArray.Parse(File.ReadAllText(HistoryPath, Encoding.UTF8))
+                : new JArray();
+
+            // Strip any legacy all-zero seed rows so trend charts never render Min 0 / Latest 0
+            var cleanRows = new JArray();
+            foreach (var tok in rows)
+            {
+                if (tok is not JObject r) continue;
+                bool allZero = (r.Value<int?>("gems") ?? 0) == 0
+                    && (r.Value<double?>("silver_m") ?? 0) == 0
+                    && (r.Value<int?>("energy_curr") ?? 0) == 0
+                    && (r.Value<int?>("sr_points") ?? 0) == 0;
+                if (!allZero) cleanRows.Add(r);
+            }
+            rows = cleanRows;
+
+            string nowIso = DateTime.UtcNow.ToString("o");
             var row = new JObject
             {
                 ["id"] = rows.Count + 1,
-                ["recorded_utc"] = DateTime.UtcNow.ToString("o"),
-                ["ts_utc"] = DateTime.UtcNow.ToString("o"),
+                ["recorded_utc"] = nowIso,
+                ["ts_utc"] = nowIso,
                 ["source"] = source,
-                ["energy_curr"] = acc["energy_curr"] ?? 0,
-                ["energy_cap"] = acc["energy_cap"] ?? 130,
-                ["silver_m"] = acc["silver_m"] ?? 0,
-                ["gems"] = acc["gems"] ?? 0,
+                ["energy_curr"] = energyCurr,
+                ["energy_cap"] = energyCap,
+                ["silver_m"] = Math.Round(silverM, 2),
+                ["gems"] = gems,
                 ["shards_ancient"] = ancient,
                 ["shards_void"] = voidSh,
                 ["shards_sacred"] = sacred,
                 ["shards_primal"] = primal,
                 ["shards_mystery"] = mystery,
                 ["sr_points"] = srPoints,
-                ["cb_keys"] = acc["cb_keys_float"] ?? acc["cb_keys_remaining"] ?? 0,
-                ["account_power"] = acc["account_power"] ?? 0,
+                ["cb_keys"] = acc.Value<double?>("cb_keys_float") ?? acc.Value<double?>("cb_keys_remaining") ?? 0,
+                ["account_power"] = acc.Value<long?>("account_power") ?? 0,
             };
 
             // Throttle duplicate identical samples within 5 minutes
             if (rows.Count > 0 && rows[^1] is JObject prev)
             {
-                if (DateTime.TryParse(prev.Value<string>("ts_utc"), out var prevTs)
+                if (DateTime.TryParse(prev.Value<string>("recorded_utc") ?? prev.Value<string>("ts_utc"), out var prevTs)
                     && (DateTime.UtcNow - prevTs.ToUniversalTime()).TotalMinutes < 5
-                    && prev["energy_curr"]?.ToString() == row["energy_curr"]?.ToString()
-                    && prev["silver_m"]?.ToString() == row["silver_m"]?.ToString()
-                    && prev["gems"]?.ToString() == row["gems"]?.ToString())
+                    && (prev.Value<int?>("energy_curr") ?? -1) == energyCurr
+                    && Math.Abs((prev.Value<double?>("silver_m") ?? -1) - Math.Round(silverM, 2)) < 0.01
+                    && (prev.Value<int?>("gems") ?? -1) == gems
+                    && (prev.Value<int?>("sr_points") ?? -1) == srPoints)
                 {
                     return;
                 }
@@ -551,18 +576,54 @@ internal static class Program
                 if (path == "/api/history")
                 {
                     string range = req.QueryString["range"] ?? "7d";
-                    JArray rows = File.Exists(HistoryPath)
+                    var dbNow = LoadDb();
+                    if (!File.Exists(HistoryPath))
+                        AppendHistory(dbNow, "Live Snapshot");
+                    JArray rawRows = File.Exists(HistoryPath)
                         ? JArray.Parse(File.ReadAllText(HistoryPath, Encoding.UTF8))
                         : new JArray();
+
+                    DateTime? cutoff = range switch
+                    {
+                        "24h" => DateTime.UtcNow.AddHours(-24),
+                        "7d" => DateTime.UtcNow.AddDays(-7),
+                        "30d" => DateTime.UtcNow.AddDays(-30),
+                        _ => null,
+                    };
+
+                    var filtered = new JArray();
+                    foreach (var tok in rawRows)
+                    {
+                        if (tok is not JObject r) continue;
+                        bool allZero = (r.Value<int?>("gems") ?? 0) == 0
+                            && (r.Value<double?>("silver_m") ?? 0) == 0
+                            && (r.Value<int?>("energy_curr") ?? 0) == 0
+                            && (r.Value<int?>("sr_points") ?? 0) == 0;
+                        if (allZero) continue;
+                        if (cutoff.HasValue && DateTime.TryParse(r.Value<string>("recorded_utc") ?? r.Value<string>("ts_utc"), out var ts))
+                        {
+                            if (ts.ToUniversalTime() < cutoff.Value) continue;
+                        }
+                        filtered.Add(r);
+                    }
+
+                    // If live db has non-zero resources and history is empty, emit current live snapshot point
+                    if (filtered.Count == 0 && dbNow["meta"]?.Value<bool?>("is_seed_data") != true && dbNow["account_snapshot"] is JObject liveAcc)
+                    {
+                        AppendHistory(dbNow, "Live Snapshot");
+                        if (File.Exists(HistoryPath))
+                            filtered = JArray.Parse(File.ReadAllText(HistoryPath, Encoding.UTF8));
+                    }
+
                     await WriteJsonAsync(resp, 200, new
                     {
                         ok = true,
                         storage = "local-json",
                         range,
-                        count = rows.Count,
-                        total_rows = rows.Count,
+                        count = filtered.Count,
+                        total_rows = rawRows.Count,
                         summary = new { },
-                        rows,
+                        rows = filtered,
                     });
                     return;
                 }
