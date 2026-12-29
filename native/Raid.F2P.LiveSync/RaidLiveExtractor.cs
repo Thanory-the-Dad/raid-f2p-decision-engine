@@ -104,7 +104,13 @@ public sealed class RaidMetadataOffsets
     public ulong SkillType_Effects { get; init; }
     public ulong SkillBonus_Type { get; init; }
     public ulong EffectType_KindId { get; init; }
+    public ulong EffectType_TargetParams { get; init; }
+    public ulong EffectType_ApplyStatusEffectParams { get; init; }
     public ulong EffectType_MultiplierFormula { get; init; }
+    public ulong TargetParams_TargetType { get; init; }
+    public ulong TargetParams_NotAoeDamage { get; init; }
+    public ulong ApplyStatusEffectParams_StatusEffectInfos { get; init; }
+    public ulong StatusEffectInfo_TypeId { get; init; }
 
     // Artifacts (for Bloodshield count + 5*/6* +12..+15 Gear Enhancement backlog + equipped gear per champ)
     public ulong UserArtifactData_Artifacts { get; init; }
@@ -334,7 +340,13 @@ public sealed class RaidMetadataOffsets
             SkillType_Effects = TryFieldOffset("SharedModel.Meta.Skills.SkillType", "Effects"),
             SkillBonus_Type = TryFieldOffset("SharedModel.Meta.Skills.SkillBonus", "SkillBonusType"),
             EffectType_KindId = TryFieldOffset("SharedModel.Battle.Effects.EffectType", "KindId"),
+            EffectType_TargetParams = TryFieldOffset("SharedModel.Battle.Effects.EffectType", "TargetParams"),
+            EffectType_ApplyStatusEffectParams = TryFieldOffset("SharedModel.Battle.Effects.EffectType", "ApplyStatusEffectParams"),
             EffectType_MultiplierFormula = TryFieldOffset("SharedModel.Battle.Effects.EffectType", "MultiplierFormula"),
+            TargetParams_TargetType = TryFieldOffset("SharedModel.Battle.Effects.EffectTargetParams.TargetParams", "TargetType"),
+            TargetParams_NotAoeDamage = TryFieldOffset("SharedModel.Battle.Effects.EffectTargetParams.TargetParams", "NotAoeDamage"),
+            ApplyStatusEffectParams_StatusEffectInfos = TryFieldOffset("SharedModel.Battle.Effects.EffectParams.ApplyStatusEffectParams", "StatusEffectInfos"),
+            StatusEffectInfo_TypeId = TryFieldOffset("SharedModel.Battle.Effects.EffectParams.StatusEffectInfo", "TypeId"),
 
             UserArtifactData_Artifacts = FieldOffset("SharedModel.Meta.Artifacts.UserArtifactData", "Artifacts"),
             UserArtifactData_ArtifactDataByHeroId = TryFieldOffset("SharedModel.Meta.Artifacts.UserArtifactData", "ArtifactDataByHeroId"),
@@ -727,7 +739,7 @@ public static class RaidLiveExtractor
                     var heroMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(heroData + off.UserHeroData_HeroById), 3000);
                     var typeCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction, int Element, int Role, bool HasAura, List<string> KitTags, List<string> Multipliers)>();
 
-                    (List<string> KitTags, List<string> Multipliers) ReadHeroTypeKit(ulong heroTypePtr, List<ulong> formPtrs)
+                    (List<string> KitTags, List<string> Multipliers) ReadHeroTypeKit(ulong heroTypePtr, List<ulong> formPtrs, int heroRole)
                     {
                         var tags = new HashSet<string>(StringComparer.Ordinal);
                         var mults = new List<string>();
@@ -752,63 +764,136 @@ public static class RaidLiveExtractor
                         }
 
                         if (skillPtrs.Count == 0) return (new List<string>(), mults);
+
+                        void AddStatusTag(int seId, bool aoeEnemy)
+                        {
+                            switch (seId)
+                            {
+                                case 10: case 20: case 30: tags.Add("crowd_control"); break;
+                                case 40: tags.Add("provoke"); break;
+                                case 50: tags.Add("counterattack"); break;
+                                case 60: tags.Add("block_damage"); break;
+                                case 80: case 81: tags.Add("poison"); break;
+                                case 90: case 91: tags.Add("heal"); break; // Continuous Heal
+                                case 100: tags.Add("block_debuffs"); break;
+                                case 110: tags.Add("block_buffs"); break;
+                                case 130: case 131: tags.Add("dec_atk"); break;
+                                case 140: case 141: tags.Add("inc_def"); break;
+                                case 150: case 151:
+                                    if (aoeEnemy) tags.Add("aoe_dec_def");
+                                    tags.Add("dec_def");
+                                    break;
+                                case 160: case 161: tags.Add("inc_spd"); break;
+                                case 170: case 171: tags.Add("dec_spd"); break;
+                                case 280: tags.Add("shield"); break;
+                                case 290: tags.Add("skill_lockout"); break;
+                                case 300: tags.Add("revive_on_death"); break;
+                                case 310: case 311: tags.Add("ally_protect"); break;
+                                case 320: tags.Add("unkillable"); break;
+                                case 350: case 351: tags.Add("weaken"); break;
+                                case 360: tags.Add("block_revive"); break;
+                                case 440: tags.Add("hex"); break;
+                                case 460: tags.Add("leech"); break;
+                                case 470:
+                                    if (aoeEnemy) tags.Add("aoe_hp_burn");
+                                    tags.Add("hp_burn");
+                                    break;
+                                case 480: case 481: tags.Add("veil"); break; // Veil & Perfect Veil
+                                case 490: case 491: tags.Add("fear"); break; // Fear & True Fear
+                                case 500: case 501: tags.Add("poison_sens"); break;
+                                case 510: case 511: tags.Add("strengthen"); break;
+                            }
+                        }
+
                         try
                         {
                             foreach (ulong stPtr in skillPtrs)
                             {
-                                bool isAoe = false;
+                                // SkillTargets: ONLY AllEnemies (6) is AoE! AliveEnemies (2) is single-target!
+                                bool skillIsAoeEnemy = false;
                                 if (off.SkillType_Targets > 0)
                                 {
                                     bool hasT = mem.ReadBool(stPtr + off.SkillType_Targets);
                                     int tVal = mem.ReadInt32(stPtr + off.SkillType_Targets + 4);
-                                    if (hasT && (tVal == 6 || tVal == 2 || tVal == 8)) isAoe = true;
+                                    if (hasT && tVal == 6) skillIsAoeEnemy = true;
                                 }
 
                                 // StatusEffectTypeId icons on skill
                                 if (off.SkillType_ExtendedEffectIcons > 0)
                                 {
                                     foreach (int seId in mem.ReadListInts(mem.ReadUInt64(stPtr + off.SkillType_ExtendedEffectIcons), 24))
-                                    {
-                                        switch (seId)
-                                        {
-                                            case 10: case 20: case 30: tags.Add("crowd_control"); break;
-                                            case 40: tags.Add("provoke"); break;
-                                            case 50: tags.Add("counterattack"); break;
-                                            case 60: tags.Add("block_damage"); break;
-                                            case 80: case 81: tags.Add("poison"); break;
-                                            case 100: tags.Add("block_debuffs"); break;
-                                            case 110: tags.Add("block_buffs"); break;
-                                            case 130: case 131: tags.Add("dec_atk"); break;
-                                            case 140: case 141: tags.Add("inc_def"); break;
-                                            case 150: case 151: tags.Add(isAoe ? "aoe_dec_def" : "dec_def"); tags.Add("dec_def"); break;
-                                            case 160: case 161: tags.Add("inc_spd"); break;
-                                            case 170: case 171: tags.Add("dec_spd"); break;
-                                            case 280: tags.Add("shield"); break;
-                                            case 300: tags.Add("revive_on_death"); break;
-                                            case 310: case 311: tags.Add("ally_protect"); break;
-                                            case 320: tags.Add("unkillable"); break;
-                                            case 350: case 351: tags.Add("weaken"); break;
-                                            case 360: tags.Add("block_revive"); break;
-                                            case 440: tags.Add("hex"); break;
-                                            case 460: tags.Add("leech"); break;
-                                            case 470: tags.Add(isAoe ? "aoe_hp_burn" : "hp_burn"); tags.Add("hp_burn"); break;
-                                            case 480: case 481: tags.Add("veil"); break;
-                                            case 500: case 501: tags.Add("poison_sens"); break;
-                                            case 510: case 511: tags.Add("strengthen"); break;
-                                        }
-                                    }
+                                        AddStatusTag(seId, skillIsAoeEnemy);
                                 }
 
-                                // Instant EffectKindId & exact MultiplierFormula strings
+                                // Instant & Status EffectKindId + ApplyStatusEffectParams + exact MultiplierFormula strings
                                 if (off.SkillType_Effects > 0 && off.EffectType_KindId > 0)
                                 {
                                     foreach (ulong effPtr in mem.ReadListPointers(mem.ReadUInt64(stPtr + off.SkillType_Effects), 24))
                                     {
                                         int kind = mem.ReadInt32(effPtr + off.EffectType_KindId);
+                                        bool effAoeEnemy = skillIsAoeEnemy;
+                                        bool notAoeDmg = false;
+                                        if (off.EffectType_TargetParams > 0 && off.TargetParams_TargetType > 0)
+                                        {
+                                            ulong tpPtr = mem.ReadUInt64(effPtr + off.EffectType_TargetParams);
+                                            if (tpPtr >= 0x10000)
+                                            {
+                                                int ett = mem.ReadInt32(tpPtr + off.TargetParams_TargetType);
+                                                if (off.TargetParams_NotAoeDamage > 0)
+                                                    notAoeDmg = mem.ReadBool(tpPtr + off.TargetParams_NotAoeDamage);
+                                                // EffectTargetType: AllEnemies = 8; Target = 0 inherits skill target
+                                                if (ett == 8) effAoeEnemy = true;
+                                                else if (ett != 0) effAoeEnemy = false;
+                                            }
+                                        }
+
+                                        // Read exact StatusEffectInfos on ApplyBuff (4000) / ApplyDebuff (5000) or any effect carrying ApplyStatusEffectParams
+                                        if (off.EffectType_ApplyStatusEffectParams > 0 && off.ApplyStatusEffectParams_StatusEffectInfos > 0 && off.StatusEffectInfo_TypeId > 0)
+                                        {
+                                            ulong asepPtr = mem.ReadUInt64(effPtr + off.EffectType_ApplyStatusEffectParams);
+                                            if (asepPtr >= 0x10000)
+                                            {
+                                                foreach (ulong seiPtr in mem.ReadListPointers(mem.ReadUInt64(asepPtr + off.ApplyStatusEffectParams_StatusEffectInfos), 12))
+                                                {
+                                                    int seTypeId = mem.ReadInt32(seiPtr + off.StatusEffectInfo_TypeId);
+                                                    AddStatusTag(seTypeId, effAoeEnemy);
+                                                }
+                                            }
+                                        }
+
                                         switch (kind)
                                         {
                                             case 0: tags.Add("revive"); break;
-                                            case 1000: tags.Add("heal"); break;
+                                            case 1000: case 2003: tags.Add("heal"); break;
+                                            case 2001: tags.Add("block_damage"); break;
+                                            case 2002: tags.Add("block_debuffs"); break;
+                                            case 2004: tags.Add("shield"); break;
+                                            case 2005: tags.Add("counterattack"); break;
+                                            case 2006: tags.Add("revive_on_death"); break;
+                                            case 2007: tags.Add("ally_protect"); break;
+                                            case 2008: case 4024: tags.Add("unkillable"); break;
+                                            case 2013: tags.Add("veil"); break;
+                                            case 2014: tags.Add("strengthen"); break;
+                                            case 2103: tags.Add("inc_spd"); break;
+                                            case 3001: case 3003: case 3004: tags.Add("crowd_control"); break;
+                                            case 3002: tags.Add("provoke"); break;
+                                            case 3006: tags.Add("skill_lockout"); break;
+                                            case 3007: tags.Add("poison"); break;
+                                            case 3008: tags.Add("block_buffs"); break;
+                                            case 3010: tags.Add("weaken"); break;
+                                            case 3012: tags.Add("hex"); break;
+                                            case 3013: tags.Add("leech"); break;
+                                            case 3014:
+                                                if (effAoeEnemy) tags.Add("aoe_hp_burn");
+                                                tags.Add("hp_burn");
+                                                break;
+                                            case 3015: tags.Add("fear"); break;
+                                            case 3101: tags.Add("dec_atk"); break;
+                                            case 3102:
+                                                if (effAoeEnemy) tags.Add("aoe_dec_def");
+                                                tags.Add("dec_def");
+                                                break;
+                                            case 3103: tags.Add("dec_spd"); break;
                                             case 4001: tags.Add("tm_boost"); break;
                                             case 4003: tags.Add("cleanse"); break;
                                             case 4006: tags.Add("ally_attack"); break;
@@ -818,16 +903,19 @@ public static class RaidLiveExtractor
                                             case 5002: case 5003: tags.Add("buff_strip"); break;
                                             case 5004: tags.Add("skill_lockout"); break;
                                             case 6000:
-                                                if (isAoe) tags.Add("aoe_nuke");
+                                                string mf = "";
                                                 if (off.EffectType_MultiplierFormula > 0)
                                                 {
-                                                    string mf = mem.ReadManagedString(mem.ReadUInt64(effPtr + off.EffectType_MultiplierFormula)).Trim();
+                                                    mf = mem.ReadManagedString(mem.ReadUInt64(effPtr + off.EffectType_MultiplierFormula)).Trim();
                                                     if (!string.IsNullOrEmpty(mf) && mf.Length <= 48)
                                                     {
                                                         if (mf.Contains("TRG_HP", StringComparison.OrdinalIgnoreCase)) tags.Add("enemy_max_hp");
                                                         if (mults.Count < 4 && !mults.Contains(mf)) mults.Add(mf);
                                                     }
                                                 }
+                                                // Only tag aoe_nuke on TRUE All-Enemies damage for Attack champs or Enemy MAX HP nukers!
+                                                if (effAoeEnemy && !notAoeDmg && (heroRole == 1 || mf.Contains("TRG_HP", StringComparison.OrdinalIgnoreCase)))
+                                                    tags.Add("aoe_nuke");
                                                 break;
                                         }
                                     }
@@ -904,7 +992,7 @@ public static class RaidLiveExtractor
                                     }
                                     bool aura = off.HeroType_LeaderSkills > 0 && mem.ReadListPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_LeaderSkills), 4).Count > 0;
                                     // Scan full kit & multipliers for Rare+ champions (skip 1*/2* food for speed)
-                                    var (kTags, mList) = r >= 3 ? ReadHeroTypeKit(heroTypePtr, formPtrs) : (new List<string>(), new List<string>());
+                                    var (kTags, mList) = r >= 3 ? ReadHeroTypeKit(heroTypePtr, formPtrs, rl) : (new List<string>(), new List<string>());
                                     cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr, el, rl, aura, kTags, mList);
                                     typeCache[heroTypePtr] = cached;
                                 }
@@ -1225,10 +1313,13 @@ public static class RaidLiveExtractor
                     if (string.IsNullOrWhiteSpace(raw)) return "";
                     string s = raw.Trim();
                     if (req > 0)
-                        s = s.Replace("{0}", req.ToString(), StringComparison.Ordinal);
-                    // Clean any remaining format tokens like "{0} of {1}", "{1}", "{2}" so raw placeholders never appear in UI
-                    s = System.Text.RegularExpressions.Regex.Replace(s, @"\s*of\s*\{\d+\}", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                    s = System.Text.RegularExpressions.Regex.Replace(s, @"\{\d+\}", req > 0 ? req.ToString() : "required");
+                    {
+                        s = System.Text.RegularExpressions.Regex.Replace(s, @"\{0(?::[^}]+)?\}\s*(?:of|/)\s*\{1(?::[^}]+)?\}", req.ToString(), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        s = System.Text.RegularExpressions.Regex.Replace(s, @"\{0(?::[^}]+)?\}", req.ToString());
+                    }
+                    // Strip any remaining format tokens cleanly without ugly placeholders
+                    s = System.Text.RegularExpressions.Regex.Replace(s, @"\s*(?:of|/)\s*\{\d+(?::[^}]+)?\}", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    s = System.Text.RegularExpressions.Regex.Replace(s, @"\{\d+(?::[^}]+)?\}\s*", "");
                     s = System.Text.RegularExpressions.Regex.Replace(s, @"\s{2,}", " ").Trim();
                     return s;
                 }

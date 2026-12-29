@@ -172,8 +172,14 @@ function formatSyncBadge(iso) {
 function cleanQuestTextClient(raw, req) {
   if (!raw) return "";
   let s = String(raw).trim();
-  if (req > 0) s = s.replace(/\{0\}/g, String(req));
-  s = s.replace(/\s*of\s*\{\d+\}/gi, "").replace(/\{\d+\}/g, req > 0 ? String(req) : "required").replace(/\s{2,}/g, " ").trim();
+  if (req > 0) {
+    s = s.replace(/\{0(?::[^}]+)?\}\s*(?:of|\/)\s*\{1(?::[^}]+)?\}/gi, String(req));
+    s = s.replace(/\{0(?::[^}]+)?\}/g, String(req));
+  }
+  s = s.replace(/\s*(?:of|\/)\s*\{\d+(?::[^}]+)?\}/gi, "")
+       .replace(/\{\d+(?::[^}]+)?\}\s*/g, "")
+       .replace(/\s{2,}/g, " ")
+       .trim();
   return s;
 }
 
@@ -591,13 +597,15 @@ function renderDashboard(plan) {
     plan.operatingMode === "WEEKEND_TRIAGE" ? "void" :
     plan.operatingMode === "REBUILD_HOARD_LOCK" ? "warn" : "info";
 
-  // Show at most 2 highest-priority alerts directly; tuck extra advisories cleanly in a drawer so screen stays calm!
+  // Keep above-the-fold calm: show at most 1 urgent (fail/warn) alert directly; tuck everything else in a drawer!
   const sevRank = { fail: 0, warn: 1, pass: 2, info: 3 };
   const sortedAlerts = [...plan.criticalAlerts].sort((a, b) => (sevRank[a.severity] ?? 3) - (sevRank[b.severity] ?? 3));
-  const topAlerts = sortedAlerts.slice(0, 2);
-  const extraAlerts = sortedAlerts.slice(2);
+  const urgentOnly = sortedAlerts.filter(a => a.severity === "fail" || a.severity === "warn");
+  const topAlerts = urgentOnly.slice(0, 1);
+  const topAlertSet = new Set(topAlerts);
+  const extraAlerts = sortedAlerts.filter(a => !topAlertSet.has(a));
   const alertsHtml = (topAlerts.length > 0 ? `
-    <div class="alerts-stack">
+    <div class="alerts-stack" style="margin-bottom:10px;">
       ${topAlerts.map(a => `
         <div class="alert ${a.severity}">
           <div class="alert-title">${esc(a.title)}</div>
@@ -605,7 +613,7 @@ function renderDashboard(plan) {
         </div>
       `).join("")}
     </div>` : "") + (extraAlerts.length > 0 ? `
-    <details class="clean-drawer">
+    <details class="clean-drawer" style="margin-bottom:10px;">
       <summary><span>Additional Advisories &amp; Guardrails</span><span class="badge muted">${extraAlerts.length} more</span></summary>
       <div class="alerts-stack" style="margin-bottom:0;">
         ${extraAlerts.map(a => `
@@ -658,27 +666,16 @@ function renderDashboard(plan) {
   `;
 
   return `
-    <div class="focus-hero urgency-${esc(nba.urgency || "gold")}">
+    <div class="focus-hero urgency-${esc(nba.urgency || "gold")}" style="padding:14px 18px;margin-bottom:12px;">
       <div>
-        <div class="focus-hero-eyebrow">Your #1 Priority Right Now • ${esc(stage.label)}</div>
+        <div class="focus-hero-eyebrow">Do Now • ${esc(stage.label)} (Lvl ${stage.level} • ${stage.sixStars}× 6★)</div>
         <h2 class="focus-hero-title">${esc(nba.label)}</h2>
         <p class="focus-hero-detail">${esc(nba.detail)}</p>
       </div>
-      <div class="flex-row" style="gap:8px;">
+      <div class="flex-row" style="gap:8px;flex-wrap:wrap;align-items:center;">
         <span class="badge ${modeClass}">${esc(plan.modeLabel)}</span>
-      </div>
-    </div>
-
-    <div class="stage-bar">
-      <div class="flex-row" style="gap:8px;flex-wrap:wrap;">
-        <span class="badge ${stage.badgeClass}">${esc(stage.label)}</span>
-        <span style="color:var(--text-secondary);">Account Lvl <strong>${stage.level}</strong> • <strong>${stage.sixStars}×</strong> 6★ Champs</span>
-        <span class="muted-text">— ${esc(stage.summary)}</span>
-      </div>
-      <div class="flex-row" style="gap:6px;">
-        <label for="sel-account-stage" class="muted-text" style="font-size:12px;">Stage:</label>
-        <select id="sel-account-stage" style="font-size:12px;padding:3px 8px;">
-          <option value="auto" ${(stage.override || "auto") === "auto" ? "selected" : ""}>Auto-Detect (${esc(stage.detectedId || stage.id)})</option>
+        <select id="sel-account-stage" style="font-size:11.5px;padding:3px 7px;" title="Account progression stage">
+          <option value="auto" ${(stage.override || "auto") === "auto" ? "selected" : ""}>Stage: Auto (${esc(stage.detectedId || stage.id)})</option>
           <option value="starter" ${stage.override === "starter" ? "selected" : ""}>Day-1 Starter</option>
           <option value="early" ${stage.override === "early" ? "selected" : ""}>Early Climb</option>
           <option value="mid" ${stage.override === "mid" ? "selected" : ""}>Mid-Game</option>
@@ -689,14 +686,8 @@ function renderDashboard(plan) {
 
     ${alertsHtml}
 
-    <div class="grid-4">
-      <div class="kpi-card">
-        <div class="kpi-label">Operating Mode</div>
-        <div style="margin:6px 0;"><span class="badge ${modeClass}">${esc(plan.modeLabel)}</span></div>
-        <div class="kpi-foot">${esc(plan.modeDescription)}</div>
-      </div>
-
-      <div class="kpi-card">
+    <div class="grid-3" style="gap:10px;margin-bottom:12px;">
+      <div class="kpi-card" style="padding:10px 13px;">
         <div class="flex-between">
           <div class="kpi-label">Live Energy (20 E/hr)</div>
           <div class="flex-row" style="gap:4px;">
@@ -704,15 +695,15 @@ function renderDashboard(plan) {
             <button class="btn btn-xs" id="btn-test-cap-ping" title="Test the near-cap chime">Test</button>
           </div>
         </div>
-        <div class="kpi-value num" style="color:${plan.energy.isOvercapped ? "var(--status-fail)" : plan.energy.isNearCap ? "var(--status-warn)" : "var(--status-pass)"}">
+        <div class="kpi-value num" style="font-size:20px;color:${plan.energy.isOvercapped ? "var(--status-fail)" : plan.energy.isNearCap ? "var(--status-warn)" : "var(--status-pass)"}">
           ${plan.energy.curr} / ${plan.energy.cap} E
         </div>
         <div class="kpi-foot">
           ${plan.energy.isOvercapped
             ? `OVERCAPPED! Losing 20 E/hr (~${plan.energy.overcapLossGemsPerDay} Gems/day)`
-            : `Caps in ${plan.energy.timeToCapText} ${plan.energy.gainedSinceSnapshot > 0 ? `(+${plan.energy.gainedSinceSnapshot} auto)` : ""}`}
+            : `Caps in ${plan.energy.timeToCapText}`}
         </div>
-        <div class="hud-quick-btns">
+        <div class="hud-quick-btns" style="margin-top:5px;">
           <button class="btn btn-xs" data-energy-delta="-8">-8</button>
           <button class="btn btn-xs" data-energy-delta="-14">-14</button>
           <button class="btn btn-xs" data-energy-delta="-16">-16</button>
@@ -722,33 +713,39 @@ function renderDashboard(plan) {
       </div>
 
       ${stage.isStarter ? `
-      <div class="kpi-card">
+      <div class="kpi-card" style="padding:10px 13px;">
         <div class="kpi-label">Starter Mastery &amp; 6★ Goal</div>
-        <div class="kpi-value num" style="color:${(store.db.account_snapshot.gems || 0) >= 800 ? "var(--status-pass)" : "var(--accent-gold)"}">
+        <div class="kpi-value num" style="font-size:20px;color:${(store.db.account_snapshot.gems || 0) >= 800 ? "var(--status-pass)" : "var(--accent-gold)"}">
           ${(store.db.account_snapshot.gems || 0).toLocaleString()} / 800 Gems
         </div>
         <div class="kpi-foot">
-          ${(store.db.account_snapshot.gems || 0) >= 800 ? "Ready to buy Starter's full Masteries!" : "Save first 800 Gems for Starter Masteries"} • 6★ Champs: <strong>${stage.sixStars}</strong>
+          ${(store.db.account_snapshot.gems || 0) >= 800 ? "Ready for Starter Masteries!" : "Save first 800 Gems for Starter Masteries"} • 6★: <strong>${stage.sixStars}</strong>
         </div>
       </div>
       ` : `
-      <div class="kpi-card">
-        <div class="kpi-label">Fusion Readiness Gate</div>
-        <div style="margin:6px 0;"><span class="badge ${plan.readiness.verdictClass}">${esc(plan.readiness.verdict)}</span></div>
-        <div class="kpi-foot">
-          <abbr title="Summon Rush points (Sacred=500, Primal=200, Void=120, Ancient=20, Mystery=1)">SR</abbr>: <strong class="mono">${plan.readiness.srPoints.toLocaleString()}</strong>/3,500 •
-          Silver: <strong class="mono">${store.db.account_snapshot.silver_m}M</strong>/25M •
-          Gems: <strong class="mono">${store.db.account_snapshot.gems.toLocaleString()}</strong>/1,500
+      <div class="kpi-card" style="padding:10px 13px;">
+        <div class="flex-between">
+          <div class="kpi-label">Fusion Readiness Gate</div>
+          <span class="badge ${plan.readiness.verdictClass}" style="font-size:10px;">${esc(plan.readiness.verdict)}</span>
         </div>
+        <div class="kpi-foot" style="margin-top:7px;font-size:12.5px;color:var(--text-primary);">
+          SR <strong class="mono">${plan.readiness.srPoints.toLocaleString()}</strong>/3,500 •
+          Silver <strong class="mono">${store.db.account_snapshot.silver_m}M</strong>/25M •
+          Gems <strong class="mono">${store.db.account_snapshot.gems.toLocaleString()}</strong>/1,500
+        </div>
+        <div class="kpi-foot" style="margin-top:3px;">${esc(plan.modeDescription)}</div>
       </div>
       `}
 
-      <div class="kpi-card">
-        <div class="kpi-label">Today's UTC Affinity (${esc(plan.utc.dayName)})</div>
-        <div class="kpi-value" style="font-size:18px;color:${plan.utc.isSundayVoid ? "var(--accent-void)" : "var(--accent-gold)"}">
+      <div class="kpi-card" style="padding:10px 13px;">
+        <div class="flex-between">
+          <div class="kpi-label">Today's UTC (${esc(plan.utc.dayName)})</div>
+          ${formatSyncBadge(mainSyncIso)}
+        </div>
+        <div class="kpi-value" style="font-size:16px;margin-top:4px;color:${plan.utc.isSundayVoid ? "var(--accent-void)" : "var(--accent-gold)"}">
           ${esc(plan.utc.todayAffinity.keepOpen)}
         </div>
-        <div class="kpi-foot">${stage.isStarter ? "Farm only the potions your Starter needs to ascend" : esc(plan.utc.todayAffinity.itNote)}</div>
+        <div class="kpi-foot">${stage.isStarter ? "Farm only potions your Starter needs" : esc(plan.utc.todayAffinity.itNote)}</div>
       </div>
     </div>
 
@@ -806,18 +803,17 @@ function renderDashboard(plan) {
           const hdrBadgeTxt = cb.unclaimedDlChests > 0
             ? `${cb.unclaimedDlChests} UNCLAIMED CHEST${cb.unclaimedDlChests > 1 ? "S" : ""}`
             : (cb.bothTopLocked ? "UNM & NM LOCKED ✓" : cb.needsExtraCbKey ? "KEY RESCUE NEEDED" : "LIVE • CLAN BOSSES");
+          const autoOpenCb = Boolean(cb.unclaimedDlChests > 0 || cb.needsExtraCbKey);
           return `
-            <div class="card section-gap">
-              <div class="card-header">
-                <div>
-                  <h2 class="card-title">Live Clan Boss Chests${cb.clanName ? ` — ${esc(cb.clanName)}` : ""}</h2>
-                  <p class="card-subtitle">${esc(cb.dlSummary || "Live Demon Lord, Hydra & Chimera chest progress")}</p>
-                </div>
-                <div class="flex-row" style="gap:6px;">
+            <details class="clean-drawer section-gap" ${autoOpenCb ? "open" : ""} style="margin-bottom:0;">
+              <summary>
+                <span>Live Clan Boss Chests${cb.clanName ? ` — ${esc(cb.clanName)}` : ""}</span>
+                <span class="flex-row" style="gap:6px;">
                   ${formatSyncBadge(store.db.live_clan_progress?.synced_utc)}
                   <span class="badge ${hdrBadgeCls}">${esc(hdrBadgeTxt)}</span>
-                </div>
-              </div>
+                </span>
+              </summary>
+              <div class="muted-text" style="font-size:12px;margin-bottom:10px;">${esc(cb.dlSummary || "Live Demon Lord, Hydra & Chimera chest progress")}</div>
 
               ${dlToShow.length > 0 ? `
                 <div style="display:grid;gap:8px;margin-bottom:${(hyToShow.length || chToShow.length) ? "12px" : "0"};">
@@ -889,7 +885,7 @@ function renderDashboard(plan) {
                   ` : ""}
                 </div>
               ` : ""}
-            </div>
+            </details>
           `;
         })()}
 
@@ -899,7 +895,7 @@ function renderDashboard(plan) {
           const groups = Array.isArray(lq?.groups) ? lq.groups : [];
           if (!groups.length) return "";
           const totalClaimable = groups.reduce((s, g) => s + Number(g.readyToClaim || 0), 0);
-          const allClaimNames = groups.flatMap(g => (g.readyToClaimQuests || []).map(n => `${g.group.toUpperCase()}: ${n}`));
+          const allClaimNames = groups.flatMap(g => (g.readyToClaimQuests || []).map(n => `${g.group.toUpperCase()}: ${cleanQuestTextClient(n, 0)}`));
           const dailyAdvRem = groups
             .filter(g => g.group === "daily" || g.group === "advanced")
             .reduce((s, g) => s + Number(g.remaining || 0) + Number(g.readyToClaim || 0), 0);
@@ -912,17 +908,14 @@ function renderDashboard(plan) {
             qd.pendingDtSilver > 0 ? `+${qd.pendingDtSilver} DT Silver Keys ready` : ""
           ].filter(Boolean);
           return `
-            <div class="card section-gap">
-              <div class="card-header">
-                <div>
-                  <h2 class="card-title">Live In-Game Quests Progress</h2>
-                  <p class="card-subtitle">${advCum > 0 ? `Advanced Milestone: <strong class="mono">${advCum}/${aqCap}</strong> • ` : ""}Daily, Advanced, Weekly &amp; Monthly live progress</p>
-                </div>
-                <div class="flex-row" style="gap:6px;">
+            <details class="clean-drawer section-gap" ${totalClaimable > 0 ? "open" : ""} style="margin-bottom:0;">
+              <summary>
+                <span>Live In-Game Quests (${dailyAdvRem} daily/adv active${advCum > 0 ? ` • Adv ${advCum}/${aqCap}` : ""})</span>
+                <span class="flex-row" style="gap:6px;">
                   ${formatSyncBadge(lq.synced_utc)}
                   <span class="badge ${totalClaimable > 0 ? "gold" : "pass"}">${totalClaimable > 0 ? `${totalClaimable} CLAIM NOW` : "LIVE"}</span>
-                </div>
-              </div>
+                </span>
+              </summary>
 
               ${totalClaimable > 0 ? `
                 <div class="alert ${qd.holdEnergyQuestClaim ? "info" : "warn"}" style="margin-bottom:10px;">
@@ -996,12 +989,12 @@ function renderDashboard(plan) {
                   }).join("")}
                 </div>
               </details>
-            </div>
+            </details>
           `;
         })()}
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:16px;">
+      <div style="display:flex;flex-direction:column;gap:12px;">
         ${stage.isStarter ? `
         <div class="card">
           <div class="card-header">
@@ -1015,16 +1008,18 @@ function renderDashboard(plan) {
           </ul>
         </div>
         ` : `
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Event Overlap &amp; Double-Dip Radar</h2>
-              <p class="card-subtitle">Live and next-48h fusion / tournament windows</p>
-            </div>
-            <button class="btn btn-sm" data-goto-tab="schedule">Edit Events</button>
+        <details class="clean-drawer" ${plan.overlaps.recommendations.length > 0 ? "open" : ""} style="margin-bottom:0;">
+          <summary>
+            <span>Event Overlap &amp; Double-Dip Radar</span>
+            <span class="badge ${plan.overlaps.recommendations.length > 0 ? "gold" : "muted"}">
+              ${plan.overlaps.recommendations.length > 0 ? `${plan.overlaps.recommendations.length} active` : (hasConfiguredEvents ? "None active" : "Not configured")}
+            </span>
+          </summary>
+          <div style="margin-top:6px;">
+            ${overlapHtml}
+            <button class="btn btn-sm" data-goto-tab="schedule" style="margin-top:8px;">Edit Events</button>
           </div>
-          ${overlapHtml}
-        </div>
+        </details>
         `}
 
         <div class="card">
@@ -2707,7 +2702,9 @@ function renderRoster(plan) {
             <h2 class="card-title">Speed-Tune &amp; Core-Lock Guard</h2>
             <p class="card-subtitle">Protects Demon Lord &amp; Arena speeds — plus Block Damage book gate &amp; Borgoth shield-gap check</p>
           </div>
-          <span class="badge ${sg?.hasDrift ? "fail" : "pass"}">${sg?.hasDrift ? "DRIFT DETECTED!" : "ALL LOCKS INTACT"}</span>
+          <span class="badge ${(sg?.rows || []).length === 0 ? "muted" : (sg?.hasDrift ? "fail" : "pass")}">
+            ${(sg?.rows || []).length === 0 ? "NOT CONFIGURED" : (sg?.hasDrift ? "DRIFT DETECTED!" : "ALL LOCKS INTACT")}
+          </span>
         </div>
         ${sg?.blockDamageGateNote ? `
           <div class="alert ${sg.pendingBlockDamageBooks ? "warn" : "pass"}" style="margin-bottom:8px;padding:7px 10px;">
@@ -2721,6 +2718,9 @@ function renderRoster(plan) {
             <div class="alert-body">${esc(sg.borgothSpeedGapNote)}</div>
           </div>
         ` : ""}
+        ${(sg?.rows || []).length === 0
+          ? `<div class="muted-text" style="font-size:12px;">Not configured — no speed locks saved yet. Add speed locks once your UNM Block Damage or Arena speed tune is finalized.</div>`
+          : `
         <div class="table-wrap">
           <table>
             <thead><tr><th>Locked Champion</th><th>Team</th><th>Locked SPD</th><th>Live SPD</th><th>Status</th></tr></thead>
@@ -2740,7 +2740,7 @@ function renderRoster(plan) {
               `).join("")}
             </tbody>
           </table>
-        </div>
+        </div>`}
       </div>
     </div>
 
@@ -2791,9 +2791,10 @@ function renderRoster(plan) {
             <h2 class="card-title">Locked Core Teams (Do Not Break)</h2>
             <p class="card-subtitle">Track your proven Clan Boss, Dungeon, Hydra &amp; Arena teams so you never accidentally strip key builds</p>
           </div>
+          <span class="badge ${lockedTeams.length === 0 ? "muted" : "pass"}">${lockedTeams.length === 0 ? "NOT CONFIGURED" : `${lockedTeams.length} LOCKED`}</span>
         </div>
         <div style="display:grid;gap:6px;font-size:12.5px;">
-          ${lockedTeams.length === 0 ? `<div class="muted-text">No locked teams saved yet — add your Clan Boss or main Dungeon team below!</div>` : ""}
+          ${lockedTeams.length === 0 ? `<div class="muted-text">Not configured — add your Demon Lord, Hydra, or Arena core teams below.</div>` : ""}
           ${lockedTeams.map((t, tIdx) => `
             <div class="flex-between" style="padding:7px 10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;gap:8px;">
               <div>

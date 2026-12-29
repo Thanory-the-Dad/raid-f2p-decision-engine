@@ -2451,6 +2451,8 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
 
   const coverage = {
     revive: hasKitOnSixStar("revive"),
+    veil: hasKitOnSixStar("veil"),
+    heal: hasKitOnSixStar("heal"),
     blockDamageOrUnk: hasKitOnSixStar(["block_damage", "unkillable"]),
     blockBuffs: hasKitOnSixStar("block_buffs"),
     hex: hasKitOnSixStar("hex"),
@@ -2479,8 +2481,10 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
     if (coverage.aoeDecDef === 0) accountGaps.push({ id: "aoe_dec_def", label: "AoE Decrease DEF", tags: ["aoe_dec_def"], weight: 18 });
     if (coverage.hpBurn === 0) accountGaps.push({ id: "burn", label: "HP Burn / Poison Boss DPS", tags: ["aoe_hp_burn", "hp_burn", "poison"], weight: 16 });
   } else {
-    if (coverage.revive < 2) accountGaps.push({ id: "revive", label: "Dedicated Reviver / Veil Support (Hydra, Tag, Live Arena)", tags: ["revive", "veil"], weight: coverage.revive === 0 ? 34 : 16 });
-    if (needUnmUnlock || hasIronTwinsWall) accountGaps.push({ id: "block_dmg", label: "Block Damage / Unkillable / CD Reset (UNM 1-Key & Iron Twins 15)", tags: ["block_damage", "unkillable", "cd_reset", "buff_extend"], weight: 26 });
+    if (coverage.revive < 2) accountGaps.push({ id: "revive", label: "Dedicated Reviver / Veil & Heal Support (Hydra, Tag, Live Arena)", tags: ["revive", "veil"], weight: coverage.revive === 0 ? 34 : 22 });
+    if (needHydraCore && coverage.veil === 0) accountGaps.push({ id: "hydra_veil", label: "Hydra Perfect Veil / Torment Counter", tags: ["veil"], weight: 14 });
+    // NEVER include buff_extend here — Buff Extend alone does NOT unlock Block Damage / Unkillable!
+    if (needUnmUnlock || hasIronTwinsWall) accountGaps.push({ id: "block_dmg", label: "Block Damage / Unkillable / CD Reset (UNM 1-Key & Iron Twins 15)", tags: ["block_damage", "unkillable", "cd_reset"], weight: 26 });
     if (needHydraCore && coverage.blockBuffs === 0) accountGaps.push({ id: "block_buffs", label: "Hydra Block Buffs", tags: ["block_buffs"], weight: 22 });
     if (needHydraCore && coverage.hex === 0) accountGaps.push({ id: "hex", label: "Hydra Hex Damage Amp", tags: ["hex"], weight: 20 });
     if (needHydraCore && coverage.provoke === 0) accountGaps.push({ id: "provoke", label: "Hydra Head of Decay Provoker", tags: ["provoke"], weight: 18 });
@@ -2559,14 +2563,14 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
   };
 
   const KIT_LABELS = {
-    revive: "Revive", block_damage: "Block Damage", unkillable: "Unkillable",
+    revive: "Revive", heal: "Heal", veil: "Veil", block_damage: "Block Damage", unkillable: "Unkillable",
     block_buffs: "Block Buffs", hex: "Hex", provoke: "Provoke", cleanse: "Cleanse",
     block_debuffs: "Block Debuffs", aoe_dec_def: "AoE Dec DEF", dec_atk: "Dec ATK",
     aoe_hp_burn: "AoE HP Burn", hp_burn: "HP Burn", poison: "Poison",
     shield: "Shield", ally_protect: "Ally Protect", tm_boost: "TM Boost",
     inc_spd: "Inc SPD", dec_spd: "Dec SPD", tm_control: "TM Control",
     ally_attack: "Ally Attack", cd_reset: "CD Reset", buff_extend: "Buff Extend",
-    buff_strip: "Strip Buffs", veil: "Veil", enemy_max_hp: "Enemy MAX HP",
+    buff_strip: "Strip Buffs", enemy_max_hp: "Enemy MAX HP", fear: "Fear",
     skill_lockout: "Skill Lockout", weaken: "Weaken", leech: "Leech", aoe_nuke: "AoE Nuke"
   };
 
@@ -2574,7 +2578,10 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
     const key = String(c.name || "").trim().toLowerCase();
     const ov = overrides[key] || {};
     const meta = CHAMPION_META_BOOSTS[key] || null;
-    const tags = new Set([...(c.kit_tags || []), ...(c.role_tags || [])]);
+    const rawTags = [...(c.kit_tags || []), ...(c.role_tags || [])];
+    // Guard against stale cached "aoe_nuke" on non-Attack/non-MAX-HP champions
+    const isAttackRole = String(c.role || "").toLowerCase() === "attack";
+    const tags = new Set(rawTags.filter(t => t !== "aoe_nuke" || isAttackRole || rawTags.includes("enemy_max_hp")));
     const rarity = c.rarity || "Epic";
     const rank = Number(c.rank || 4);
     const level = Number(c.level || 1);
@@ -2642,7 +2649,7 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
     // 4. Gear Already Owned (live equipped_gear_count!) + Investment + Souls + Kit/Meta (up to 19 pts)
     const equippedGear = Number(c.equipped_gear_count || 0);
     const gearOwnedScore = equippedGear >= 8 ? 6 : equippedGear >= 6 ? 5 : equippedGear >= 4 ? 3 : equippedGear >= 2 ? 1 : 0;
-    const utilityTags = ["revive", "block_damage", "unkillable", "block_buffs", "hex", "provoke", "cleanse", "block_debuffs", "aoe_dec_def", "dec_atk", "veil", "ally_attack", "cd_reset", "buff_extend", "enemy_max_hp", "aoe_hp_burn", "ally_protect", "tm_boost", "tm_control"];
+    const utilityTags = ["revive", "heal", "veil", "block_damage", "unkillable", "block_buffs", "hex", "provoke", "cleanse", "block_debuffs", "aoe_dec_def", "dec_atk", "ally_attack", "cd_reset", "buff_extend", "enemy_max_hp", "aoe_hp_burn", "ally_protect", "tm_boost", "tm_control", "fear"];
     const kitHits = utilityTags.filter(t => tags.has(t));
     const customHh = Number(ov.hh_rating || 0);
     const effHh = customHh > 0 ? customHh : (meta?.hh || 0);
@@ -3054,13 +3061,19 @@ export function buildDailyPlan(db, nowInput = null) {
     });
   }
 
+  const cleanQ = (raw) => String(raw || "")
+    .replace(/\s*(?:of|\/)\s*\{\d+(?::[^}]+)?\}/gi, "")
+    .replace(/\{\d+(?::[^}]+)?\}\s*/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
   if (db.live_quests && Array.isArray(db.live_quests.groups)) {
     const dailyQ = db.live_quests.groups.find(g => g.group === "daily");
     if (dailyQ && dailyQ.readyToClaim > 0) {
       criticalAlerts.push({
         severity: "warn",
         title: `LIVE QUEST READY TO CLAIM (${dailyQ.readyToClaim} unclaimed daily reward${dailyQ.readyToClaim > 1 ? "s" : ""})`,
-        detail: `Collect in-game before 00:00 UTC: ${(dailyQ.readyToClaimQuests || []).join(", ")}. (${dailyQ.completed}/${dailyQ.total} done, ${dailyQ.remaining} remaining: ${(dailyQ.remainingQuests || []).join(", ") || "none"}).`
+        detail: `Collect in-game before 00:00 UTC: ${(dailyQ.readyToClaimQuests || []).map(cleanQ).join(", ")}. (${dailyQ.completed}/${dailyQ.total} done, ${dailyQ.remaining} remaining: ${(dailyQ.remainingQuests || []).map(cleanQ).join(", ") || "none"}).`
       });
     }
     const advQ = db.live_quests.groups.find(g => g.group === "advanced");
@@ -3068,7 +3081,7 @@ export function buildDailyPlan(db, nowInput = null) {
       criticalAlerts.push({
         severity: "warn",
         title: `ADVANCED QUEST REWARD READY TO CLAIM (${advQ.readyToClaim} unclaimed)`,
-        detail: `Collect in-game before 00:00 UTC: ${(advQ.readyToClaimQuests || []).join(", ")}. (${advQ.completed}/${advQ.total} done).`
+        detail: `Collect in-game before 00:00 UTC: ${(advQ.readyToClaimQuests || []).map(cleanQ).join(", ")}. (${advQ.completed}/${advQ.total} done).`
       });
     }
   }
@@ -3236,8 +3249,8 @@ export function buildDailyPlan(db, nowInput = null) {
       reason: (() => {
         const dq = db.live_quests?.groups?.find(g => g.group === "daily");
         if (!dq) return "Protects 30-day Monthly Sacred + Void streak + 10 Gems + 130 E Arena refill.";
-        const rem = (dq.remainingQuests || []).join(", ") || "All complete!";
-        const claim = (dq.readyToClaimQuests || []).join(", ");
+        const rem = (dq.remainingQuests || []).map(cleanQ).filter(Boolean).join(", ") || "All complete!";
+        const claim = (dq.readyToClaimQuests || []).map(cleanQ).filter(Boolean).join(", ");
         return `Remaining: ${rem}.${claim ? ` Ready to claim: ${claim}.` : ""}`;
       })()
     },
@@ -3421,9 +3434,9 @@ export function buildDailyPlan(db, nowInput = null) {
           return `${liveDynamics.clanBoss.dlSummary} Completing/claiming the +1 CB Key Advanced Quest saves 100 Gems and secures your top chest!`;
         }
         if (!aq) return "Collect easy individual rewards (5 Gems, 50 E) & 130 E completion bonus. Abort cleanly at 9/10 if final quest costs >40 Gems.";
-        const rem = (aq.remainingQuests || []).slice(0, 5).join(", ") || "All complete!";
+        const rem = (aq.remainingQuests || []).slice(0, 5).map(cleanQ).filter(Boolean).join(", ") || "All complete!";
         const more = (aq.remainingQuests || []).length > 5 ? ` (+${aq.remainingQuests.length - 5} more)` : "";
-        const claim = (aq.readyToClaimQuests || []).join(", ");
+        const claim = (aq.readyToClaimQuests || []).map(cleanQ).filter(Boolean).join(", ");
         const rewardHints = [
           qd.pendingEnergyEq > 0 ? `+${qd.pendingEnergyEq}E ready` : "",
           qd.pendingFwKeys > 0 ? `+${qd.pendingFwKeys} FW keys ready` : "",
