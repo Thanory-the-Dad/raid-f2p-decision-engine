@@ -1943,9 +1943,22 @@ export function evaluateMasterGatesAndBestTeams(db, account, accountStage, liveD
   const hydraHardCleared = Boolean(hydraHardBest >= 20.4 || /hard|brutal|nm/i.test(String(account.progression_profile?.hydra_status || "")));
 
   const chimeraList = Array.isArray(cb.chimera) ? cb.chimera : [];
-  const chimeraBrutalBest = Number((chimeraList.find(c => /brutal/i.test(c.difficulty || "")) || {}).best_1key_m || 0);
-  const chimeraUnmBest = Number((chimeraList.find(c => /ultra|unm/i.test(c.difficulty || "")) || {}).best_1key_m || 0);
-  const chimeraBrutalCleared = Boolean(chimeraBrutalBest >= 36.0 || /brutal|nm|unm/i.test(String(account.progression_profile?.chimera_status || "")));
+  const chimeraHardObj = chimeraList.find(c => /hard/i.test(c.difficulty || "")) || null;
+  const chimeraBrutalObj = chimeraList.find(c => /brutal/i.test(c.difficulty || "")) || null;
+  const chimeraUnmObj = chimeraList.find(c => /ultra|unm/i.test(c.difficulty || "")) || null;
+  const chimeraHardCleared = Boolean(
+    chimeraHardObj?.top_chest_unlocked
+    || Number(chimeraHardObj?.damage_m || 0) >= 20.5
+    || Number(chimeraHardObj?.best_1key_m || 0) >= 20.5
+    || /hard|brutal|nm|unm/i.test(String(account.progression_profile?.chimera_status || ""))
+  );
+  const chimeraBrutalBest = Math.max(Number(chimeraBrutalObj?.damage_m || 0), Number(chimeraBrutalObj?.best_1key_m || 0));
+  const chimeraUnmBest = Math.max(Number(chimeraUnmObj?.damage_m || 0), Number(chimeraUnmObj?.best_1key_m || 0));
+  const chimeraBrutalCleared = Boolean(
+    chimeraBrutalObj?.top_chest_unlocked
+    || chimeraBrutalBest >= 36.0
+    || /brutal|nm|unm/i.test(String(account.progression_profile?.chimera_status || ""))
+  );
 
   const gate1Done = builtSix.length >= 5 && (dragon20Done || hasUnm2Key || builtSix.length >= 10);
   const gate2Done = hasUnm2Key && hasNm1Key;
@@ -2404,21 +2417,23 @@ export function evaluateMasterGatesAndBestTeams(db, account, accountStage, liveD
     ? (!chimeraBrutalCleared
         ? {
             id: "rush_brutal_36m",
-            label: "Phase 1 (Pre-Embrys): 100% Chest Damage → Rush 2× Brutal Master (36.0M+)",
+            label: chimeraHardCleared
+              ? "Phase 1 (Pre-Embrys): Hard 20.5M Locked ✓ → Push 2-Key Brutal Master (36.0M / ~18M per Key)"
+              : "Phase 1 (Pre-Embrys): 100% Chest Damage → Push 2-Key Hard (20.5M) & Brutal Master (36.0M+)",
             badgeClass: "gold",
-            detail: "Brutal Master Chest (36.0M+) is the exact deterministic Embrys fragment breakpoint (1–2 frags/chest). Ignore difficult Trials until Brutal 36M is locked — bring Dec DEF, Weaken, Dec ATK, Block Buffs, Cleanse & Burn/Poison."
+            detail: "Chimera has NO champion lockout across your 2 weekly keys (unlike Hydra!) — reuse your single best 5-champ team on BOTH keys! Aim for ~18M/key to 2-key Brutal Master Chest (36.0M+ = guaranteed Embrys frags) using Dec DEF, Weaken, Dec ATK, Block Buffs, Cleanse & Burn/Poison."
           }
         : {
             id: "brutal_nm_embrys",
-            label: "Phase 2 (Embrys Farm): Lock 2× Brutal / NM Weekly + Safe Trial Chains",
+            label: "Phase 2 (Embrys Farm): Lock Brutal (36M+) / NM Weekly + Safe Trial Chains",
             badgeClass: "info",
-            detail: "Keep locking 2× Brutal (36M+) or NM (84M+) for steady Embrys fragments. Layer in low-risk Trial chains, but stop before lethal Savage Evolution cliffs (7+, 13+, 22+)."
+            detail: "No champion lockout — reuse your top 5-champ squad across both keys to secure Brutal (36M+) or NM (84M+) for steady Embrys fragments. Layer in low-risk Trial chains, but stop before lethal Savage Evolution cliffs (7+, 13+, 22+)."
           })
     : {
         id: "double_unm_trials",
         label: "Phase 3 (Post-Embrys Endgame): 100% Double-UNM Chimera Trials + Pure Mythical Relics",
         badgeClass: "pass",
-        detail: "Embrys is unlocked! Abandon NM chests and run BOTH weekly keys on UNM targeting ONLY Trial chains with Mythical Ocular Masses (up to 25/key) & 3★/4★ Basalt. Craft ONLY pure 4-slot Mythical materials (Patch 11.90 mercy)!"
+        detail: "Embrys is unlocked! Reuse your strongest UNM team on BOTH weekly keys targeting ONLY Trial chains with Mythical Ocular Masses (up to 25/key) & 3★/4★ Basalt. Craft ONLY pure 4-slot Mythical materials (Patch 11.90 mercy)!"
       };
 
   const champCoversChimeraForm = (c, formDef) => {
@@ -3261,9 +3276,9 @@ export function evaluateActivityTop3Teams(db, account, teamComposer) {
     { role: "Poison / Dec ATK Carry", tags: ["poison", "dec_atk", "dec_def"], dpsOnly: true }
   ], new Set(), { softExclude: toNameSet(ch1), softPenalty: 16 });
   const chimeraTeams = [
-    summarizeTeam("ch-1", "Team #1: Brutal 36M Embrys Damage Push", "Balanced damage + all 4 Form counters for maximum weekly chest damage.", "Chest Push", ch1),
-    summarizeTeam("ch-2", "Team #2: Weekly Trial & Form-Mechanic Hunter", "Packs extra debuff coverage (Dec SPD, Hex, Block Buffs, Cleanse) for Mythical Ocular Mass trials.", "Trial Hunter", ch2),
-    summarizeTeam("ch-3", "Team #3: High-Sustain Safe Auto Core", "Double-sustain survival squad to push into the next difficulty tier safely.", "Safe Auto", ch3)
+    summarizeTeam("ch-1", "Team #1: Primary 2-Key Core (NO Champion Lockout — Reuse on Both Keys!)", "Unlike Hydra, Chimera does NOT lock out champions — run this exact 5-champ core on BOTH weekly keys to easily 2-key Hard (20.5M) or Brutal (36.0M = ~18M/key).", "2-Key Core", ch1),
+    summarizeTeam("ch-2", "Team #2: Weekly Trial & Form-Mechanic Variant", "Optional swap when pushing Trial chains (Dec SPD, Hex, Block Buffs, Cleanse) for Mythical Ocular Masses.", "Trial Variant", ch2),
+    summarizeTeam("ch-3", "Team #3: High-Sustain Next-Tier Auto Variant", "Heavier heal/revive survival lineup for pushing into Brutal/NM once your damage core holds up.", "Safe Auto", ch3)
   ];
 
   // =========================================================================
@@ -3883,6 +3898,9 @@ export function evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveC
   const chimeraHighestTopChest = chList
     .filter(c => c.top_chest_unlocked)
     .sort((a, b) => Number(b.difficulty_id || 0) - Number(a.difficulty_id || 0))[0] || null;
+  const chimeraInProgressTier = chList
+    .filter(c => c.damage > 0 && !c.top_chest_unlocked)
+    .sort((a, b) => Number(b.difficulty_id || 0) - Number(a.difficulty_id || 0))[0] || null;
 
   // Quest-reward dynamic triggers
   const pendingEnergyEq = Number(pending.total_energy_eq || 0);
@@ -4007,6 +4025,7 @@ export function evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveC
       hydraActiveTiers,
       chimeraTopChests,
       chimeraHighestTopChest,
+      chimeraInProgressTier,
       chimeraActiveTiers
     },
     questDynamics: {
@@ -4536,20 +4555,40 @@ export function buildDailyPlan(db, nowInput = null) {
         const cb = liveDynamics.clanBoss;
         const cKeys = Number(account.chimera_keys_remaining || 0);
         const topC = cb.chimeraHighestTopChest;
-        if (cKeys === 0) return `Chimera Weekly Complete ✓${topC ? ` (${topC.difficulty} ${topC.damage_m}M)` : " (0/2 keys left)"}`;
+        const progC = cb.chimeraInProgressTier;
+        if (cKeys === 0) {
+          const keyTag = topC?.keys_spent ? `${topC.keys_spent}-Key ` : "";
+          return `Chimera Weekly Complete ✓${topC ? ` (${keyTag}${topC.difficulty} ${topC.damage_m}M)` : " (0/2 keys left)"}`;
+        }
         if (!utc.chimera.isOpen) return `Chimera Closed (${cKeys}/2 keys • ${utc.chimera.countdownText})`;
-        return `Chimera Weekly Clan Boss (${cKeys}/2 keys${topC ? ` • ${topC.difficulty} ${topC.damage_m}M ✓` : " • Quick Battle"})`;
+        if (progC) return `Chimera Weekly (${cKeys}/2 keys • ${progC.difficulty} ${progC.damage_m}/${progC.top_threshold_m}M — Reuse Team!)`;
+        if (topC) return `Chimera Weekly (${cKeys}/2 key left • ${topC.difficulty} ${topC.damage_m}M ✓ — Push Next Tier!)`;
+        return `Chimera Weekly Clan Boss (${cKeys}/2 keys • No Champ Lockout)`;
       })(),
       waiting: !utc.chimera.isOpen && Number(account.chimera_keys_remaining || 0) > 0,
       tier: (Number(account.chimera_keys_remaining || 0) === 0 || !utc.chimera.isOpen) ? "C_FULL" : "B_WEEKEND",
       estMinutes: (Number(account.chimera_keys_remaining || 0) === 0 || !utc.chimera.isOpen) ? 0 : 4,
       gemEqValue: Number(account.chimera_keys_remaining || 0) === 0 ? 10 : (!utc.chimera.isOpen ? 15 : 155),
       resetLabel: utc.chimera.countdownText,
-      reason: Number(account.chimera_keys_remaining || 0) === 0
-        ? "All weekly Chimera keys spent ✓"
-        : (!utc.chimera.isOpen
-            ? "Chimera is between weekly cycles — keys wait until Friday 11:30 UTC."
-            : "Zero-energy Quick Battle for Clan Gold, Relic mats & Embrys Mythical fragments (save 1 key late-week if needed for Adv Quest).")
+      reason: (() => {
+        const cb = liveDynamics.clanBoss;
+        const cKeys = Number(account.chimera_keys_remaining || 0);
+        const topC = cb.chimeraHighestTopChest;
+        const progC = cb.chimeraInProgressTier;
+        if (cKeys === 0) {
+          return topC
+            ? `All weekly Chimera keys spent ✓ (${topC.difficulty} Top Chest locked at ${topC.damage_m}M${topC.keys_spent ? ` in ${topC.keys_spent} key${topC.keys_spent === 1 ? "" : "s"}` : ""}).`
+            : "All weekly Chimera keys spent ✓";
+        }
+        if (!utc.chimera.isOpen) return "Chimera is between weekly cycles — keys wait until Friday 11:30 UTC.";
+        if (progC) {
+          return `Chimera has NO champion lockout — reuse your exact same 5-champ team on Key #2 (+${progC.damage_to_top_m}M needed) to lock ${progC.difficulty} Top Chest (${progC.top_threshold_m}M)!`;
+        }
+        if (topC) {
+          return `${topC.difficulty} Top Chest is already locked (${topC.damage_m}M ✓) and Chimera has NO champion lockout — reuse your best 5-champ team on your remaining key to test the next difficulty (Brutal 36.0M Embrys target) or grab Trials!`;
+        }
+        return "Zero-energy Quick Battle — Chimera has NO champion lockout, so you can reuse your single best 5-champ team on BOTH weekly keys to 2-key Hard (20.5M) or Brutal (36.0M)! Save 1 key late-week if needed for Advanced Quest.";
+      })()
     }] : []),
     {
       id: "task-adv-quests-fast",

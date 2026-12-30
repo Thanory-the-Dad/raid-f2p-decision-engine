@@ -378,6 +378,32 @@ assert(loginDb.settings.account_day === 69 && loginDb.settings.account_day_last_
 assert(recordActiveLoginDay(loginDb, new Date("2027-01-03T12:00:00Z")) === true, "New active day after gap must return true");
 assert(loginDb.settings.account_day === 70 && loginDb.settings.account_day_last_utc === "2027-01-03", "Skipped offline days must only increment +1 on next active login day");
 
+// =========================================================================
+// TEST 15: Chimera No-Lockout 2-Key Recognition (In-Progress & Complete)
+// =========================================================================
+const chProgPlan = buildDailyPlan({
+  ...qaDb,
+  account_snapshot: { ...qaDb.account_snapshot, chimera_keys_remaining: 1 },
+  live_clan_progress: {
+    ...(qaDb.live_clan_progress || {}),
+    chimera: [{ difficulty_id: 3, difficulty: "Hard", damage: 11_400_000, damage_m: 11.4, keys_spent: 1, top_threshold_m: 20.5, top_chest_unlocked: false, damage_to_top_m: 9.1 }]
+  }
+}, new Date("2026-12-29T18:00:00Z"));
+const chProgTask = chProgPlan.allTasks.find(t => t.id === "task-chimera");
+assert(chProgTask && /Reuse Team/i.test(chProgTask.title) && /NO champion lockout/i.test(chProgTask.reason), "Chimera 1-key in-progress Hard must guide player to reuse same team on Key #2");
+
+const chDonePlan = buildDailyPlan({
+  ...qaDb,
+  account_snapshot: { ...qaDb.account_snapshot, chimera_keys_remaining: 0 },
+  live_clan_progress: {
+    ...(qaDb.live_clan_progress || {}),
+    chimera: [{ difficulty_id: 3, difficulty: "Hard", damage: 22_100_000, damage_m: 22.1, keys_spent: 2, top_threshold_m: 20.5, top_chest_unlocked: true, damage_to_top_m: 0 }]
+  }
+}, new Date("2026-12-29T18:00:00Z"));
+const chDoneTask = chDonePlan.allTasks.find(t => t.id === "task-chimera");
+assert(chDoneTask && /2-Key Hard 22\.1M/i.test(chDoneTask.title) && chDoneTask.estMinutes === 0, "Chimera 2-key Hard max chest (0 keys left) must show 2-Key Complete ✓ and 0m");
+assert(/Hard 20\.5M Locked/i.test(chDonePlan.teamComposer.chimera.phase.label), "Chimera Phase 1 must recognize 2-key Hard clear and point to 2-Key Brutal (~18M/key)");
+
 print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);
