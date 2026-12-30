@@ -253,6 +253,22 @@ const activeGates = qaPlan.teamComposer.gates.filter(g => g.status === "ACTIVE F
 assert(g1 && g1.done === true && g1.status === "COMPLETE ✓", `P2-4: Gate 1 must be COMPLETE ✓, got ${g1?.status}`);
 assert(activeGates.length === 1, `P2-4: Strictly 1 gate should be ACTIVE FOCUS, got ${activeGates.length}`);
 
+// Demon Lord 0-key waiting logic: when UNM is already locked and 0 keys remain (regen in 2h 18m),
+// DO THIS RIGHT NOW must NOT recommend Demon Lord, and the task must indicate UNM ✓ -> wait for NM key!
+const cbWaitDb = JSON.parse(JSON.stringify(qaDb));
+cbWaitDb.account_snapshot.cb_keys_remaining = 0;
+cbWaitDb.account_snapshot.cb_keys_float = 0.62;
+cbWaitDb.account_snapshot.snapshot_utc = FIXED_NOW.toISOString();
+cbWaitDb.live_clan_progress.demon_lord = [
+  { difficulty_id: 5, difficulty: "Ultra-Nightmare", damage: 85640000, damage_m: 85.64, top_threshold_m: 70.27, top_chest_unlocked: true, affinity: "Force", boss_downed: true },
+  { difficulty_id: 4, difficulty: "Nightmare", damage: 0, damage_m: 0, top_threshold_m: 39.24, top_chest_unlocked: false, affinity: "Void", boss_downed: true }
+];
+const cbWaitPlan = buildDailyPlan(cbWaitDb, FIXED_NOW);
+const dlWaitTask = cbWaitPlan.allTasks.find(t => t.id === "task-demon-lord");
+assert(cbWaitPlan.liveDynamics.clanBoss.dlMode === "waiting_key", `Expected dlMode=waiting_key when 0 keys left, got ${cbWaitPlan.liveDynamics.clanBoss.dlMode}`);
+assert(dlWaitTask && dlWaitTask.waiting === true && dlWaitTask.title.includes("UNM ✓") && dlWaitTask.title.includes("Nightmare"), `Expected UNM ✓ + Nightmare wait title, got ${dlWaitTask?.title}`);
+assert(!cbWaitPlan.nextBestAction.label.includes("Demon Lord"), `DO THIS RIGHT NOW must not show Demon Lord while waiting on key regen, got: ${cbWaitPlan.nextBestAction.label}`);
+
 print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);

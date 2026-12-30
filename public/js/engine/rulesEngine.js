@@ -3254,8 +3254,10 @@ export function evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveC
     rescueShortfallM <= Math.max(25, Number(unm?.best_1key_m || 35))
   );
 
+  const nextKeyIn = liveCbKeys?.nextInText || "6h";
+
   // Determine dynamic Demon Lord recommendation
-  let dlMode = "standard"; // standard | finish_unm | finish_nm | rescue_key | spare_brutal | all_done
+  let dlMode = "standard"; // standard | hit_nm | finish_unm | finish_nm | rescue_key | spare_brutal | waiting_key | all_done
   let dlSummary = "";
   if (hasLiveDl) {
     if (bothTopLocked && cbKeys === 0) {
@@ -3267,17 +3269,34 @@ export function evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveC
     } else if (needsExtraCbKey && rescueTarget) {
       dlMode = "rescue_key";
       dlSummary = `${rescueTarget.difficulty} is at ${rescueTarget.damage_m}M / ${rescueTarget.top_threshold_m}M (${rescueShortfallM}M short of ${rescueTarget.difficulty === "Ultra-Nightmare" ? "Transcendent" : "Ultimate"} top chest) with 0 natural keys left before reset!`;
+    } else if (cbKeys === 0) {
+      dlMode = "waiting_key";
+      if (unmLocked && !nmLocked) {
+        dlSummary = `UNM Transcendent locked (${unm.damage_m}M ✓)! Next key in ${nextKeyIn} → 1-key Nightmare (${nm?.affinity || "Void"}${nm?.boss_downed ? " • 2× Downed" : ""}) for Ultimate top chest.`;
+      } else if (unmInProgressGap) {
+        dlSummary = `0 keys right now (next in ${nextKeyIn}). UNM at ${unm.damage_m}M / ${unm.top_threshold_m}M (${unm.damage_to_top_m}M left for Transcendent).`;
+      } else if (nmInProgressGap) {
+        dlSummary = `0 keys right now (next in ${nextKeyIn}). NM at ${nm.damage_m}M / ${nm.top_threshold_m}M (${nm.damage_to_top_m}M left for Ultimate).`;
+      } else {
+        dlSummary = `0 Demon Lord keys right now — next key regenerates in ${nextKeyIn}.`;
+      }
     } else if (unmInProgressGap) {
       dlMode = "finish_unm";
       dlSummary = `UNM in progress: ${unm.damage_m}M / ${unm.top_threshold_m}M (${unm.damage_to_top_m}M left for Transcendent • ${unm.affinity} affinity${unm.boss_downed ? " • Clan Downed 2×!" : ""}).`;
     } else if (nmInProgressGap) {
       dlMode = "finish_nm";
       dlSummary = `NM in progress: ${nm.damage_m}M / ${nm.top_threshold_m}M (${nm.damage_to_top_m}M left for Ultimate • ${nm.affinity} affinity${nm.boss_downed ? " • Clan Downed 2×!" : ""}).`;
+    } else if (unmLocked && !nmLocked) {
+      dlMode = "hit_nm";
+      dlSummary = `UNM Transcendent locked (${unm.damage_m}M ✓)! Spend ${cbKeys} key${cbKeys > 1 ? "s" : ""} on Nightmare (${nm?.affinity || "Void"}${nm?.boss_downed ? " • 2× Downed" : ""}) for Ultimate top chest.`;
     } else if (canDoUnm && !unmLocked) {
       dlSummary = `UNM 0/${unm.top_threshold_m}M (${unm.affinity}${unm.boss_downed ? " • 2× Downed" : ""}) • NM ${nm ? `${nm.damage_m}/${nm.top_threshold_m}M` : "—"} • ${cbKeys} key${cbKeys === 1 ? "" : "s"} ready.`;
     } else if (nm && !nmLocked) {
       dlSummary = `NM ${nm.damage_m}/${nm.top_threshold_m}M (${nm.affinity}${nm.boss_downed ? " • 2× Downed" : ""}) • ${cbKeys} key${cbKeys === 1 ? "" : "s"} ready.`;
     }
+  } else if (cbKeys === 0 && (account.cb_keys_float !== undefined || account.cb_keys_remaining === 0)) {
+    dlMode = "waiting_key";
+    dlSummary = `0 Demon Lord keys right now — next key regenerates in ${nextKeyIn}.`;
   }
 
   // Hydra & Chimera weekly top chest counts
@@ -3692,18 +3711,29 @@ export function buildDailyPlan(db, nowInput = null) {
       id: "task-demon-lord",
       title: (() => {
         const cb = liveDynamics.clanBoss;
-        if (!cb.synced) return `Demon Lord Clan Boss (${account.cb_tier || "UNM + NM"} Quick Battles)`;
+        const waitTxt = liveCbKeys?.nextInText || "6h";
         if (cb.dlMode === "all_done") return "Demon Lord Top Chests LOCKED Today ✓ (UNM & NM Done)";
+        if (cb.dlMode === "waiting_key") {
+          if (cb.unmLocked && !cb.nmLocked) return `Demon Lord: UNM ✓ — Wait ${waitTxt} for Nightmare Key`;
+          if (cb.unm && cb.unm.damage > 0 && !cb.unmLocked) return `Demon Lord: Wait ${waitTxt} to Finish UNM (${cb.unm.damage_to_top_m}M left)`;
+          if (cb.nm && cb.nm.damage > 0 && !cb.nmLocked) return `Demon Lord: Wait ${waitTxt} to Finish NM (${cb.nm.damage_to_top_m}M left)`;
+          return `Demon Lord: 0 Keys (Next Key in ${waitTxt})`;
+        }
+        if (!cb.synced) return `Demon Lord Clan Boss (${account.cb_tier || "UNM + NM"} Quick Battles)`;
         if (cb.dlMode === "spare_brutal") return `Demon Lord Bonus Key: Hit Brutal (${liveCbKeys.keys} spare key • UNM & NM ✓)`;
         if (cb.dlMode === "rescue_key" && cb.rescueTarget) return `URGENT: Finish ${cb.rescueTarget.difficulty} Top Chest (${cb.rescueShortfallM}M short!)`;
+        if (cb.dlMode === "hit_nm") return `Hit Nightmare Demon Lord (UNM ✓ • ${liveCbKeys.keys} key${liveCbKeys.keys === 1 ? "" : "s"} ready${cb.nm ? ` • ${cb.nm.affinity}` : ""})`;
         if (cb.dlMode === "finish_unm" && cb.unm) return `Finish UNM Demon Lord (${cb.unm.damage_m}M/${cb.unm.top_threshold_m}M • ${cb.unm.affinity})`;
         if (cb.dlMode === "finish_nm" && cb.nm) return `Finish NM Demon Lord (${cb.nm.damage_m}M/${cb.nm.top_threshold_m}M • ${cb.nm.affinity})`;
         return `Demon Lord Clan Boss (${liveCbKeys.keys} key${liveCbKeys.keys === 1 ? "" : "s"} • ${cb.unm ? `UNM ${cb.unm.affinity}` : account.cb_tier || "UNM + NM"})`;
       })(),
-      tier: liveDynamics.clanBoss.dlMode === "all_done" ? "C_FULL" : (liveDynamics.clanBoss.dlMode === "spare_brutal" ? "B_WEEKEND" : "A_CORE"),
-      estMinutes: liveDynamics.clanBoss.dlMode === "all_done" ? 1 : 2,
-      gemEqValue: liveDynamics.clanBoss.dlMode === "all_done" ? 10 : (liveDynamics.clanBoss.dlMode === "spare_brutal" ? 115 : 520),
-      resetLabel: liveDynamics.clanBoss.dlMode === "all_done" ? "Top chests secured ✓" : `Resets in ${formatDuration(utc.msToCbReset)}`,
+      waiting: liveDynamics.clanBoss.dlMode === "waiting_key",
+      tier: (liveDynamics.clanBoss.dlMode === "all_done" || liveDynamics.clanBoss.dlMode === "waiting_key") ? "C_FULL" : (liveDynamics.clanBoss.dlMode === "spare_brutal" ? "B_WEEKEND" : "A_CORE"),
+      estMinutes: (liveDynamics.clanBoss.dlMode === "all_done" || liveDynamics.clanBoss.dlMode === "waiting_key") ? 0 : 2,
+      gemEqValue: liveDynamics.clanBoss.dlMode === "all_done" ? 10 : (liveDynamics.clanBoss.dlMode === "waiting_key" ? 20 : (liveDynamics.clanBoss.dlMode === "spare_brutal" ? 115 : 520)),
+      resetLabel: liveDynamics.clanBoss.dlMode === "all_done"
+        ? "Top chests secured ✓"
+        : (liveDynamics.clanBoss.dlMode === "waiting_key" ? `Next key in ${liveCbKeys?.nextInText || "6h"}` : `Resets in ${formatDuration(utc.msToCbReset)}`),
       reason: liveDynamics.clanBoss.dlSummary || "Highest shard & tome return per minute in the game (~11.86 Sacreds & ~12.76 Voids/mo)."
     },
     {
@@ -3977,10 +4007,17 @@ export function buildDailyPlan(db, nowInput = null) {
       (t.id === "task-hydra-chimera" && Number(account.hydra_keys_remaining || 0) === 0 && Number(account.chimera_keys_remaining || 0) === 0)
     );
 
+    const isWaiting = Boolean(t.waiting);
+    if (isWaiting) {
+      isUrgentPriority = false;
+      badgeText = t.resetLabel ? t.resetLabel.toUpperCase() : "WAITING";
+      badgeClass = "muted";
+    }
+
     return {
       ...t,
-      estMinutes: autoCompleted ? 0 : t.estMinutes,
-      isUrgentPriority: autoCompleted ? false : isUrgentPriority,
+      estMinutes: (autoCompleted || isWaiting) ? 0 : t.estMinutes,
+      isUrgentPriority: (autoCompleted || isWaiting) ? false : isUrgentPriority,
       badgeText: autoCompleted ? "DONE ✓" : badgeText,
       badgeClass: autoCompleted ? "pass" : badgeClass,
       gemEqPerMin: Number((t.gemEqValue / Math.max(1, t.estMinutes)).toFixed(1)),
@@ -4009,8 +4046,8 @@ export function buildDailyPlan(db, nowInput = null) {
     }
   }
 
-  // Determine single crisp "DO THIS RIGHT NOW" action for One-Screen Sidekick HUD
-  const firstUnfinished = selectedTasks.find(t => !t.completed);
+  // Determine single crisp "DO THIS RIGHT NOW" action for One-Screen Sidekick HUD (skip completed AND waiting-for-key tasks!)
+  const firstUnfinished = selectedTasks.find(t => !t.completed && !t.waiting);
   let nextBestAction = {
     label: "ALL DAILY PRIORITIES COMPLETE",
     detail: "Burn any spare natural energy below 130 cap in Minotaur 15 or Brutal 12-3 food prep.",
