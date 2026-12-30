@@ -708,7 +708,8 @@ function renderDashboard(plan) {
 
   const completedCount = plan.selectedTasks.filter(t => t.completed).length;
   const orderedTasks = [
-    ...plan.selectedTasks.filter(t => !t.completed),
+    ...plan.selectedTasks.filter(t => !t.completed && !t.waiting && !t.optional),
+    ...plan.selectedTasks.filter(t => !t.completed && (t.waiting || t.optional)),
     ...plan.selectedTasks.filter(t => t.completed)
   ];
   const topThreeTasks = orderedTasks.slice(0, 3);
@@ -728,6 +729,11 @@ function renderDashboard(plan) {
           </span>
           <span class="badge muted mono">${t.estMinutes}m</span>
           <span class="muted-text">${esc(t.resetLabel)}</span>
+          ${t.id === "task-dt-gold-keys" ? `
+            <button class="btn btn-xs ${plan.doomTower?.ceilingActive ? "" : "btn-sm"}" data-toggle-dt-ceiling style="padding:2px 7px;font-size:10.5px;">
+              ${plan.doomTower?.ceilingActive ? "Resume DT Climbing" : "At Ceiling Until Reset"}
+            </button>
+          ` : ""}
         </div>
         <div class="task-reason">${esc(t.reason)}</div>
       </div>
@@ -2119,6 +2125,20 @@ function renderBlockers(plan) {
         </div>
         <div class="field" style="display:flex;align-items:flex-end;">
           <button class="btn btn-primary" id="btn-save-dt-meta" style="width:100%;">Save DT Progress</button>
+        </div>
+      </div>
+
+      <div class="alert ${dt.ceilingActive ? "pass" : "info"}" style="margin-bottom:14px;">
+        <div class="flex-between" style="gap:10px;flex-wrap:wrap;">
+          <div>
+            <div class="alert-title">${dt.ceilingActive ? `Hard F${dt.hardFloor} Progression Ceiling Active ✓ (Gold Keys Paused Until Rotation Reset)` : "Stuck on a Hard Boss with Normal 120/120 Cleared?"}</div>
+            <div class="alert-body">${dt.ceilingActive
+              ? `Gold Keys are paused from your daily Top 3 and Daily Reset alerts until Doom Tower resets (${esc((dt.ceilingUntilUtc || "next rotation").slice(0, 10))} UTC) or you climb past F${dt.hardFloor}. Silver Keys &amp; Secret Rooms stay active.`
+              : "Mark your current floor as your rotation ceiling so unspendable Gold Keys stop showing up in your Top 3 until Doom Tower resets (automatically resumes on rotation reset or if you beat the floor!)."}</div>
+          </div>
+          <button class="btn btn-sm ${dt.ceilingActive ? "" : "btn-primary"}" data-toggle-dt-ceiling>
+            ${dt.ceilingActive ? "Resume Climbing" : `Mark F${dt.hardFloor} Ceiling Until Reset`}
+          </button>
         </div>
       </div>
 
@@ -4263,6 +4283,31 @@ function bindViewEvents(plan) {
   if (btnSyncAll) btnSyncAll.addEventListener("click", () => triggerLiveMcpSync("direct", true));
   document.querySelectorAll("[data-hud-sub]").forEach(btn => {
     btn.addEventListener("click", () => { hudSubTab = btn.dataset.hudSub; render(); });
+  });
+
+  document.querySelectorAll("[data-toggle-dt-ceiling]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const acc = store.db.account_snapshot;
+      const isNowActive = Boolean(plan.doomTower?.ceilingActive);
+      if (isNowActive) {
+        acc.dt_gold_ceiling = { active: false };
+        await store.save(store.db);
+        render();
+        showToast("Doom Tower Gold Key climbing resumed!");
+      } else {
+        const untilUtc = acc.dt_cycle_end_utc || store.db.progression_blockers?.[0]?.cycle_end_utc || new Date(Date.now() + 28 * 86400000).toISOString();
+        acc.dt_gold_ceiling = {
+          active: true,
+          floor: plan.doomTower?.hardFloor || Number(acc.dt_hard_floor || 50),
+          rotation: plan.doomTower?.rotation || Number(acc.dt_rotation || 1),
+          set_utc: new Date().toISOString(),
+          until_utc: untilUtc
+        };
+        await store.save(store.db);
+        render();
+        showToast(`Marked Doom Tower Hard F${acc.dt_gold_ceiling.floor} ceiling until reset (${untilUtc.slice(0, 10)} UTC) — Gold Keys paused!`);
+      }
+    });
   });
 
   // 1-Click Energy Adjustments (re-anchors live regen clock to now)

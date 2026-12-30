@@ -3589,6 +3589,17 @@ export function buildDailyPlan(db, nowInput = null) {
     });
   }
 
+  const dtCeil = account.dt_gold_ceiling;
+  const dtCycleEndUtc = account.dt_cycle_end_utc || blockerReports[0]?.blocker?.cycle_end_utc || null;
+  const dtCeilUntil = dtCeil?.until_utc || dtCycleEndUtc;
+  const dtCeilExpired = dtCeilUntil ? (now.getTime() >= new Date(dtCeilUntil).getTime()) : false;
+  const dtCeilSurpassed = Boolean(dtCeil?.floor && doomTower.hardFloor > Number(dtCeil.floor));
+  const dtCeilRotChanged = Boolean(dtCeil?.rotation && Number(dtCeil.rotation) !== Number(doomTower.rotation));
+  const dtCeilingActive = Boolean(dtCeil?.active && !dtCeilExpired && !dtCeilSurpassed && !dtCeilRotChanged);
+  doomTower.ceilingActive = dtCeilingActive;
+  doomTower.ceilingUntilUtc = dtCeilUntil;
+  doomTower.ceilingFloor = dtCeil?.floor || doomTower.hardFloor;
+
   if (utc.msToDailyReset <= 2 * 3600 * 1000) {
     const dqLive = db.live_quests?.groups?.find(g => g.group === "daily");
     const aqLive = db.live_quests?.groups?.find(g => g.group === "advanced");
@@ -3598,10 +3609,11 @@ export function buildDailyPlan(db, nowInput = null) {
       Number(aqLive.readyToClaim || 0) === 0 && Number(aqLive.remaining || 0) === 0
     );
     const goldKeysLeft = Number(account.dt_gold_keys_today ?? 0);
-    if (!questsAllClaimed || (unlocked.doomTower && goldKeysLeft > 0)) {
+    const goldKeysActionable = unlocked.doomTower && goldKeysLeft > 0 && !dtCeilingActive;
+    if (!questsAllClaimed || goldKeysActionable) {
       const parts = [];
       if (!questsAllClaimed) parts.push("claim any completed Daily/Advanced Quest rewards");
-      if (unlocked.doomTower && goldKeysLeft > 0) parts.push(`spend remaining ${goldKeysLeft}/10 Doom Tower Gold Keys`);
+      if (goldKeysActionable) parts.push(`spend remaining ${goldKeysLeft}/10 Doom Tower Gold Keys`);
       criticalAlerts.push({
         severity: "fail",
         title: `DAILY RESET IN ${formatDuration(utc.msToDailyReset)} (00:00 UTC)`,
@@ -3787,18 +3799,28 @@ export function buildDailyPlan(db, nowInput = null) {
     },
     ...(unlocked.doomTower ? [{
       id: "task-dt-gold-keys",
-      title: blockerReports.length > 0
-        ? (doomTower.normComplete
-            ? `Doom Tower Hard F${doomTower.hardFloor} Attempt (DT Normal 120/120 Done — Push Hard Before Cutoff!)`
-            : "Doom Tower Background Auto-Climb (10 Gold Keys — Use Normal Fallback if Stuck!)")
-        : "Doom Tower Background Auto-Climb (10 Gold Keys)",
-      tier: "A_CORE",
-      estMinutes: 2,
-      gemEqValue: 150,
-      resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
-      reason: doomTower.normComplete
-        ? `DT Normal is 120/120 complete, so Gold Keys advance Hard F${doomTower.hardFloor}–F120 (failed attempts cost 0 keys).`
-        : "Zero-energy passive climb. Failing a floor costs 0 keys; dump unused keys into Normal so zero keys vanish."
+      title: dtCeilingActive
+        ? `Doom Tower Gold Keys Paused ✓ (At Hard F${doomTower.hardFloor} Ceiling Until Reset)`
+        : (blockerReports.length > 0
+            ? (doomTower.normComplete
+                ? `Doom Tower Hard F${doomTower.hardFloor} Attempt (DT Normal 120/120 Done — Push Hard Before Cutoff!)`
+                : "Doom Tower Background Auto-Climb (10 Gold Keys — Use Normal Fallback if Stuck!)")
+            : (doomTower.normComplete
+                ? `Doom Tower Hard F${doomTower.hardFloor} Climb (10 Gold Keys • Normal 120/120 Done)`
+                : "Doom Tower Background Auto-Climb (10 Gold Keys)")),
+      optional: dtCeilingActive,
+      customBadgeText: dtCeilingActive ? "AT CEILING ✓" : null,
+      tier: dtCeilingActive ? "C_FULL" : "A_CORE",
+      estMinutes: dtCeilingActive ? 0 : 2,
+      gemEqValue: dtCeilingActive ? 5 : 150,
+      resetLabel: dtCeilingActive
+        ? `Paused until ${(dtCeilUntil || "rotation reset").slice(0, 10)} UTC`
+        : `Resets in ${formatDuration(utc.msToDailyReset)}`,
+      reason: dtCeilingActive
+        ? `Marked at progression ceiling on Hard F${doomTower.hardFloor} — Gold Keys paused until Doom Tower resets${dtCeilUntil ? ` (${dtCeilUntil.slice(0, 10)} UTC)` : ""} or you climb past F${doomTower.hardFloor}. Silver Keys & Secret Rooms stay active.`
+        : (doomTower.normComplete
+            ? `DT Normal is 120/120 complete, so Gold Keys advance Hard F${doomTower.hardFloor}–F120 (failed attempts cost 0 keys — or click "Mark Ceiling" if stuck until rotation reset).`
+            : "Zero-energy passive climb. Failing a floor costs 0 keys; dump unused keys into Normal so zero keys vanish.")
     }] : []),
     ...(unlocked.doomTower && doomTower.totalRemainingUnlocked > 0 ? [{
       id: "task-dt-secret-rooms",
@@ -4061,7 +4083,7 @@ export function buildDailyPlan(db, nowInput = null) {
       badgeClass = "muted";
     } else if (isOptional && !autoCompleted) {
       isUrgentPriority = false;
-      badgeText = "CORE ✓ • OPTIONAL";
+      badgeText = t.customBadgeText || "CORE ✓ • OPTIONAL";
       badgeClass = "pass";
     }
 

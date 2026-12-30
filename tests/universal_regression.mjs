@@ -279,6 +279,23 @@ const hydraTask = hydraDonePlan.allTasks.find(t => t.id === "task-hydra");
 assert(hydraTask && hydraTask.optional === true && hydraTask.estMinutes === 0 && hydraTask.title.includes("Hard ✓"), `Expected Hydra Hard ✓ optional leftover task, got ${hydraTask?.title}`);
 assert(!hydraDonePlan.criticalAlerts.some(a => a.severity === "warn" && a.title.includes("HYDRA FINAL SAFE DAY")), "Must not fire urgent Tuesday Hydra warning once Hard top chest is locked and <18 6*s built");
 
+// Doom Tower Gold Key Ceiling until reset: removes DT Gold Keys from Do-Now & Daily Reset alert, auto-resets if climbed past floor!
+const dtCeilDb = JSON.parse(JSON.stringify(cbWaitDb));
+dtCeilDb.account_snapshot.dt_gold_keys_today = 10;
+dtCeilDb.account_snapshot.dt_norm_floor = 120;
+dtCeilDb.account_snapshot.dt_hard_floor = 50;
+dtCeilDb.account_snapshot.dt_cycle_end_utc = "2027-01-05T00:00:00Z";
+dtCeilDb.account_snapshot.dt_gold_ceiling = { active: true, floor: 50, rotation: 1, until_utc: "2027-01-05T00:00:00Z" };
+const dtCeilPlan = buildDailyPlan(dtCeilDb, new Date("2026-12-29T23:00:00Z"));
+const dtGoldTask = dtCeilPlan.allTasks.find(t => t.id === "task-dt-gold-keys");
+assert(dtCeilPlan.doomTower.ceilingActive === true, "DT ceiling must be active at Hard F50 before reset");
+assert(dtGoldTask && dtGoldTask.optional === true && dtGoldTask.estMinutes === 0 && dtGoldTask.badgeText === "AT CEILING ✓", `DT Gold Keys must be paused AT CEILING ✓, got ${dtGoldTask?.badgeText}`);
+assert(!dtCeilPlan.nextBestAction.label.includes("Doom Tower"), `Do-Now must not recommend paused DT Gold Keys, got ${dtCeilPlan.nextBestAction.label}`);
+assert(!dtCeilPlan.criticalAlerts.some(a => a.title.includes("DAILY RESET") && a.detail.includes("Doom Tower Gold Keys")), "Daily Reset alert must not nag about paused DT Gold Keys");
+// Auto-resume when rotation resets (2027-01-06)
+const dtAfterReset = buildDailyPlan(dtCeilDb, new Date("2027-01-06T12:00:00Z"));
+assert(dtAfterReset.doomTower.ceilingActive === false, "DT ceiling must auto-expire once Doom Tower resets!");
+
 print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);
