@@ -113,7 +113,7 @@ internal static class DesktopShell
 
         var miOpen = new ToolStripMenuItem("Open Dashboard", null, (_, _) => ShowMainWindow());
         miOpen.Font = new Font(miOpen.Font, FontStyle.Bold);
-        var miHud = new ToolStripMenuItem("Open Sidekick HUD", null, (_, _) => ShowHudWindow());
+        var miHud = new ToolStripMenuItem("Open Pop-Out Rail", null, (_, _) => ShowHudWindow());
         var miSync = new ToolStripMenuItem("Sync Now (Read Raid)", null, async (_, _) =>
         {
             if (_syncTrigger == null) return;
@@ -128,7 +128,7 @@ internal static class DesktopShell
         };
         _miMainTopMost.Click += (_, _) => SetTopMost("main", !_prefs.MainTopMost);
 
-        _miHudTopMost = new ToolStripMenuItem("Sidekick HUD: Always on Top")
+        _miHudTopMost = new ToolStripMenuItem("Pop-Out Rail: Always on Top")
         {
             Checked = _prefs.HudTopMost,
             CheckOnClick = false,
@@ -178,7 +178,7 @@ internal static class DesktopShell
     private static DesktopBrowserForm CreateBrowserForm(bool isHud)
     {
         var form = new DesktopBrowserForm(
-            title: isHud ? "Raid F2P — Sidekick HUD" : "Raid F2P Daily Decision Engine",
+            title: isHud ? "Raid F2P — Pop-Out Rail" : "Raid F2P Daily Decision Engine",
             url: isHud ? _baseUrl + "?hud=1" : _baseUrl,
             baseUrl: _baseUrl,
             webViewDataDir: Path.Combine(_dataDir, "WebView2"),

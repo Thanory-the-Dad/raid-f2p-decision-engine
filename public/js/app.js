@@ -572,7 +572,6 @@ function renderSidekickHud(plan) {
         </div>
         <div class="flex-row">
           <button class="btn btn-sm btn-primary" id="btn-hud-mcp-all">Sync Raid Now</button>
-          <button class="btn btn-sm" id="btn-hud-open-sync">Settings</button>
         </div>
       </div>
 
@@ -607,10 +606,9 @@ function renderSidekickHud(plan) {
         <strong class="mono" id="hud-utc-clock" style="font-size:12px;color:var(--accent-gold);">${plan.utc.nowUtcIso.slice(11, 19)} UTC</strong>
       </div>
       <div class="flex-row" style="gap:4px;">
-        ${desktopState.desktop_app ? `<button class="btn btn-xs ${desktopState.hud_topmost ? "btn-primary" : ""}" id="btn-hud-pin-top" title="Toggle Always on Top for the Sidekick HUD window">${desktopState.hud_topmost ? "Pinned ✓" : "Pin"}</button>` : ""}
+        ${desktopState.desktop_app ? `<button class="btn btn-xs ${desktopState.hud_topmost ? "btn-primary" : ""}" id="btn-hud-pin-top" title="Toggle Always on Top for the Pop-Out Rail window">${desktopState.hud_topmost ? "Pinned ✓" : "Pin"}</button>` : ""}
         <button class="btn btn-xs" id="btn-hud-mcp-quick" ${mcpStatus.syncing ? "disabled" : ""} title="Trigger full live Raid sync">${mcpStatus.syncing ? "Syncing..." : "Sync"}</button>
         <button class="btn btn-xs" id="btn-hud-weekend" title="Toggle 20m Weekend / 90m Standard">${plan.availMinutes <= 25 ? "90m" : "20m"}</button>
-        <button class="btn btn-xs btn-primary" id="btn-exit-hud">Full</button>
       </div>
     </div>
 
@@ -4043,7 +4041,7 @@ function renderSyncHub(plan) {
         </label>
         <label class="gate-row" style="cursor:pointer;">
           <div>
-            <strong>Sidekick HUD Always on Top</strong>
+            <strong>Pop-Out Rail Always on Top</strong>
             <div class="muted-text">Keep slim rail pinned beside Raid</div>
           </div>
           <input type="checkbox" id="chk-desk-hud-top" ${desktopState.hud_topmost ? "checked" : ""} />
@@ -4216,7 +4214,7 @@ function bindViewEvents(plan) {
       if (res?.state) desktopState = res.state;
       else desktopState.hud_topmost = next;
       render();
-      showToast(next ? "Sidekick HUD pinned Always on Top" : "Sidekick HUD Always on Top turned off");
+      showToast(next ? "Pop-Out Rail pinned Always on Top" : "Pop-Out Rail Always on Top turned off");
     });
   }
   const chkDeskMainTop = $("#chk-desk-main-top");
@@ -4236,7 +4234,7 @@ function bindViewEvents(plan) {
       if (res?.state) desktopState = res.state;
       else desktopState.hud_topmost = chkDeskHudTop.checked;
       render();
-      showToast(chkDeskHudTop.checked ? "Sidekick HUD pinned Always on Top" : "Sidekick HUD Always on Top turned off");
+      showToast(chkDeskHudTop.checked ? "Pop-Out Rail pinned Always on Top" : "Pop-Out Rail Always on Top turned off");
     });
   }
   const chkDeskAuto = $("#chk-desk-autostart");
@@ -4250,10 +4248,6 @@ function bindViewEvents(plan) {
     });
   }
 
-  const btnExitHud = $("#btn-exit-hud");
-  if (btnExitHud) {
-    btnExitHud.addEventListener("click", () => { hudMode = false; render(); });
-  }
   const btnHudWeekend = $("#btn-hud-weekend");
   if (btnHudWeekend) {
     btnHudWeekend.addEventListener("click", async () => {
@@ -4261,10 +4255,6 @@ function bindViewEvents(plan) {
       await store.save(store.db);
       render();
     });
-  }
-  const btnHudOpenSync = $("#btn-hud-open-sync");
-  if (btnHudOpenSync) {
-    btnHudOpenSync.addEventListener("click", () => { hudMode = false; switchTab("sync"); });
   }
   const btnHudPollNow = $("#btn-hud-poll-now");
   if (btnHudPollNow) {
@@ -5536,14 +5526,6 @@ async function init() {
     });
   }
 
-  const btnToggleHud = $("#btn-toggle-hud");
-  if (btnToggleHud) {
-    btnToggleHud.addEventListener("click", () => {
-      hudMode = !hudMode;
-      render();
-    });
-  }
-
   const btnPopout = $("#btn-popout-hud");
   if (btnPopout) {
     btnPopout.addEventListener("click", async () => {
@@ -5554,7 +5536,7 @@ async function init() {
       const left = Math.max(0, (window.screen?.availWidth || 1920) - 410);
       window.open(
         `${window.location.origin}/?hud=1`,
-        "RaidF2PSidekickHUD",
+        "RaidF2PPopOutRail",
         `width=400,height=920,left=${left},top=20,menubar=no,toolbar=no,location=no,status=no`
       );
     });

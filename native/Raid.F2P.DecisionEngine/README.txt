@@ -10,8 +10,8 @@ That's it!
     Keys, Quests, Boss Damage, Artifacts, Relics, Champions, and Inbox Refills
     directly from live Raid: Shadow Legends (100% read-only).
   - Closing the window tucks it cleanly into your Windows System Tray while
-    continuing background syncs (right-click the tray icon to open the Sidekick
-    HUD, toggle Always on Top, enable Start with Windows, or Quit).
+    continuing background syncs (right-click the tray icon to open the Pop-Out
+    Rail, toggle Always on Top, enable Start with Windows, or Quit).
   - Your local data is stored safely in:
       %LOCALAPPDATA%\RaidF2PDecisionEngine\
 
