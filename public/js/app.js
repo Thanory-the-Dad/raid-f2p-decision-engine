@@ -267,7 +267,7 @@ function checkNearCapEnergyAlert(plan) {
   }
 }
 
-function render() {
+function render(opts = {}) {
   if (!store.db) return;
   const now = getEffectiveNow();
   const plan = buildDailyPlan(store.db, now);
@@ -333,18 +333,50 @@ function render() {
 
   const root = $("#app-root");
   const sameView = (lastRenderedTab === activeTab && lastRenderedHud === hudMode);
+  const activeEl = document.activeElement;
+  const isEditingControl = Boolean(
+    sameView && activeEl && root.contains(activeEl)
+    && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT")
+  );
+  // Never replace #app-root during a passive background refresh while a dropdown or text input is active!
+  if (opts?.background && isEditingControl) {
+    return;
+  }
+
   const prevWinX = window.scrollX;
   const prevWinY = window.scrollY;
   const scrollMap = new Map();
-  const activeEl = document.activeElement;
-  const activeFocus = (sameView && activeEl && root.contains(activeEl) && activeEl.id && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT"))
+  const detailsByKey = new Map();
+  const detailsBySummary = new Map();
+  const detailsByIdx = [];
+  const activeFocus = (isEditingControl && activeEl.id)
     ? { id: activeEl.id, start: activeEl.selectionStart ?? null, end: activeEl.selectionEnd ?? null }
     : null;
+  const normSummary = (el) => (el.querySelector(":scope > summary")?.textContent || "")
+    .replace(/\s+/g, " ")
+    .replace(/\d+(?:[.,:]\d+)*/g, "#")
+    .trim()
+    .slice(0, 80);
+  const getDetailsKey = (el, idx) => {
+    if (el.id) return `id:${el.id}`;
+    if (el.dataset.drawerId) return `dr:${el.dataset.drawerId}`;
+    return `d:${idx}::${normSummary(el)}`;
+  };
   if (sameView) {
     root.querySelectorAll(".table-wrap").forEach((el, idx) => {
       const key = el.dataset.scrollId || `tw-${idx}`;
       if (el.scrollTop > 0 || el.scrollLeft > 0) {
         scrollMap.set(key, { top: el.scrollTop, left: el.scrollLeft });
+      }
+    });
+    root.querySelectorAll("details").forEach((el, idx) => {
+      const isOpen = Boolean(el.open);
+      detailsByIdx.push(isOpen);
+      const key = getDetailsKey(el, idx);
+      detailsByKey.set(key, isOpen);
+      const sum = normSummary(el);
+      if (sum && !detailsBySummary.has(sum)) {
+        detailsBySummary.set(sum, isOpen);
       }
     });
   }
@@ -365,6 +397,21 @@ function render() {
   lastRenderedHud = hudMode;
 
   if (sameView) {
+    if (detailsByIdx.length > 0) {
+      const nextDetails = root.querySelectorAll("details");
+      const sameCount = nextDetails.length === detailsByIdx.length;
+      nextDetails.forEach((el, idx) => {
+        const key = getDetailsKey(el, idx);
+        const sum = normSummary(el);
+        if (detailsByKey.has(key)) {
+          el.open = detailsByKey.get(key);
+        } else if (sum && detailsBySummary.has(sum)) {
+          el.open = detailsBySummary.get(sum);
+        } else if (sameCount) {
+          el.open = detailsByIdx[idx];
+        }
+      });
+    }
     if (scrollMap.size > 0) {
       root.querySelectorAll(".table-wrap").forEach((el, idx) => {
         const key = el.dataset.scrollId || `tw-${idx}`;
@@ -5650,7 +5697,7 @@ async function init() {
       await store.save(store.db);
       showToast("Automatic UTC rollover applied (keys & daily tasks refreshed)");
     }
-    render();
+    render({ background: true });
   }, 30000);
 
   // Background auto-sync watcher every 10 seconds
@@ -5663,7 +5710,7 @@ async function triggerLiveMcpSync(source = "direct", announce = true) {
   mcpStatus.syncing = true;
   const topBtn = $("#btn-sync-mcp-now");
   if (topBtn) { topBtn.disabled = true; topBtn.textContent = "Syncing..."; }
-  render();
+  render({ background: !announce });
   if (announce) showToast("Reading live Raid game state...");
   try {
     const res = await store.syncLiveMcp(source);
@@ -5680,7 +5727,7 @@ async function triggerLiveMcpSync(source = "direct", announce = true) {
   } finally {
     mcpStatus.syncing = false;
     if (topBtn) { topBtn.disabled = false; topBtn.textContent = "Sync Now"; }
-    render();
+    render({ background: !announce });
   }
 }
 
@@ -5696,7 +5743,7 @@ async function runAutoSyncPoll(manualTrigger = false) {
       autoSyncState.lastMtimeUtc = res.last_updated_utc || store.db?.meta?.last_updated_utc || "";
       mcpStatus.lastLiveUtc = new Date().toISOString();
       historyData = await store.getHistory(historyRange);
-      render();
+      render({ background: !manualTrigger });
       if (manualTrigger) showToast("Loaded fresh live push from Windows!");
     } else if (res.changed && res.file) {
       autoSyncState.lastMtimeUtc = res.file.modified_utc;
@@ -5706,7 +5753,7 @@ async function runAutoSyncPoll(manualTrigger = false) {
     } else if (manualTrigger) {
       showToast(autoSyncState.watchedCount > 0 ? "Already up to date with latest live sync." : "No Raid Toolkit / RSL export folder detected yet.");
     } else if (prevCount !== autoSyncState.watchedCount) {
-      render();
+      render({ background: !manualTrigger });
     }
   } catch {}
 }
