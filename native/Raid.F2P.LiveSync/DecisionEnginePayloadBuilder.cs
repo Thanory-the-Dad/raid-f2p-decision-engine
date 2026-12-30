@@ -514,6 +514,36 @@ public static class DecisionEnginePayloadBuilder
                     gear_backlog_synced_live = s.GearBacklogScanned,
                     dt_stage_indicator = s.DoomTowerStageIndicator,
                     dt_secret_rooms_seen = s.DoomTowerSeenSecretChambers,
+                    stage20_synced_live = s.StageProgress?.Synced == true,
+                    stage20_dungeons = s.StageProgress?.Synced == true ? new
+                    {
+                        dragon = s.StageProgress.DragonNormalMax >= 20 || s.StageProgress.DragonHardMax >= 1,
+                        spider = s.StageProgress.SpiderNormalMax >= 20 || s.StageProgress.SpiderHardMax >= 1,
+                        fire_knight = s.StageProgress.FireKnightNormalMax >= 20 || s.StageProgress.FireKnightHardMax >= 1,
+                        ice_golem = s.StageProgress.IceGolemNormalMax >= 20 || s.StageProgress.IceGolemHardMax >= 1,
+                    } : null,
+                    live_stage_progress = s.StageProgress?.Synced == true ? new
+                    {
+                        dragon_normal = s.StageProgress.DragonNormalMax,
+                        dragon_hard = s.StageProgress.DragonHardMax,
+                        dragon_20_sec = s.StageProgress.Dragon20BestSec,
+                        spider_normal = s.StageProgress.SpiderNormalMax,
+                        spider_hard = s.StageProgress.SpiderHardMax,
+                        spider_20_sec = s.StageProgress.Spider20BestSec,
+                        fire_knight_normal = s.StageProgress.FireKnightNormalMax,
+                        fire_knight_hard = s.StageProgress.FireKnightHardMax,
+                        fire_knight_20_sec = s.StageProgress.FireKnight20BestSec,
+                        ice_golem_normal = s.StageProgress.IceGolemNormalMax,
+                        ice_golem_hard = s.StageProgress.IceGolemHardMax,
+                        ice_golem_20_sec = s.StageProgress.IceGolem20BestSec,
+                        minotaur = s.StageProgress.MinotaurMax,
+                        iron_twins = s.StageProgress.IronTwinsMax,
+                        sand_devil = s.StageProgress.SandDevilMax,
+                        phantom_shogun = s.StageProgress.PhantomShogunMax,
+                        faction_wars_stars = s.StageProgress.FactionWarsStars,
+                        dt_norm_max = s.StageProgress.DoomTowerNormalMax,
+                        dt_hard_max = s.StageProgress.DoomTowerHardMax,
+                    } : null,
                     snapshot_utc = s.SnapshotUtc.ToString("o"),
                 },
                 roster_champions = rosterChampions,
@@ -554,6 +584,44 @@ public static class DecisionEnginePayloadBuilder
             if (incomingAcc.Value<bool?>("brews_synced_live") == true) { verified["brews_chickens"] = true; verified["vault"] = true; }
             if (incomingAcc.Value<bool?>("tomes_synced_live") == true) verified["tomes"] = true;
             if (incomingAcc.Value<bool?>("inbox_synced_live") == true) verified["inbox"] = true;
+
+            // Auto-populate progression_profile.dungeons & faction_wars_stars from live Raid StageProgress
+            if (incomingAcc["live_stage_progress"] is JObject lsp)
+            {
+                if (targetAcc["progression_profile"] is not JObject prof)
+                {
+                    prof = new JObject();
+                    targetAcc["progression_profile"] = prof;
+                }
+                if (prof["dungeons"] is not JObject dng)
+                {
+                    dng = new JObject();
+                    prof["dungeons"] = dng;
+                }
+                string FmtDungeon(int norm, int hard, int sec20)
+                {
+                    string t = sec20 > 0 ? $" ({sec20 / 60}:{sec20 % 60:D2})" : "";
+                    if (hard > 0) return $"Hard {hard} (Normal {norm}{t})";
+                    if (norm > 0) return $"Stage {norm}{t}";
+                    return "";
+                }
+                string dr = FmtDungeon(lsp.Value<int>("dragon_normal"), lsp.Value<int>("dragon_hard"), lsp.Value<int>("dragon_20_sec"));
+                string sp = FmtDungeon(lsp.Value<int>("spider_normal"), lsp.Value<int>("spider_hard"), lsp.Value<int>("spider_20_sec"));
+                string fk = FmtDungeon(lsp.Value<int>("fire_knight_normal"), lsp.Value<int>("fire_knight_hard"), lsp.Value<int>("fire_knight_20_sec"));
+                string ig = FmtDungeon(lsp.Value<int>("ice_golem_normal"), lsp.Value<int>("ice_golem_hard"), lsp.Value<int>("ice_golem_20_sec"));
+                int it = lsp.Value<int>("iron_twins");
+                int sd = lsp.Value<int>("sand_devil");
+                int ps = lsp.Value<int>("phantom_shogun");
+                int fw = lsp.Value<int>("faction_wars_stars");
+                if (!string.IsNullOrEmpty(dr)) dng["dragon"] = dr;
+                if (!string.IsNullOrEmpty(sp)) dng["spider"] = sp;
+                if (!string.IsNullOrEmpty(fk)) dng["fire_knight"] = fk;
+                if (!string.IsNullOrEmpty(ig)) dng["ice_golem"] = ig;
+                if (it > 0) dng["iron_twins"] = $"Stage {it}";
+                if (sd > 0) dng["sand_devil"] = $"Stage {sd}";
+                if (ps > 0) dng["phantom_shogun"] = $"Stage {ps}";
+                if (fw > 0) prof["faction_wars_stars"] = fw;
+            }
         }
 
         foreach (string key in new[] { "calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions", "build_candidates" })

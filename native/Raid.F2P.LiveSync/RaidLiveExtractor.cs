@@ -182,7 +182,16 @@ public sealed class RaidMetadataOffsets
     // Global Events
     public ulong GlobalEventsWrapper_DataJson { get; init; }
 
-    // Doom Tower
+    // Doom Tower & Stage Progress (Dungeons, Iron Twins, Sand Devil, Shogun, Faction Wars)
+    public ulong StaticData_StageData { get; init; }
+    public ulong StaticStageData_RegionsById { get; init; }
+    public ulong Region_StageIdsByDifficulty { get; init; }
+    public ulong UserWrapper_Stages { get; init; }
+    public ulong StageWrapper_StageData { get; init; }
+    public ulong UserStageData_BattleResultsByStageId { get; init; }
+    public ulong StageStats_Passed { get; init; }
+    public ulong StageStats_BestTimeInSeconds { get; init; }
+    public ulong StageStats_Stars { get; init; }
     public ulong DoomTowerWrapper_StageData { get; init; }
     public ulong UserStageData_DoomTowerData { get; init; }
     public ulong UserDoomTowerData_StageIndicator { get; init; }
@@ -247,6 +256,15 @@ public sealed class RaidMetadataOffsets
             StaticDataManager_StaticData = TryFieldOffset("Client.Model.Gameplay.StaticData.ClientStaticDataManager", "StaticData"),
             StaticData_HeroData = TryFieldOffset("SharedModel.Meta.ClientStaticData", "HeroData"),
             StaticData_SkillData = TryFieldOffset("SharedModel.Meta.ClientStaticData", "SkillData"),
+            StaticData_StageData = TryFieldOffset("SharedModel.Meta.StaticData", "StageData"),
+            StaticStageData_RegionsById = TryFieldOffset("SharedModel.Meta.Stages.StaticStageData", "RegionsById"),
+            Region_StageIdsByDifficulty = TryFieldOffset("SharedModel.Meta.Stages.Region", "StageIdsByDifficulty"),
+            UserWrapper_Stages = TryFieldOffset("Client.Model.Guard.UserWrapper", "Stages"),
+            StageWrapper_StageData = TryFieldOffset("Client.Model.Gameplay.Stages.StageWrapper", "StageData"),
+            UserStageData_BattleResultsByStageId = TryFieldOffset("SharedModel.Meta.Stages.UserStageData", "BattleResultsByStageId"),
+            StageStats_Passed = TryFieldOffset("SharedModel.Meta.Stages.StageStats", "Passed"),
+            StageStats_BestTimeInSeconds = TryFieldOffset("SharedModel.Meta.Stages.StageStats", "BestTimeInSeconds"),
+            StageStats_Stars = TryFieldOffset("SharedModel.Meta.Stages.StageStats", "Stars"),
             StaticHeroData_HeroTypes = TryFieldOffset("SharedModel.Meta.Heroes.StaticHeroData", "HeroTypes"),
             StaticHeroData_HeroTypeById = TryFieldOffset("SharedModel.Meta.Heroes.StaticHeroData", "HeroTypeById"),
             StaticSkillData_SkillTypes = TryFieldOffset("SharedModel.Meta.Skills.StaticSkillData", "SkillTypes"),
@@ -513,6 +531,30 @@ public sealed class LiveClanProgressData
     public List<LiveBossTierProgress> Chimera { get; set; } = new();
 }
 
+public sealed class LiveStageProgressData
+{
+    public bool Synced { get; set; }
+    public int DragonNormalMax { get; set; }
+    public int DragonHardMax { get; set; }
+    public int Dragon20BestSec { get; set; }
+    public int SpiderNormalMax { get; set; }
+    public int SpiderHardMax { get; set; }
+    public int Spider20BestSec { get; set; }
+    public int FireKnightNormalMax { get; set; }
+    public int FireKnightHardMax { get; set; }
+    public int FireKnight20BestSec { get; set; }
+    public int IceGolemNormalMax { get; set; }
+    public int IceGolemHardMax { get; set; }
+    public int IceGolem20BestSec { get; set; }
+    public int MinotaurMax { get; set; }
+    public int IronTwinsMax { get; set; }
+    public int SandDevilMax { get; set; }
+    public int PhantomShogunMax { get; set; }
+    public int FactionWarsStars { get; set; }
+    public int DoomTowerNormalMax { get; set; }
+    public int DoomTowerHardMax { get; set; }
+}
+
 public sealed class LiveRaidSnapshot
 {
     public string AccountName { get; set; } = "";
@@ -534,6 +576,7 @@ public sealed class LiveRaidSnapshot
     public List<LiveQuestEntry> Quests { get; set; } = new();
     public int AdvancedDailyCumulative { get; set; }
     public LiveClanProgressData? ClanProgress { get; set; }
+    public LiveStageProgressData? StageProgress { get; set; }
     public string? GlobalEventsDataJson { get; set; }
     public Dictionary<int, int> DoomTowerStageIndicator { get; set; } = new();
     public int DoomTowerSeenSecretChambers { get; set; }
@@ -1876,6 +1919,119 @@ public static class RaidLiveExtractor
             }
         }
         catch (Exception ex) { snap.Warnings.Add($"ClanBoss: {ex.Message}"); }
+
+        // 11. Live Dungeon, Iron Twins, Sand Devil, Shogun, Minotaur, Doom Tower & Faction Wars Stage Progress
+        try
+        {
+            if (off.AppModel_StaticDataManager > 0 && off.StaticDataManager_StaticData > 0
+                && off.StaticData_StageData > 0 && off.StaticStageData_RegionsById > 0
+                && off.Region_StageIdsByDifficulty > 0 && off.UserWrapper_Stages > 0
+                && off.StageWrapper_StageData > 0 && off.UserStageData_BattleResultsByStageId > 0)
+            {
+                ulong sdMgr = mem.ReadUInt64(appModelInstance + off.AppModel_StaticDataManager);
+                ulong staticData = sdMgr >= 0x10000 ? mem.ReadUInt64(sdMgr + off.StaticDataManager_StaticData) : 0;
+                ulong staticStageData = staticData >= 0x10000 ? mem.ReadUInt64(staticData + off.StaticData_StageData) : 0;
+                ulong stagesWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Stages);
+                ulong userStageData = stagesWrapper >= 0x10000 ? mem.ReadUInt64(stagesWrapper + off.StageWrapper_StageData) : 0;
+
+                if (staticStageData >= 0x10000 && userStageData >= 0x10000)
+                {
+                    var battleResults = mem.ReadDictionaryIntPointer(
+                        mem.ReadUInt64(userStageData + off.UserStageData_BattleResultsByStageId), 8000);
+                    var regionsById = mem.ReadDictionaryIntPointer(
+                        mem.ReadUInt64(staticStageData + off.StaticStageData_RegionsById), 200);
+
+                    if (battleResults.Count > 0 && regionsById.Count > 0)
+                    {
+                        var sp = new LiveStageProgressData { Synced = true };
+
+                        int ReadNullableSec(ulong statsPtr)
+                        {
+                            if (off.StageStats_BestTimeInSeconds == 0) return 0;
+                            if (!mem.ReadBool(statsPtr + off.StageStats_BestTimeInSeconds)) return 0;
+                            int sec = mem.ReadInt32(statsPtr + off.StageStats_BestTimeInSeconds + 4);
+                            return sec > 0 && sec < 86400 ? sec : 0;
+                        }
+
+                        foreach (var (regionId, regionPtr) in regionsById)
+                        {
+                            bool isCoreDungeon = regionId is 206 or 207 or 208 or 209 or 210 or 216 or 217;
+                            bool isIronTwins = regionId is >= 211 and <= 215;
+                            bool isFactionWars = regionId is >= 501 and <= 517;
+                            bool isDoomTower = regionId is >= 701 and <= 703;
+                            if (!isCoreDungeon && !isIronTwins && !isFactionWars && !isDoomTower) continue;
+
+                            var byDiff = mem.ReadDictionaryIntPointer(
+                                mem.ReadUInt64(regionPtr + off.Region_StageIdsByDifficulty), 16);
+                            foreach (var (diffId, stageListPtr) in byDiff)
+                            {
+                                bool isHard = diffId == 2;
+                                bool isNormal = diffId == 1 || diffId == 9;
+                                if (!isNormal && !isHard) continue;
+
+                                var stageIds = mem.ReadListInts(stageListPtr, 200);
+                                for (int idx = 0; idx < stageIds.Count; idx++)
+                                {
+                                    if (!battleResults.TryGetValue(stageIds[idx], out ulong statsPtr)) continue;
+                                    if (!mem.ReadBool(statsPtr + off.StageStats_Passed)) continue;
+
+                                    int stageNum = idx + 1;
+                                    if (regionId == 206) // DragonsLair
+                                    {
+                                        if (isHard) sp.DragonHardMax = Math.Max(sp.DragonHardMax, stageNum);
+                                        else { sp.DragonNormalMax = Math.Max(sp.DragonNormalMax, stageNum); if (stageNum == 20) sp.Dragon20BestSec = ReadNullableSec(statsPtr); }
+                                    }
+                                    else if (regionId == 207) // IceGolemCave
+                                    {
+                                        if (isHard) sp.IceGolemHardMax = Math.Max(sp.IceGolemHardMax, stageNum);
+                                        else { sp.IceGolemNormalMax = Math.Max(sp.IceGolemNormalMax, stageNum); if (stageNum == 20) sp.IceGolem20BestSec = ReadNullableSec(statsPtr); }
+                                    }
+                                    else if (regionId == 208) // FireGolemCave (Fire Knight)
+                                    {
+                                        if (isHard) sp.FireKnightHardMax = Math.Max(sp.FireKnightHardMax, stageNum);
+                                        else { sp.FireKnightNormalMax = Math.Max(sp.FireKnightNormalMax, stageNum); if (stageNum == 20) sp.FireKnight20BestSec = ReadNullableSec(statsPtr); }
+                                    }
+                                    else if (regionId == 209) // SpiderCave
+                                    {
+                                        if (isHard) sp.SpiderHardMax = Math.Max(sp.SpiderHardMax, stageNum);
+                                        else { sp.SpiderNormalMax = Math.Max(sp.SpiderNormalMax, stageNum); if (stageNum == 20) sp.Spider20BestSec = ReadNullableSec(statsPtr); }
+                                    }
+                                    else if (regionId == 210) // MinotaurCave
+                                    {
+                                        sp.MinotaurMax = Math.Max(sp.MinotaurMax, stageNum);
+                                    }
+                                    else if (isIronTwins)
+                                    {
+                                        sp.IronTwinsMax = Math.Max(sp.IronTwinsMax, stageNum);
+                                    }
+                                    else if (regionId == 216) // ArtifactAscendDungeon (Sand Devil)
+                                    {
+                                        sp.SandDevilMax = Math.Max(sp.SandDevilMax, stageNum);
+                                    }
+                                    else if (regionId == 217) // AccessoryAscendDungeon (Phantom Shogun)
+                                    {
+                                        sp.PhantomShogunMax = Math.Max(sp.PhantomShogunMax, stageNum);
+                                    }
+                                    else if (isFactionWars && isNormal && off.StageStats_Stars > 0)
+                                    {
+                                        int stars = mem.ReadInt32(statsPtr + off.StageStats_Stars);
+                                        if (stars > 0 && stars <= 3) sp.FactionWarsStars += stars;
+                                    }
+                                    else if (isDoomTower)
+                                    {
+                                        if (isHard) sp.DoomTowerHardMax = Math.Max(sp.DoomTowerHardMax, Math.Min(120, stageNum));
+                                        else sp.DoomTowerNormalMax = Math.Max(sp.DoomTowerNormalMax, Math.Min(120, stageNum));
+                                    }
+                                }
+                            }
+                        }
+
+                        snap.StageProgress = sp;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) { snap.Warnings.Add($"Stages: {ex.Message}"); }
 
         return snap;
     }
