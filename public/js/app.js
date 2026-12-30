@@ -11,7 +11,8 @@ import {
   BANK_CATALOG,
   GEM_EQ,
   SUMMON_RUSH_POINTS,
-  UNM_SPEED_TUNE_SPECS
+  UNM_SPEED_TUNE_SPECS,
+  formatTagLabel
 } from "./engine/constants.js";
 import {
   buildDailyPlan,
@@ -200,7 +201,7 @@ function cleanQuestTextClient(raw, req) {
   s = s.replace(/\s*(?:of|\/)\s*\{\d+(?::[^}]+)?\}/gi, "")
        .replace(/\{\d+(?::[^}]+)?\}\s*/g, "")
        .replace(/\((?:type|quantity|grade|level|rank|count|rarity|affinity|stage|boss)\)/gi, "")
-       .replace(/\bto\s+(?:grade|level)\s*$/i, "up")
+       .replace(/\bto\s+(?:grade|level)\s*$/i, "")
        .replace(/\s{2,}/g, " ")
        .trim();
   return s;
@@ -335,6 +336,10 @@ function render(opts = {}) {
 
   const root = $("#app-root");
   const sameView = (lastRenderedTab === activeTab && lastRenderedHud === hudMode);
+  // Keep global nav active underline 100% in sync with activeTab on every render (fixes underline lag!)
+  document.querySelectorAll(".nav-tab[data-tab]").forEach(b => {
+    b.classList.toggle("active", b.dataset.tab === activeTab);
+  });
   const activeEl = document.activeElement;
   const isEditingControl = Boolean(
     sameView && activeEl && root.contains(activeEl)
@@ -920,9 +925,9 @@ function renderDashboard(plan) {
           <span class="badge ${plan.readiness.verdictClass}" style="font-size:10px;">${esc(plan.readiness.verdict)}</span>
         </div>
         <div class="kpi-foot" style="margin-top:7px;font-size:12.5px;color:var(--text-primary);">
-          SR <strong class="mono">${plan.readiness.srPoints.toLocaleString()}</strong>/3,500 •
-          Silver <strong class="mono">${store.db.account_snapshot.silver_m}M</strong>/25M •
-          Gems <strong class="mono">${store.db.account_snapshot.gems.toLocaleString()}</strong>/1,500
+          SR <strong class="mono" style="color:${plan.readiness.srPoints >= 3500 ? "var(--status-pass)" : "var(--status-warn)"};">${plan.readiness.srPoints.toLocaleString()}</strong>/3,500 •
+          Silver <strong class="mono" style="color:${(store.db.account_snapshot.silver_m || 0) >= 25 ? "var(--status-pass)" : "var(--status-fail)"};">${store.db.account_snapshot.silver_m}M</strong>/25M •
+          Gems <strong class="mono" style="color:${(store.db.account_snapshot.gems || 0) >= 1500 ? "var(--status-pass)" : "var(--status-warn)"};">${store.db.account_snapshot.gems.toLocaleString()}</strong>/1,500
         </div>
         <div class="kpi-foot" style="margin-top:3px;">${esc(plan.modeDescription)}</div>
       </div>
@@ -946,11 +951,43 @@ function renderDashboard(plan) {
         <div class="card" style="margin-bottom:12px;border-color:rgba(254,92,0,0.45);">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Bastion Sweep — Action Needed (${plan.bastionSweep.count})</h2>
-              <p class="card-subtitle">Only appears when your Gem Mine, Marketplace, Sparring Pit, Soul Merchant, or Arena Chest needs attention</p>
+              <h2 class="card-title">Bastion Sweep &amp; Energy Cap Countdown (${plan.bastionSweep.capsBeforeEnergy?.length || 0} Before Cap • ${plan.bastionSweep.count} Action${plan.bastionSweep.count === 1 ? "" : "s"})</h2>
+              <p class="card-subtitle">Tracks which Bastion resources cap or trigger <strong>before Energy caps (${esc(plan.bastionSweep.energyCapText)})</strong> — hidden when nothing needs attention</p>
             </div>
             <button class="btn btn-xs" data-goto-tab="bank">Open Bank &amp; Shops →</button>
           </div>
+
+          ${(plan.bastionSweep.capTimeline || []).length > 0 ? `
+            <div style="padding:8px 10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);margin-bottom:${plan.bastionSweep.items.length > 0 ? "10px" : "0"};">
+              <div class="flex-between" style="margin-bottom:6px;gap:6px;flex-wrap:wrap;">
+                <strong style="font-size:12px;">Timer vs. Energy Cap (${esc(plan.bastionSweep.energyCapText)})</strong>
+                <span class="badge ${plan.bastionSweep.capsBeforeEnergy.length > 0 ? "warn" : "pass"}" style="font-size:10px;">
+                  ${plan.bastionSweep.capsBeforeEnergy.length > 0 ? `${plan.bastionSweep.capsBeforeEnergy.length} HIT BEFORE ENERGY CAPS` : "NOTHING CAPS BEFORE ENERGY ✓"}
+                </span>
+              </div>
+              <div style="display:grid;gap:4px;font-size:12px;">
+                ${plan.bastionSweep.capTimeline.slice(0, 6).map(row => `
+                  <div class="flex-between" style="gap:8px;padding:4px 7px;border-radius:5px;background:${row.beforeEnergyCap ? "rgba(254,92,0,0.10)" : "transparent"};border:1px solid ${row.beforeEnergyCap ? "rgba(254,92,0,0.35)" : "var(--border)"};">
+                    <span>${esc(row.icon)} <strong>${esc(row.label)}</strong></span>
+                    <span class="flex-row" style="gap:6px;flex-shrink:0;">
+                      <span class="mono" style="color:${row.beforeEnergyCap ? "var(--accent-gold)" : "var(--text-secondary)"};">${esc(row.timeText)}</span>
+                      <span class="badge ${row.minsUntilCap === 0 ? "fail" : row.beforeEnergyCap ? "warn" : "muted"}" style="font-size:9.5px;">${row.minsUntilCap === 0 ? "NOW" : row.beforeEnergyCap ? "BEFORE ENERGY" : "AFTER ENERGY"}</span>
+                    </span>
+                  </div>
+                `).join("")}
+              </div>
+              ${(plan.bastionSweep.energyCapBundle || []).length > 1 ? `
+                <div style="margin-top:8px;padding-top:7px;border-top:1px solid var(--border);font-size:11.5px;">
+                  <strong style="color:var(--accent-gold);">When Draining Against Energy Cap, Bundle These Actions:</strong>
+                  <ul style="margin:4px 0 0 16px;padding:0;line-height:1.45;">
+                    ${plan.bastionSweep.energyCapBundle.map(step => `<li>${esc(step)}</li>`).join("")}
+                  </ul>
+                </div>
+              ` : ""}
+            </div>
+          ` : ""}
+
+          ${plan.bastionSweep.items.length > 0 ? `
           <div style="display:grid;gap:7px;">
             ${plan.bastionSweep.items.map(b => `
               <div class="alert ${b.severity}" style="margin:0;padding:8px 11px;">
@@ -959,6 +996,7 @@ function renderDashboard(plan) {
               </div>
             `).join("")}
           </div>
+          ` : ""}
         </div>
         ` : ""}
 
@@ -1301,30 +1339,74 @@ function renderDashboard(plan) {
               <span class="badge pass">LIVE • Direct Raid</span>
             </summary>
             <div class="grid-2" style="gap:10px;margin-top:8px;font-size:12px;">
-              ${store.db.live_village ? `
+              ${store.db.live_village ? (() => {
+                const pitSlotsMax = (store.db.live_sparring_pit?.slots || []).reduce((mx, sl) => Math.max(mx, Number(sl.level || 0)), 0);
+                const effPitLv = Math.max(Number(store.db.live_village.sparring_pit_level || 0), pitSlotsMax);
+                return `
                 <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
                   <div class="flex-between"><strong>Gem Mine &amp; Great Hall</strong><span class="badge ${store.db.live_village.produced_gems >= 15 ? "warn" : "pass"}" style="font-size:10px;">Mine Lv ${store.db.live_village.gem_mine_level || 0} • ${store.db.live_village.produced_gems || 0}/15 Gems</span></div>
-                  <div class="muted-text" style="margin-top:4px;">Great Hall Total: <strong>Lv ${store.db.live_village.great_hall_total || 0}</strong> (Highest Stat: <strong>${store.db.live_village.great_hall_max_stat || 0}/10</strong>) • Sparring Pit: Lv ${store.db.live_village.sparring_pit_level || 0}</div>
+                  <div class="muted-text" style="margin-top:4px;">Great Hall Total: <strong>Lv ${store.db.live_village.great_hall_total || 0}</strong> (Highest Stat: <strong>${store.db.live_village.great_hall_max_stat || 0}/10</strong>) • Sparring Pit: <strong>Lv ${effPitLv}</strong></div>
                 </div>
-              ` : ""}
+                `;
+              })() : ""}
               ${store.db.live_arenas ? `
                 <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
                   <div class="flex-between"><strong>Live Arena Tiers</strong>${store.db.live_arenas.classic_unclaimed_chest ? `<span class="badge gold" style="font-size:10px;">CHEST READY</span>` : `<span class="badge info" style="font-size:10px;">Synced</span>`}</div>
                   <div class="muted-text" style="margin-top:4px;">Classic: <strong>${esc(store.db.live_arenas.classic_league || "—")}</strong> (${store.db.live_arenas.classic_points || 0} pts) • Tag 3v3: <strong>${esc(store.db.live_arenas.tag_league || "—")}</strong> • Live: <strong>${esc(store.db.live_arenas.live_tier || "—")}</strong> (${store.db.live_arenas.live_points || 0} pts)</div>
                 </div>
               ` : ""}
-              ${store.db.live_relics ? `
+              ${store.db.live_relics ? (() => {
+                const rarRank = (r) => {
+                  const n = Number(r.rarity_num || 0);
+                  if (n > 0) return n;
+                  const s = String(r.rarity || "").toLowerCase();
+                  return s === "mythical" ? 6 : s === "legendary" ? 5 : s === "epic" ? 4 : s === "rare" ? 3 : s === "uncommon" ? 2 : 1;
+                };
+                const sortedRelics = [...(store.db.live_relics.items || [])].sort((a, b) =>
+                  rarRank(b) - rarRank(a) || Number(b.level || 0) - Number(a.level || 0) || Number(b.rank || 0) - Number(a.rank || 0)
+                );
+                const fmtRelic = (r) => {
+                  const rCls = rarRank(r) >= 6 ? "fail" : rarRank(r) === 5 ? "gold" : rarRank(r) === 4 ? "void" : "info";
+                  return `<span class="badge ${rCls}" style="font-size:9px;padding:1px 4px;">${esc(r.rarity || "Relic")}</span> <strong>${esc(r.name)}</strong>${r.level ? ` Lv ${r.level}` : ""}${r.equipped_hero ? ` <span class="muted-text">(${esc(r.equipped_hero)})</span>` : ""}`;
+                };
+                return `
                 <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
-                  <div class="flex-between"><strong>Relics Vault (${store.db.live_relics.total_count || 0} Owned)</strong><span class="badge void" style="font-size:10px;">Pity: ${store.db.live_relics.pity_counter || 0}</span></div>
-                  <div class="muted-text" style="margin-top:4px;">${(store.db.live_relics.items || []).slice(0, 5).map(r => `${esc(r.name)}${r.equipped_hero ? ` (${esc(r.equipped_hero)})` : ""}`).join(" • ") || "None equipped"}</div>
+                  <div class="flex-between"><strong>Relics Vault (${store.db.live_relics.total_count || sortedRelics.length} Owned)</strong><span class="badge void" style="font-size:10px;">Pity: ${store.db.live_relics.pity_counter || 0}</span></div>
+                  <div style="margin-top:5px;display:grid;gap:3px;font-size:11.5px;">
+                    ${sortedRelics.slice(0, 5).map(r => `<div>${fmtRelic(r)}</div>`).join("") || "<span class='muted-text'>None synced</span>"}
+                  </div>
+                  ${sortedRelics.length > 5 ? `
+                    <details style="margin-top:5px;">
+                      <summary class="muted-text" style="cursor:pointer;font-size:11px;">Show all ${sortedRelics.length} Relics</summary>
+                      <div style="margin-top:4px;display:grid;gap:3px;font-size:11px;max-height:220px;overflow-y:auto;">
+                        ${sortedRelics.slice(5).map(r => `<div>${fmtRelic(r)}</div>`).join("")}
+                      </div>
+                    </details>
+                  ` : ""}
                 </div>
-              ` : ""}
-              ${(store.db.live_missions || []).length > 0 ? `
+                `;
+              })() : ""}
+              ${(store.db.live_missions || []).length > 0 ? (() => {
+                const ghMax = Number(store.db.live_village?.great_hall_max_stat || 0);
+                const cleanMissions = store.db.live_missions
+                  .map(m => {
+                    const nm = (!m.name || /^\d+\s+quest\s+/i.test(m.name)) ? "" : m.name;
+                    const ds = (!m.description || /^\d+\s+quest\s+/i.test(m.description)) ? "" : m.description;
+                    const lbl = nm || ds;
+                    let col = Number(m.collected || 0);
+                    let req = Number(m.required || 0);
+                    const ghM = lbl.match(/great hall.*(?:level|lvl)\s*(\d+)/i);
+                    if (ghM && req === 0) { req = Number(ghM[1]); col = ghMax; }
+                    return { lbl, col, req };
+                  })
+                  .filter(m => m.lbl);
+                return `
                 <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
-                  <div class="flex-between"><strong>Active Progress Missions (${store.db.live_missions.length})</strong><span class="badge info" style="font-size:10px;">Arbiter / Ramantu / Marius</span></div>
-                  <div class="muted-text" style="margin-top:4px;">${store.db.live_missions.slice(0, 3).map(m => `• ${esc(m.name)} (${m.collected}/${m.required})`).join("<br/>")}</div>
+                  <div class="flex-between"><strong>Active Progress Missions (${cleanMissions.length})</strong><span class="badge info" style="font-size:10px;">Arbiter / Ramantu / Marius</span></div>
+                  <div class="muted-text" style="margin-top:4px;">${cleanMissions.slice(0, 3).map(m => `• ${esc(m.lbl)}${m.req > 0 ? ` (${m.col}/${m.req})` : ""}`).join("<br/>")}</div>
                 </div>
-              ` : ""}
+                `;
+              })() : ""}
             </div>
           </details>
         ` : ""}
@@ -1712,7 +1794,7 @@ function renderBank(plan) {
     ...(!acc.tomes_synced_live && !verified.tomes ? ["Skill Tomes"] : []),
     ...(!acc.inbox_synced_live && !verified.inbox ? ["Inbox Refills"] : []),
     ...(!acc.brews_synced_live && !(verified.brews_chickens || verified.vault) ? ["Brews & Chickens"] : []),
-    ...(!verified.portal_bank ? ["Portal Bank"] : [])
+    ...(!acc.portal_bank_synced_live && !verified.portal_bank ? ["Portal Bank"] : [])
   ];
   const unverifiedCount = unverifiedSections.length;
 
@@ -1772,7 +1854,7 @@ function renderBank(plan) {
         <div class="kpi-card">
           <div class="kpi-label">Floors Met / Goals Met</div>
           <div class="kpi-value num">${atFloorCount}/${floorEligibleCount} <span style="font-size:13px;color:var(--accent-gold);">• ${atGoalCount}/${allBankItems.length}</span></div>
-          <div class="kpi-foot">Min Floors Met • Comfort Goals Met • ${acc.potions_synced_live ? "Potions LIVE" : (potionsVerified ? "Potions verified" : "Potions unset")}</div>
+          <div class="kpi-foot" title="${allBankItems.length - floorEligibleCount} pool items (Prism Crystals/Jewels) have 0 minimum floor">Min Floors (${floorEligibleCount} w/ floor) • Comfort Goals (${allBankItems.length}) • ${acc.potions_synced_live ? "Potions LIVE" : (potionsVerified ? "Potions verified" : "Potions unset")}</div>
         </div>
       </div>
     </div>
@@ -1874,7 +1956,7 @@ function renderBank(plan) {
         <div class="field"><label>Void Frag Epics (350 pts)</label><input type="number" min="0" data-bank-pb="epic_void" value="${pb.epic_void || 0}" /></div>
         <div class="field"><label>Broadmaw Ready (350 pts)</label><input type="number" min="0" data-bank-pb="broadmaw_ready" value="${pb.broadmaw_ready || 0}" /></div>
         <div class="field"><label>Relickeeper Ready (250 pts)</label><input type="number" min="0" data-bank-pb="relickeeper_ready" value="${pb.relickeeper_ready || 0}" /></div>
-        <div class="field"><label>Prism Crystals Banked (~300 pts)</label><input type="number" min="0" data-bank-pb="prism_crystals_banked" value="${pb.prism_crystals_banked || 0}" /></div>
+        <div class="field"><label>Prism Crystals Banked (~300 pts)</label><input type="number" min="0" data-bank-pb="prism_crystals_banked" value="${Math.max(Number(pb.prism_crystals_banked || 0), Number(acc.prism_crystals || 0))}" /></div>
       </div>
       ${Array.isArray(store.db.live_fragment_bank) && store.db.live_fragment_bank.length > 0 ? `
         <details class="clean-drawer" style="margin-top:12px;margin-bottom:0;">
@@ -1909,7 +1991,7 @@ function renderBank(plan) {
         <div class="grid-3" style="gap:10px;margin-bottom:12px;">
           <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
             <div class="flex-between"><strong>Mortal Coins → Stones</strong><span class="badge ${se.mortalVerdict.badgeClass}" style="font-size:10px;">${esc(se.mortalVerdict.badge)}</span></div>
-            <div class="mono" style="font-size:16px;font-weight:800;margin:4px 0;">${se.mortalStones} owned + ${se.mortalBuyableStones} buyable = <span style="color:var(--status-pass);">${se.effectiveMortalStones}</span></div>
+            <div class="mono" style="font-size:16px;font-weight:800;margin:4px 0;">${se.mortalStones} owned + ${se.mortalBuyableStones} buyable = <span style="color:var(--status-pass);">${se.effectiveMortalStones}</span> <span class="muted-text" style="font-size:11px;font-weight:500;">(${se.mortalCoins.toLocaleString()} coins)</span></div>
             <div class="muted-text" style="font-size:11px;">${esc(se.mortalVerdict.text)}</div>
           </div>
           <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
@@ -2030,7 +2112,7 @@ function renderBank(plan) {
     ${renderBankSection("Forge, Clan & Arena Materials", "Synced live from Raid (Magisteel, Corehammers, Mythical Dust, Clan Gold, Tag Arena Gold Bars, Classic Arena Gold Medals)", BANK_CATALOG.forgeAndClan)}
 
     <div class="flex-between section-gap">
-      <span class="muted-text">Tip: Click <strong>Save Manual Bank Counts</strong> anytime after updating Tomes, Chickens, Brews, Inbox Refills, or Portal Bank.</span>
+      <span class="muted-text">Tip: Currencies, Shards, Tomes, Brews, Chickens, Potions &amp; Inbox Refills sync live from Raid — click <strong>Save Manual Bank Counts</strong> if you adjust Portal Bank or custom overrides.</span>
       <button class="btn btn-primary" id="btn-save-bank-bottom">Save Manual Bank Counts</button>
     </div>
   `;
@@ -2105,7 +2187,7 @@ function renderReadiness(plan) {
                   <td class="num">${c.min.toLocaleString()} ${esc(c.unit)}</td>
                   <td class="num">${c.comfort.toLocaleString()} ${esc(c.unit)}</td>
                   <td class="num" style="color:${c.delta >= 0 ? "var(--status-pass)" : "var(--status-fail)"}">
-                    ${c.delta >= 0 ? "+" : ""}${c.delta.toLocaleString()}
+                    ${c.delta >= 0 ? "+" : ""}${c.delta.toLocaleString()}${c.unit === "M" ? "M" : ""}
                   </td>
                   <td style="min-width:120px;">
                     <div class="progress-track"><div class="progress-fill ${cls}" style="width:${pct}%"></div></div>
@@ -2240,7 +2322,7 @@ function renderReadiness(plan) {
           </div>
           <div class="field">
             <label>Auto-Pulled Prism Crystals (~300 pts)</label>
-            <input type="number" min="0" data-pb-field="prism_crystals_banked" value="${pb.prism_crystals_banked || 0}" />
+            <input type="number" min="0" data-pb-field="prism_crystals_banked" value="${Math.max(Number(pb.prism_crystals_banked || 0), Number(acc.prism_crystals || 0))}" />
           </div>
         </div>
         <div class="muted-text" style="margin-top:10px;">
@@ -2287,8 +2369,8 @@ function renderReadiness(plan) {
     <div class="card section-gap">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Hidden Shard Mercy Tracker &amp; Progressive Chance Reality Check</h2>
-          <p class="card-subtitle">Raid hides mercy counters in-game — synced live automatically when Raid is open, or adjust manually after summoning.</p>
+          <h2 class="card-title">Hidden Shard Mercy Tracker &amp; Progressive Chance Reality Check <span class="badge info" style="font-size:10px;margin-left:6px;">MANUAL ENTRY</span></h2>
+          <p class="card-subtitle">Raid does not expose mercy pull counters in memory — track your pulls manually using the +1 / +10 buttons below after summoning.</p>
         </div>
         <span class="badge warn">30x Progressive in ~300 Lego pool = only ~9–10% conditional (~1% / Sacred)</span>
       </div>
@@ -2485,15 +2567,15 @@ function renderBlockers(plan) {
         <div class="field">
           <label>Normal SR Champ &amp; Frags (/100)</label>
           <div class="flex-row" style="flex-wrap:nowrap;">
-            <input type="text" id="inp-sr-norm-champ" value="${esc(dt.normalFragChamp === "Normal Secret Room Epic" ? "" : dt.normalFragChamp)}" placeholder="e.g. Archmage Hellmut" />
-            <input type="number" id="inp-sr-norm-frags" min="0" max="100" value="${dt.normalFrags}" style="width:72px;" />
+            <input type="text" id="inp-sr-norm-champ" value="${esc(dt.normalFragChamp && dt.normalFragChamp !== "Normal Secret Room Epic" ? dt.normalFragChamp : (dt.liveNormSr?.name || ""))}" placeholder="e.g. Archmage Hellmut" />
+            <input type="number" id="inp-sr-norm-frags" min="0" max="100" value="${Number(dt.normalFrags || dt.liveNormSr?.fragments || 0)}" style="width:72px;" />
           </div>
         </div>
         <div class="field">
           <label>Hard SR Champ &amp; Frags (/100)</label>
           <div class="flex-row" style="flex-wrap:nowrap;">
-            <input type="text" id="inp-sr-hard-champ" value="${esc(dt.hardFragChamp === "Hard Secret Room Legendary" ? "" : dt.hardFragChamp)}" placeholder="e.g. Urost the Soulcage" />
-            <input type="number" id="inp-sr-hard-frags" min="0" max="100" value="${dt.hardFrags}" style="width:72px;" />
+            <input type="text" id="inp-sr-hard-champ" value="${esc(dt.hardFragChamp && dt.hardFragChamp !== "Hard Secret Room Legendary" ? dt.hardFragChamp : (dt.liveHardSr?.name || ""))}" placeholder="e.g. Urost the Soulcage" />
+            <input type="number" id="inp-sr-hard-frags" min="0" max="100" value="${Number(dt.hardFrags || dt.liveHardSr?.fragments || 0)}" style="width:72px;" />
           </div>
         </div>
         <div class="field" style="display:flex;align-items:flex-end;">
@@ -2987,9 +3069,9 @@ function renderSchedule(plan) {
             const b = evCatBadge(ev.category);
             return `
               <div style="padding:10px 12px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
-                <div class="flex-between" style="gap:6px;flex-wrap:wrap;">
-                  <strong style="font-size:13px;">${esc(ev.name)}</strong>
-                  <div class="flex-row" style="gap:4px;">
+                <div class="flex-between" style="gap:8px;align-items:flex-start;">
+                  <strong style="font-size:13px;min-width:0;flex:1;">${esc(ev.name)}</strong>
+                  <div class="flex-row" style="gap:4px;flex-shrink:0;white-space:nowrap;">
                     <span class="badge ${b.cls}" style="font-size:10px;">${esc(b.txt)}</span>
                     ${ev.source === "live_raid" ? `<span class="badge pass" style="font-size:9.5px;">LIVE</span>` : ""}
                   </div>
@@ -3090,8 +3172,8 @@ function renderSchedule(plan) {
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Dynamic Events YAML / raid-calendar.com JSON</h2>
-            <p class="card-subtitle">Update every ~2 weeks from hellhades.com/raid/event-calendar/ or paste raid-calendar.com JSON</p>
+            <h2 class="card-title">Custom Events &amp; Manual Overrides (YAML / JSON)</h2>
+            <p class="card-subtitle">Live Raid events &amp; tournaments sync automatically above — paste extra future Fusion events here only if you want manual overrides</p>
           </div>
           <button class="btn btn-primary btn-sm" id="btn-save-events">Parse &amp; Save Events</button>
         </div>
@@ -3398,7 +3480,13 @@ function renderRoster(plan) {
         </div>
         <div style="display:grid;gap:8px;font-size:12px;">
           <div><strong>Next 6★ Order:</strong> ${esc((roadmap.next_6_star || []).join(" → "))}</div>
-          <div><strong>Minotaur Order (1 at a time):</strong> ${esc((roadmap.mastery_order || []).join(" → "))}</div>
+          <div><strong>Minotaur Order (1 at a time):</strong> ${(() => {
+            const doneSet = new Set((store.db.roster_champions || []).filter(c => c.masteries_done).map(c => String(c.name || "").trim().toLowerCase()));
+            const liveQueue = (roadmap.mastery_order || []).filter(nm => !doneSet.has(String(nm || "").trim().toLowerCase()));
+            const fallbackQueue = (plan.energy?.minoQueue || []).map(c => c.name);
+            const finalQueue = liveQueue.length > 0 ? liveQueue : fallbackQueue;
+            return esc(finalQueue.length > 0 ? finalQueue.join(" → ") : "All queued 6★ champions mastered ✓");
+          })()}</div>
           <div><strong>Great Hall Goal:</strong> ${esc(roadmap.great_hall_goal || "")}</div>
           <div><strong>Live Arena Area Bonus:</strong> ${esc(/demon lord/i.test(roadmap.area_bonus_goal || "") ? "Hydra (Ignore DEF/RES/ACC/SPD) → FW Hard Grade 1 → Cursed City (NEVER Demon Lord SPD mid-tune! See Area Bonuses tab)" : (roadmap.area_bonus_goal || "Hydra → FW Hard → Cursed City"))}</div>
           <div><strong>Roster Lock Rules:</strong> ${esc(roadmap.roster_rules || "")}</div>
@@ -3414,7 +3502,7 @@ function renderRoster(plan) {
               <div class="alert-body">${esc(m.detail)}</div>
             </div>
           `).join("")}
-          <div><strong>Gear Priority (1–16):</strong> <span class="muted-text">${esc((roadmap.gear_priority || []).join(" → "))}</span></div>
+          ${(roadmap.gear_priority || []).length > 0 ? `<div><strong>Gear Priority (1–16):</strong> <span class="muted-text">${esc(roadmap.gear_priority.join(" → "))}</span></div>` : ""}
         </div>
       </div>
 
@@ -3651,7 +3739,7 @@ function renderRoster(plan) {
               </div>
               <div class="muted-text" style="font-size:10.5px;margin-top:2px;">Need: <strong>${esc(h.counterLabel)}</strong></div>
               <div style="font-size:10.5px;margin-top:3px;color:${h.covered ? "var(--status-pass)" : "var(--status-warn)"};">
-                ${h.covered ? esc(h.coveredBy.slice(0, 2).join(", ")) : (h.missingRequiredTags?.length ? `Missing: ${esc(h.missingRequiredTags.join(" + "))}${h.coveredBy.length ? ` (have ${esc(h.coveredBy[0])})` : ""}` : "Missing in Built 6★ Team 1")}
+                ${h.covered ? esc(h.coveredBy.slice(0, 2).join(", ")) : (h.missingRequiredTags?.length ? `Missing: ${esc(h.missingRequiredTags.map(formatTagLabel).join(" + "))}${h.coveredBy.length ? ` (have ${esc(h.coveredBy[0])})` : ""}` : "Missing in Built 6★ Team 1")}
               </div>
             </div>
           `).join("")}
@@ -3696,7 +3784,7 @@ function renderRoster(plan) {
         </div>
 
         <details class="clean-drawer" style="margin-bottom:0;">
-          <summary><span>Hydra Clash Multipliers (Hard 20.4M = 40.8M Clash!) &amp; Post-Rebalance Rules</span><span class="badge muted">Doc 5 Rules</span></summary>
+          <summary><span>Hydra Clash Multipliers (Hard 20.4M = 40.8M Clash!) &amp; Post-Rebalance Rules</span><span class="badge muted">Late-2026 Rules</span></summary>
           <div style="display:grid;gap:8px;margin-top:8px;font-size:12px;">
             <div class="table-wrap">
               <table>
@@ -3865,7 +3953,7 @@ function renderRoster(plan) {
                   <td class="num"><span class="badge ${t.cdLeft === 0 ? "muted" : t.cdLeft === 1 ? "pass" : "gold"} mono">${esc(t.cdDisplay || `${t.cdLeft} CD`)}</span></td>
                   <td class="num mono">${t.booksLeft}/${t.booksTotal}</td>
                   <td><span class="badge ${t.badgeClass}" style="font-size:10px;">${esc(t.action)}</span></td>
-                  <td><button class="btn btn-xs" data-roi-add-book="${esc(t.name)}" data-roi-tier="${esc(t.rarity)}" data-roi-cd="${t.cdLeft}" data-roi-tot="${t.booksLeft}">+ Queue</button></td>
+                  <td style="white-space:nowrap;"><button class="btn btn-xs" style="white-space:nowrap;" data-roi-add-book="${esc(t.name)}" data-roi-tier="${esc(t.rarity)}" data-roi-cd="${t.cdLeft}" data-roi-tot="${t.booksLeft}">+ Queue</button></td>
                 </tr>
               `).join("")}
               ${(broi.targets || []).length === 0 ? `<tr><td colspan="5" class="muted-text">No unbooked Epic/Legendary champions with synced skill data yet — run Live Sync with Raid open.</td></tr>` : ""}
@@ -3967,11 +4055,11 @@ function renderRoster(plan) {
                 <tr class="${r.missingTags ? "highlight-row" : ""}">
                   <td><strong>${esc(r.name)}</strong> <span class="muted-text" style="font-size:11.5px;">(${esc(r.rarity)} ${r.rank}★)</span></td>
                   <td style="font-size:12px;">${esc(r.role)}</td>
-                  <td class="num mono" style="font-size:12px;">${r.equippedGear}/9</td>
+                  <td class="num mono" style="font-size:12px;">${r.equippedGear}/${r.maxGearSlots || 9}${(r.maxGearSlots || 9) < 9 ? ` <span class="muted-text" style="font-size:10px;">(${r.equippedGear}/9)</span>` : ""}</td>
                   <td>
                     <div>
                       ${r.tags.length > 0
-                        ? r.tags.map(t => `<span class="badge ${/^(self_|single_|revive_tm_fill)/.test(t) ? "muted" : "info"}" style="font-size:10px;margin:1px;">${esc(t)}</span>`).join("")
+                        ? r.tags.map(t => `<span class="badge ${/^(self_|single_|revive_tm_fill)/.test(t) ? "muted" : "info"}" style="font-size:10px;margin:1px;">${esc(formatTagLabel(t))}</span>`).join("")
                         : `<span class="badge warn" style="font-size:10px;">0 TAGS — RE-SYNC</span>`}
                     </div>
                     ${(r.rawSkillEffects?.length || r.multipliers?.length) ? `
@@ -4101,7 +4189,7 @@ function renderRoster(plan) {
           </div>
         ` : ""}
         <div class="alert info" style="margin-bottom:10px;">
-          <div class="alert-title">Live Arena Area Bonus Routing (Doc 5 + Muse Priority)</div>
+          <div class="alert-title">Live Arena Area Bonus Routing (F2P Priority Order)</div>
           <div class="alert-body">Prioritize Hydra first (Ignore DEF, RES, ACC, SPD), then cheap Grade-1 FW Hard crests, then Cursed City — NEVER upgrade Demon Lord SPD mid-tune!</div>
         </div>
         <div class="table-wrap">
@@ -4242,7 +4330,7 @@ function renderRoster(plan) {
                 </td>
                 <td>
                   <div class="flex-row" style="margin-bottom:3px;">
-                    ${(c.role_tags || []).map(t => `<span class="badge muted">${esc(t)}</span>`).join("")}
+                    ${(c.role_tags || []).map(t => `<span class="badge muted">${esc(formatTagLabel(t))}</span>`).join("")}
                   </div>
                   <div class="muted-text">${esc(c.notes)}</div>
                 </td>
@@ -4439,7 +4527,7 @@ function renderPlaybook(plan) {
       <div class="card-header">
         <div>
           <h2 class="card-title">Advanced Quest Triage &amp; Reset Trap Guard (40-Gem Abort Rule)</h2>
-          <p class="card-subtitle">Update 10.55 gives 1 free refresh/day. If final quest costs >40 Gems (130 E) after refresh, abort cleanly at 9/10.</p>
+          <p class="card-subtitle">Update 12.00 gives 1 free refresh/day. If final quest costs &gt;40 Gems (full-bar refill) after refresh, abort cleanly at 9/10.</p>
         </div>
         <div class="flex-row">
           <label class="flex-row" style="font-size:12px;">
@@ -4571,15 +4659,19 @@ function renderPlaybook(plan) {
             <p class="card-subtitle">Never buy Silver packs or routine 900-gem 11-Ancient packs (900 Gems = 2,925 E = 60.1% of Gear Hunters!)</p>
           </div>
         </div>
-        ${GEM_HIERARCHY.map(g => `
+        ${GEM_HIERARCHY.map(g => {
+          const pitSlots = store.db.live_sparring_pit?.slots || [];
+          const pitLv3Owned = /sparring pit/i.test(g.title) && pitSlots.length >= 5 && pitSlots.every(s => Number(s.level || 0) >= 3);
+          return `
           <div class="waterfall-step">
             <div class="wf-num">${g.step}</div>
             <div>
-              <strong style="font-size:13px;">${esc(g.title)}</strong>
-              <div class="muted-text">${esc(g.detail)}</div>
+              <strong style="font-size:13px;">${esc(g.title)} ${pitLv3Owned ? `<span class="badge pass" style="font-size:10px;margin-left:4px;">Already Unlocked (5/5 Lv 3 ✓)</span>` : ""}</strong>
+              <div class="muted-text">${pitLv3Owned ? "Your account already owns all 5 Sparring Pit slots at Level 3 — keep them stocked with 4★ food 24/7 for maximum passive XP!" : esc(g.detail)}</div>
             </div>
           </div>
-        `).join("")}
+          `;
+        }).join("")}
       </div>
     </div>
   `;
@@ -4594,13 +4686,14 @@ function renderSyncHub(plan) {
   const prof = acc.progression_profile || {};
   const dng = prof.dungeons || {};
 
-  const renderProgSelect = (attrHtml, currentVal, options) => {
-    const cur = String(currentVal || "").trim();
+  const renderProgSelect = (attrHtml, currentVal, options, liveAutoHint = "") => {
+    const cur = String(currentVal || "").replace(/^Live:\s*/i, "").trim();
     const hasExact = cur && options.some(o => o === cur);
+    const defaultLabel = liveAutoHint ? `Auto-Sync (${liveAutoHint})` : "Not Set / Auto-Sync";
     return `
       <select ${attrHtml}>
-        <option value="" ${!cur ? "selected" : ""}>Not Set / Auto-Sync</option>
-        ${cur && !hasExact ? `<option value="${esc(cur)}" selected>Current / Live: ${esc(cur)}</option>` : ""}
+        <option value="" ${!cur ? "selected" : ""}>${esc(defaultLabel)}</option>
+        ${cur && !hasExact ? `<option value="${esc(cur)}" selected>Live: ${esc(cur)}</option>` : ""}
         ${options.map(o => `<option value="${esc(o)}" ${cur === o ? "selected" : ""}>${esc(o)}</option>`).join("")}
       </select>
     `;
@@ -4752,8 +4845,14 @@ function renderSyncHub(plan) {
         </div>
         <button class="btn btn-primary" id="btn-save-profile">Save Progression Profile</button>
       </div>
+      ${(() => {
+        const cbL = plan.liveDynamics?.clanBoss;
+        const dlHint = cbL?.unm?.damage_m > 0 ? `UNM ${cbL.unm.damage_m}M` : (cbL?.nm?.damage_m > 0 ? `NM ${cbL.nm.damage_m}M` : "");
+        const hyHint = cbL?.hydraHighestTopChest ? `${cbL.hydraHighestTopChest.difficulty} ${cbL.hydraHighestTopChest.damage_m}M` : "";
+        const chHint = cbL?.chimeraHighestTopChest ? `${cbL.chimeraHighestTopChest.difficulty} ${cbL.chimeraHighestTopChest.damage_m}M` : "";
+        return `
       <div class="form-grid">
-        <div class="field"><label>Demon Lord Clan Boss</label>${renderProgSelect('data-prof-field="cb_keys_per_day"', prof.cb_keys_per_day, cbOpts)}</div>
+        <div class="field"><label>Demon Lord Clan Boss</label>${renderProgSelect('data-prof-field="cb_keys_per_day"', prof.cb_keys_per_day, cbOpts, dlHint)}</div>
         <div class="field"><label>Dragon Stage</label>${renderProgSelect('data-dng-field="dragon"', dng.dragon, dngStageOpts)}</div>
         <div class="field"><label>Spider Stage</label>${renderProgSelect('data-dng-field="spider"', dng.spider, dngStageOpts)}</div>
         <div class="field"><label>Fire Knight Stage</label>${renderProgSelect('data-dng-field="fire_knight"', dng.fire_knight, dngStageOpts)}</div>
@@ -4761,19 +4860,21 @@ function renderSyncHub(plan) {
         <div class="field"><label>Iron Twins Stage</label>${renderProgSelect('data-dng-field="iron_twins"', dng.iron_twins, itOpts)}</div>
         <div class="field"><label>Sand Devil Stage</label>${renderProgSelect('data-dng-field="sand_devil"', dng.sand_devil, sdPsOpts)}</div>
         <div class="field"><label>Phantom Shogun Stage</label>${renderProgSelect('data-dng-field="phantom_shogun"', dng.phantom_shogun, sdPsOpts)}</div>
-        <div class="field"><label>Hydra Progress</label>${renderProgSelect('data-prof-field="hydra_status"', prof.hydra_status, hydraOpts)}</div>
-        <div class="field"><label>Chimera Progress</label>${renderProgSelect('data-prof-field="chimera_status"', prof.chimera_status, chimeraOpts)}</div>
+        <div class="field"><label>Hydra Progress</label>${renderProgSelect('data-prof-field="hydra_status"', prof.hydra_status, hydraOpts, hyHint)}</div>
+        <div class="field"><label>Chimera Progress</label>${renderProgSelect('data-prof-field="chimera_status"', prof.chimera_status, chimeraOpts, chHint)}</div>
         <div class="field"><label>Faction Wars Stars (/945)</label><input type="number" min="0" max="945" data-prof-field="faction_wars_stars" value="${prof.faction_wars_stars ? prof.faction_wars_stars : ""}" placeholder="Auto-synced (0–945)" /></div>
         <div class="field"><label>Cursed City (Sintranos)</label>${renderProgSelect('data-prof-field="cursed_city_status"', prof.cursed_city_status, ccOpts)}</div>
         <div class="field"><label>Grim Forest Status</label>${renderProgSelect('data-prof-field="grim_forest_status"', prof.grim_forest_status, gfOpts)}</div>
         <div class="field"><label>Classic Arena Tier</label>${renderProgSelect('id="inp-arena-tier"', acc.arena_tier || "", arenaOpts)}</div>
-        <div class="field" style="grid-column:span 2;"><label>HellHades Shared Profile URL (for Muse / Gemini)</label><input type="text" data-prof-field="hh_shared_url" value="${esc(prof.hh_shared_url || "")}" placeholder="https://raidoptimiser.hellhades.com/shared/..." /></div>
+        <div class="field" style="grid-column:span 2;"><label>HellHades Shared Profile URL (Optional)</label><input type="text" data-prof-field="hh_shared_url" value="${esc(prof.hh_shared_url || "")}" placeholder="https://raidoptimiser.hellhades.com/shared/..." /></div>
       </div>
       <div class="flex-row" style="margin-top:10px;">
-        <button class="btn btn-sm" id="btn-profile-copy-ai">Copy AI Snapshot for Muse / Gemini</button>
+        <button class="btn btn-sm" id="btn-profile-copy-ai">Copy AI Snapshot (Markdown)</button>
         ${prof.hh_shared_url ? `<a class="btn btn-sm" href="${esc(prof.hh_shared_url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open HellHades Shared Profile ↗</a>` : ""}
         <a class="btn btn-sm" href="/api/ai-snapshot" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">View Raw AI Snapshot ↗</a>
       </div>
+        `;
+      })()}
       <div class="field" style="margin-top:12px;">
         <label>Account Context, Goals &amp; Custom Notes</label>
         <textarea id="txt-account-notes" style="min-height:70px;" placeholder="Write any specific account state, team tunes, Secret Room bottlenecks, or fusion plans...">${esc(prof.account_notes || "")}</textarea>
@@ -4944,7 +5045,7 @@ function bindViewEvents(plan) {
   if (btnProfileCopyAi) {
     btnProfileCopyAi.addEventListener("click", async () => {
       const ok = await copyTextToClipboard(buildAiSnapshotMarkdown(plan));
-      showToast(ok ? "Copied live AI Snapshot (with HH link) — ready to paste into Muse or Gemini!" : "Copy failed — try View Raw AI Snapshot instead.");
+      showToast(ok ? "Copied live AI Snapshot (with HH link) — ready to paste into any AI assistant!" : "Copy failed — try View Raw AI Snapshot instead.");
     });
   }
 
@@ -6179,15 +6280,16 @@ function mergeChampions(incoming) {
 }
 
 function switchTab(tabId) {
+  if (!tabId) return;
   activeTab = tabId;
-  document.querySelectorAll(".nav-tab").forEach(b => {
+  document.querySelectorAll(".nav-tab[data-tab]").forEach(b => {
     b.classList.toggle("active", b.dataset.tab === tabId);
   });
   render();
 }
 
 async function init() {
-  document.querySelectorAll(".nav-tab").forEach(btn => {
+  document.querySelectorAll(".nav-tab[data-tab]").forEach(btn => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
@@ -6220,7 +6322,7 @@ async function init() {
       if (!store.db) return;
       const plan = buildDailyPlan(store.db, getEffectiveNow());
       const ok = await copyTextToClipboard(buildAiSnapshotMarkdown(plan));
-      showToast(ok ? "Copied live AI Snapshot (with HH link) — paste into Muse or Gemini!" : "Copy failed — open /api/ai-snapshot to copy manually.");
+      showToast(ok ? "Copied live AI Snapshot (with HH link) — ready to paste into any AI assistant!" : "Copy failed — open /api/ai-snapshot to copy manually.");
     });
   }
 

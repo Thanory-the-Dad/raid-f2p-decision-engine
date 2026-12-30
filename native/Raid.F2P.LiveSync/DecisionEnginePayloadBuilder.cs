@@ -492,15 +492,21 @@ public static class DecisionEnginePayloadBuilder
             total_count = s.Relics.Count,
             pity_counter = s.RelicPityCounter,
             has_golden_elixir = hasGoldenElixir,
-            items = s.Relics.OrderByDescending(r => r.Rarity).ThenByDescending(r => r.Level).Select(r => new
-            {
-                id = r.Id,
-                name = r.Name,
-                rarity = RarityName(r.Rarity),
-                rank = r.Rank,
-                level = r.Level,
-                equipped_hero = r.EquippedHeroName,
-            }).ToList(),
+            items = s.Relics
+                .OrderByDescending(r => r.Rarity)
+                .ThenByDescending(r => r.Level)
+                .ThenByDescending(r => r.Rank)
+                .ThenByDescending(r => !string.IsNullOrEmpty(r.EquippedHeroName))
+                .Select(r => new
+                {
+                    id = r.Id,
+                    name = r.Name,
+                    rarity = RarityName(r.Rarity),
+                    rarity_num = r.Rarity,
+                    rank = r.Rank,
+                    level = r.Level,
+                    equipped_hero = r.EquippedHeroName,
+                }).ToList(),
         } : null;
 
         var liveMissions = s.ActiveMissions.Select(m => new
@@ -875,6 +881,14 @@ public static class DecisionEnginePayloadBuilder
                 pb["leg_void"] = pbl["leg_void"]!.DeepClone();
                 pb["epic_affinity"] = pbl["epic_affinity"]!.DeepClone();
                 pb["epic_void"] = pbl["epic_void"]!.DeepClone();
+                if (incomingAcc["prism_crystals"] != null)
+                    pb["prism_crystals_banked"] = incomingAcc["prism_crystals"]!.DeepClone();
+                if (targetAcc["manual_bank_verified"] is not JObject mbv)
+                {
+                    mbv = new JObject();
+                    targetAcc["manual_bank_verified"] = mbv;
+                }
+                mbv["portal_bank"] = true;
             }
 
             // Auto-populate progression_profile.dungeons & faction_wars_stars from live Raid StageProgress
@@ -939,9 +953,9 @@ public static class DecisionEnginePayloadBuilder
             int ccStages = leg.Value<int>("cursed_city_stages_cleared");
             int gfNorm = leg.Value<int>("grim_forest_normal_level");
             int gfHard = leg.Value<int>("grim_forest_hard_level");
-            if (ccStages > 0) prof["cursed_city_status"] = $"Live: {ccStages} Stages Cleared";
-            if (gfHard > 0) prof["grim_forest_status"] = $"Live: Hard Lvl {gfHard} (Normal Lvl {gfNorm})";
-            else if (gfNorm > 0) prof["grim_forest_status"] = $"Live: Normal Lvl {gfNorm}";
+            if (ccStages > 0) prof["cursed_city_status"] = $"{ccStages} Stages Cleared";
+            if (gfHard > 0) prof["grim_forest_status"] = $"Hard Lvl {gfHard} (Normal Lvl {gfNorm})";
+            else if (gfNorm > 0) prof["grim_forest_status"] = $"Normal Lvl {gfNorm}";
         }
 
         // Merge roster & build_candidates while preserving manual overrides + caching Last Fully Equipped stats!

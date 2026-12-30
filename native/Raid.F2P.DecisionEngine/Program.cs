@@ -730,11 +730,12 @@ internal static class Program
                     return;
                 }
 
-                if (path == "/api/history")
+                    if (path == "/api/history")
                 {
                     string range = req.QueryString["range"] ?? "7d";
                     var dbNow = LoadDb();
-                    if (!File.Exists(HistoryPath))
+                    // Always record current live snapshot into history if changed or >5m since last sample so 7D charts never freeze
+                    if (dbNow["meta"]?.Value<bool?>("is_seed_data") != true)
                         AppendHistory(dbNow, "Live Snapshot");
                     JArray rawRows = File.Exists(HistoryPath)
                         ? JArray.Parse(File.ReadAllText(HistoryPath, Encoding.UTF8))

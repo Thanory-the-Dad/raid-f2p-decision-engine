@@ -275,6 +275,44 @@ public sealed class ExternalMemoryReader : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// Reads selected keys from a managed Dictionary&lt;string, string&gt; (Entry stride 0x18: hash@0, next@4, keyPtr@8, valPtr@0x10).
+    /// Reads the entries array in one bulk transfer and only dereferences values whose key matches targetKeys.
+    /// </summary>
+    public Dictionary<string, string> ReadDictionaryStringString(ulong dictPtr, HashSet<string> targetKeys, int maxEntries = 200000)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (dictPtr < 0x10000 || targetKeys == null || targetKeys.Count == 0) return result;
+        ulong entriesArr = ReadUInt64(dictPtr + 0x18);
+        int count = ReadInt32(dictPtr + 0x20);
+        if (entriesArr < 0x10000 || count <= 0) return result;
+        count = Math.Min(count, maxEntries);
+        const int stride = 0x18;
+        byte[] raw = ReadBytes(entriesArr + 0x20, count * stride);
+        int remaining = targetKeys.Count;
+        for (int i = 0; i < count && remaining > 0; i++)
+        {
+            int o = i * stride;
+            int hash = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(o, 4));
+            if (hash < 0) continue;
+            ulong keyPtr = BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(o + 8, 8));
+            if (keyPtr < 0x10000) continue;
+            string key = ReadManagedString(keyPtr);
+            if (string.IsNullOrEmpty(key) || !targetKeys.Contains(key)) continue;
+            ulong valPtr = BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(o + 16, 8));
+            if (valPtr >= 0x10000)
+            {
+                string val = ReadManagedString(valPtr);
+                if (!string.IsNullOrEmpty(val))
+                {
+                    result[key] = val;
+                    remaining--;
+                }
+            }
+        }
+        return result;
+    }
+
     public void Dispose()
     {
         if (_handle != IntPtr.Zero)

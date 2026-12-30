@@ -17,6 +17,58 @@ export const GEM_EQ = {
   OFF_EVENT_PENALTY_RATE: 0.30         // Conservative 30% forgone event penalty
 };
 
+export const SACRED_FUSION_FLOOR = 7; // 7 Sacreds × 500 = 3,500 Summon Rush floor
+
+const TAG_LABEL_OVERRIDES = {
+  block_damage: "Block Damage",
+  unkillable: "Unkillable",
+  block_debuffs: "Block Debuffs",
+  block_buffs: "Block Buffs",
+  aoe_dec_def: "AoE Dec DEF",
+  dec_def: "Dec DEF",
+  dec_atk: "Dec ATK",
+  dec_spd: "Dec SPD",
+  inc_spd: "Inc SPD",
+  inc_acc: "Inc ACC",
+  inc_res: "Inc RES",
+  inc_def: "Inc DEF",
+  inc_atk: "Inc ATK",
+  tm_boost: "TM Boost",
+  tm_control: "TM Control",
+  cd_reset: "CD Reset",
+  buff_extend: "Buff Extend",
+  buff_strip: "Buff Strip",
+  ally_attack: "Ally Attack",
+  ally_atk: "Ally Attack",
+  ally_protect: "Ally Protect",
+  ally_prot: "Ally Protect",
+  aoe_hp_burn: "AoE HP Burn",
+  hp_burn: "HP Burn",
+  aoe_nuke: "AoE Nuke",
+  enemy_max_hp: "Enemy MAX HP",
+  crowd_control: "Crowd Control",
+  skill_lockout: "Skill Lockout",
+  destroy_hp: "Destroy MAX HP",
+  revive_tm_fill: "Revive TM Fill",
+  self_unkillable: "Self Unkillable",
+  self_block_damage: "Self Block Damage",
+  single_block_damage: "Single-Target Block Damage",
+  self_revive: "Self Revive",
+  self_cd_reset: "Self CD Reset",
+  self_veil: "Self Veil",
+  self_heal: "Self Heal",
+  single_block_buffs: "Single-Target Block Buffs"
+};
+
+export function formatTagLabel(tag) {
+  const raw = String(tag || "").trim();
+  if (!raw) return "";
+  if (raw.includes("+")) return raw.split("+").map(p => formatTagLabel(p)).join(" + ");
+  const key = raw.toLowerCase();
+  if (TAG_LABEL_OVERRIDES[key]) return TAG_LABEL_OVERRIDES[key];
+  return raw.replace(/_/g, " ").replace(/\b\w/g, m => m.toUpperCase());
+}
+
 export const SUMMON_RUSH_POINTS = {
   sacred: 500,
   primal: 200,
@@ -216,10 +268,10 @@ export const BANK_CATALOG = {
     { key: "gems", label: "Gems", source: "live_direct", min: 1500, target: 2000, unit: "", why: "Fusion energy bank (avoid 40-gem refills until Lvl 60 / 130 cap)" },
     { key: "silver_m", label: "Liquid Silver", source: "live_direct", min: 25, target: 45, unit: "M", why: "Covers 3× Gear Enhancement events during a fusion" },
     { key: "auto_battle_tickets", label: "Multi-Battle Attempts", source: "live_direct", min: 50, target: 200, unit: "", why: "Background Minotaur 15 / Dungeon Tournament runs" },
-    { key: "inbox_refills", label: "Inbox Energy Refills", source: "manual", section: "inbox", min: 5, target: 15, unit: " pots", why: "Banked 130E refills in Inbox (syncs live from Raid, or enter manually)" }
+    { key: "inbox_refills", label: "Inbox Energy Refills", source: "manual", section: "inbox", min: 5, target: 15, unit: " pots", why: "Banked full-bar energy refills in Inbox (syncs live from Raid, or enter manually)" }
   ],
   shards: [
-    { key: "shards_sacred", label: "Sacred Shards", source: "live_direct", min: 6, target: 8, unit: "", why: "Core Summon Rush currency (500 SR pts each)" },
+    { key: "shards_sacred", label: "Sacred Shards", source: "live_direct", min: SACRED_FUSION_FLOOR, target: 9, unit: "", why: "Core Summon Rush currency (500 SR pts each — 7 Sacreds = 3,500 SR floor)" },
     { key: "shards_void", label: "Void Shards", source: "live_direct", min: 15, target: 30, unit: "", why: "Hold for 2× Void or Fusion Champ Chase (120 SR pts)" },
     { key: "shards_ancient", label: "Ancient Shards", source: "live_direct", min: 40, target: 80, unit: "", why: "Hold for 2× Ancient or 1+1 near mercy (20 SR pts)" },
     { key: "shards_primal", label: "Primal Shards", source: "live_direct", min: 5, target: 15, unit: "", why: "Hold strictly for 2× Mythical Primal weekends (200 SR pts)" },
@@ -249,7 +301,7 @@ export const BANK_CATALOG = {
     { key: "chimera_keys_remaining", label: "Chimera Keys (Weekly)", source: "live_direct", min: 0, target: 2, unit: "/2", spendDown: true, why: "Opens Friday 11:30 UTC — supports Quick Battle" },
     { key: "dt_gold_keys_today", label: "Doom Tower Gold Keys", source: "live_direct", min: 0, target: 10, unit: "/10", spendDown: true, why: "Strictly 10/day max (no rollover; vanish at 00:00 UTC)" },
     { key: "dt_silver_keys_today", label: "Doom Tower Silver Keys", source: "live_direct", min: 0, target: 10, unit: "/10", spendDown: true, why: "Strictly 10/day max (farm cleared Hard Boss / Lethal mats)" },
-    { key: "fw_keys_total", label: "Faction Wars Crypt Keys (Today)", source: "live_direct_opt", min: 0, target: 18, unit: "", spendDown: true, why: "Live unspent keys across today's open crypts (includes +6 Adv Quest bonus)" },
+    { key: "fw_keys_total", label: "Faction Wars Crypt Keys (Today)", source: "live_direct_opt", min: 0, target: 18, unit: "/18", spendDown: true, why: "Live unspent keys across today's open crypts (includes +6 Adv Quest bonus)" },
     { key: "iron_twins_keys", label: "Fortress (Iron Twins) Keys", source: "live_direct_opt", min: 0, target: 6, unit: "/6", spendDown: true, why: "6 free keys daily — NEVER miss Sunday Void 2× rewards!" },
     { key: "cursed_city_keys", label: "Cursed City Keys", source: "live_direct_opt", min: 0, target: 8, unit: "/8", spendDown: true, why: "Daily Sintranos keys — park stage-clear Energy tiles for fusions!" },
     { key: "distorted_energy", label: "Distorted Energy (Grim Forest)", source: "live_direct_opt", min: 0, target: 30, unit: "/30", spendDown: true, why: "Grim Forest exploration energy (safe Weekend Triage skip)" },

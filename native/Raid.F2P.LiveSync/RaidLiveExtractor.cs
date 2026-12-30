@@ -5,11 +5,21 @@ namespace Raid.F2P.LiveSync;
 public sealed class RaidMetadataOffsets
 {
     public int AppModelTypeDefIndex { get; init; }
+    public int ArtifactStorageResolverTypeDefIndex { get; init; }
     public ulong AppModel_UserWrapper { get; init; }
     public ulong AppModel_StaticDataManager { get; init; }
     public ulong StaticDataManager_StaticData { get; init; }
     public ulong StaticData_HeroData { get; init; }
     public ulong StaticData_SkillData { get; init; }
+    public ulong StaticData_RelicData { get; init; }
+    public ulong StaticData_StaticDataLocalization { get; init; }
+    public ulong StaticRelicData_RelicTypeById { get; init; }
+    public ulong StaticRelicData_RelicTypes { get; init; }
+    public ulong RelicType_Id { get; init; }
+    public ulong SharedLTextKey_Key { get; init; }
+    public ulong ExternalArtifactsStorage_CachedArtifacts { get; init; }
+    public ulong CachedArtifacts_Artifacts { get; init; }
+    public ulong UserArtifactData_UpdatedArtifacts { get; init; }
     public ulong StaticHeroData_HeroTypes { get; init; }
     public ulong StaticHeroData_HeroTypeById { get; init; }
     public ulong StaticSkillData_SkillTypes { get; init; }
@@ -384,14 +394,28 @@ public sealed class RaidMetadataOffsets
         if (appModelIndex < 0)
             throw new InvalidOperationException("Client.Model.AppModel TypeDefinitionIndex not found.");
 
+        int artifactResolverIndex = -1;
+        if (byName.TryGetValue("SharedModel.Meta.Artifacts.ArtifactStorage.ArtifactStorageResolver", out var artResTd))
+            artifactResolverIndex = Array.IndexOf(loader.Metadata.typeDefs, artResTd.TypeDef);
+
         return new RaidMetadataOffsets
         {
             AppModelTypeDefIndex = appModelIndex,
+            ArtifactStorageResolverTypeDefIndex = artifactResolverIndex,
             AppModel_UserWrapper = FieldOffset("Client.Model.AppModel", "_userWrapper"),
             AppModel_StaticDataManager = TryFieldOffset("Client.Model.AppModel", "StaticDataManager"),
             StaticDataManager_StaticData = TryFieldOffset("Client.Model.Gameplay.StaticData.ClientStaticDataManager", "StaticData"),
             StaticData_HeroData = TryFieldOffset("SharedModel.Meta.ClientStaticData", "HeroData"),
             StaticData_SkillData = TryFieldOffset("SharedModel.Meta.ClientStaticData", "SkillData"),
+            StaticData_RelicData = TryFieldOffset("SharedModel.Meta.ClientStaticData", "RelicData"),
+            StaticData_StaticDataLocalization = TryFieldOffset("SharedModel.Meta.ClientStaticData", "StaticDataLocalization"),
+            StaticRelicData_RelicTypeById = TryFieldOffset("SharedModel.Meta.Relics.StaticData.StaticRelicData", "_relicTypeById"),
+            StaticRelicData_RelicTypes = TryFieldOffset("SharedModel.Meta.Relics.StaticData.StaticRelicData", "RelicTypes"),
+            RelicType_Id = TryFieldOffset("SharedModel.Meta.Relics.StaticData.RelicType", "Id"),
+            SharedLTextKey_Key = TryFieldOffset("SharedModel.Common.Localization.SharedLTextKey", "Key"),
+            ExternalArtifactsStorage_CachedArtifacts = TryFieldOffset("Client.Model.Gameplay.Artifacts.ExternalArtifactsStorage", "_cachedArtifacts"),
+            CachedArtifacts_Artifacts = TryFieldOffset("Client.Model.Gameplay.Artifacts.CachedArtifacts", "_artifacts"),
+            UserArtifactData_UpdatedArtifacts = TryFieldOffset("SharedModel.Meta.Artifacts.UserArtifactData", "UpdatedArtifacts"),
             StaticData_StageData = TryFieldOffset("SharedModel.Meta.StaticData", "StageData"),
             StaticStageData_RegionsById = TryFieldOffset("SharedModel.Meta.Stages.StaticStageData", "RegionsById"),
             Region_StageIdsByDifficulty = TryFieldOffset("SharedModel.Meta.Stages.Region", "StageIdsByDifficulty"),
@@ -1140,9 +1164,11 @@ public static class RaidLiveExtractor
         catch (Exception ex) { snap.Warnings.Add($"Shards: {ex.Message}"); }
 
         // 5. Heroes (Full Roster + Masteries + Skills + Vaults + Fragments + Bloodshield count)
-        // Load always-populated StaticData HeroTypeById & SkillTypeById first (Hero._type and Skill._type are lazily null in Raid!)
+        // Load always-populated StaticData HeroTypeById, SkillTypeById, RelicTypeById & Localization pointer
         var staticHeroTypes = new Dictionary<int, ulong>();
         var staticSkillTypes = new Dictionary<int, ulong>();
+        var staticRelicTypes = new Dictionary<int, ulong>();
+        ulong staticLocalizationDictPtr = 0;
         try
         {
             if (off.AppModel_StaticDataManager > 0 && off.StaticDataManager_StaticData > 0)
@@ -1153,6 +1179,27 @@ public static class RaidLiveExtractor
                     ulong sdPtr = mem.ReadUInt64(sdMgr + off.StaticDataManager_StaticData);
                     if (sdPtr >= 0x10000)
                     {
+                        if (off.StaticData_StaticDataLocalization > 0)
+                            staticLocalizationDictPtr = mem.ReadUInt64(sdPtr + off.StaticData_StaticDataLocalization);
+
+                        if (off.StaticData_RelicData > 0)
+                        {
+                            ulong srd = mem.ReadUInt64(sdPtr + off.StaticData_RelicData);
+                            if (srd >= 0x10000)
+                            {
+                                if (off.StaticRelicData_RelicTypeById > 0)
+                                    staticRelicTypes = mem.ReadDictionaryIntPointer(mem.ReadUInt64(srd + off.StaticRelicData_RelicTypeById), 2000);
+                                if (staticRelicTypes.Count == 0 && off.StaticRelicData_RelicTypes > 0 && off.RelicType_Id > 0)
+                                {
+                                    foreach (ulong rtPtr in mem.ReadListPointers(mem.ReadUInt64(srd + off.StaticRelicData_RelicTypes), 2000))
+                                    {
+                                        int rtId = mem.ReadInt32(rtPtr + off.RelicType_Id);
+                                        if (rtId > 0) staticRelicTypes[rtId] = rtPtr;
+                                    }
+                                }
+                            }
+                        }
+
                         if (off.StaticData_HeroData > 0)
                         {
                             ulong shd = mem.ReadUInt64(sdPtr + off.StaticData_HeroData);
@@ -1609,8 +1656,16 @@ public static class RaidLiveExtractor
                                                 bSpd = Math.Round(mem.ReadInt64(bsPtr + off.BattleStats_Speed) / 4294967296.0, 1);
                                                 if (off.BattleStats_Accuracy > 0) bAcc = (int)Math.Round(mem.ReadInt64(bsPtr + off.BattleStats_Accuracy) / 4294967296.0);
                                                 if (off.BattleStats_Resistance > 0) bRes = (int)Math.Round(mem.ReadInt64(bsPtr + off.BattleStats_Resistance) / 4294967296.0);
-                                                if (off.BattleStats_CriticalChance > 0) bCr = (int)Math.Round((mem.ReadInt64(bsPtr + off.BattleStats_CriticalChance) / 4294967296.0) * 100.0);
-                                                if (off.BattleStats_CriticalDamage > 0) bCd = (int)Math.Round((mem.ReadInt64(bsPtr + off.BattleStats_CriticalDamage) / 4294967296.0) * 100.0);
+                                                if (off.BattleStats_CriticalChance > 0)
+                                                {
+                                                    double rawCr = mem.ReadInt64(bsPtr + off.BattleStats_CriticalChance) / 4294967296.0;
+                                                    bCr = (int)Math.Round(rawCr <= 2.5 ? rawCr * 100.0 : rawCr);
+                                                }
+                                                if (off.BattleStats_CriticalDamage > 0)
+                                                {
+                                                    double rawCd = mem.ReadInt64(bsPtr + off.BattleStats_CriticalDamage) / 4294967296.0;
+                                                    bCd = (int)Math.Round(rawCd <= 5.0 ? rawCd * 100.0 : rawCd);
+                                                }
                                             }
                                         }
                                     }
@@ -1760,12 +1815,57 @@ public static class RaidLiveExtractor
                                 case 4: if (isAbs) spd += total; break;
                                 case 5: if (isAbs) res += total; break;
                                 case 6: if (isAbs) acc += total; break;
-                                case 7: cr += isAbs ? total : total * 100.0; break;
-                                case 8: cd += isAbs ? total : total * 100.0; break;
+                                case 7: cr += (!isAbs && Math.Abs(total) <= 2.5) ? total * 100.0 : total; break;
+                                case 8: cd += (!isAbs && Math.Abs(total) <= 5.0) ? total * 100.0 : total; break;
                             }
                         }
 
-                        foreach (ulong artPtr in mem.ReadListPointers(mem.ReadUInt64(artData + off.UserArtifactData_Artifacts), 4000))
+                        var allArtifactPtrs = new List<ulong>();
+                        var seenArtPtrs = new HashSet<ulong>();
+                        void CollectArtPtr(ulong p)
+                        {
+                            if (p >= 0x10000 && seenArtPtrs.Add(p)) allArtifactPtrs.Add(p);
+                        }
+
+                        foreach (ulong p in mem.ReadListPointers(mem.ReadUInt64(artData + off.UserArtifactData_Artifacts), 4000))
+                            CollectArtPtr(p);
+
+                        if (off.UserArtifactData_UpdatedArtifacts > 0)
+                        {
+                            foreach (var (_, p) in mem.ReadDictionaryIntPointer(mem.ReadUInt64(artData + off.UserArtifactData_UpdatedArtifacts), 4000))
+                                CollectArtPtr(p);
+                        }
+
+                        // Modern Raid stores migrated artifacts in ExternalArtifactsStorage._cachedArtifacts._artifacts (via static ArtifactStorageResolver._implementation)
+                        if (off.ArtifactStorageResolverTypeDefIndex >= 0
+                            && off.ExternalArtifactsStorage_CachedArtifacts > 0
+                            && off.CachedArtifacts_Artifacts > 0)
+                        {
+                            try
+                            {
+                                ulong resKlass = mem.ReadUInt64(tablePtr + (ulong)off.ArtifactStorageResolverTypeDefIndex * 8UL);
+                                if (resKlass >= 0x10000)
+                                {
+                                    ulong resStatics = mem.ReadUInt64(resKlass + (ulong)layout.ClassStaticFieldsOffset);
+                                    if (resStatics >= 0x10000)
+                                    {
+                                        ulong implPtr = mem.ReadUInt64(resStatics);
+                                        if (implPtr >= 0x10000)
+                                        {
+                                            ulong cachedPtr = mem.ReadUInt64(implPtr + off.ExternalArtifactsStorage_CachedArtifacts);
+                                            if (cachedPtr >= 0x10000)
+                                            {
+                                                var extArts = mem.ReadDictionaryIntPointer(mem.ReadUInt64(cachedPtr + off.CachedArtifacts_Artifacts), 6000);
+                                                foreach (var (_, p) in extArts) CollectArtPtr(p);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
+
+                        foreach (ulong artPtr in allArtifactPtrs)
                         {
                             int setKind = mem.ReadInt32(artPtr + off.Artifact_SetKindId);
                             if (setKind == 1002) bsCount++;
@@ -2108,31 +2208,41 @@ public static class RaidLiveExtractor
                     s = System.Text.RegularExpressions.Regex.Replace(s, @"\s*(?:of|/)\s*\{\d+(?::[^}]+)?\}", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     s = System.Text.RegularExpressions.Regex.Replace(s, @"\{\d+(?::[^}]+)?\}\s*", "");
                     s = System.Text.RegularExpressions.Regex.Replace(s, @"\((?:type|quantity|grade|level|rank|count|rarity|affinity|stage|boss)\)", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                    s = System.Text.RegularExpressions.Regex.Replace(s, @"\bto\s+(?:grade|level)\s*$", "up", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    s = System.Text.RegularExpressions.Regex.Replace(s, @"\bto\s+(?:grade|level)\s*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     s = System.Text.RegularExpressions.Regex.Replace(s, @"\s{2,}", " ").Trim();
                     return s;
                 }
 
-                (int catId, string name, string desc) ReadQuestMeta(int qId, int req)
+                static bool IsRawLocPlaceholder(string s) =>
+                    string.IsNullOrWhiteSpace(s)
+                    || System.Text.RegularExpressions.Regex.IsMatch(s.Trim(), @"^(?:\d+\s+quest\s+(?:description|name)|relic\s+\d+\s+name)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+                (int catId, string name, string desc, string nameKey, string descKey) ReadQuestMeta(int qId, int req)
                 {
                     if (!qDefMap.TryGetValue(qId, out ulong qDefPtr) || qDefPtr < 0x10000)
-                        return (0, $"Quest #{qId}", "");
+                        return (0, $"Quest #{qId}", "", "", "");
                     int cId = mem.ReadInt32(qDefPtr + off.Quest_CategoryId);
-                    string nm = "";
+                    string nm = "", nmKey = "";
                     ulong nPtr = mem.ReadUInt64(qDefPtr + off.Quest_Name);
                     if (nPtr >= 0x10000)
+                    {
                         nm = mem.ReadManagedString(mem.ReadUInt64(nPtr + off.SharedLTextKey_DefaultValue));
-                    string ds = "";
+                        if (off.SharedLTextKey_Key > 0) nmKey = mem.ReadManagedString(mem.ReadUInt64(nPtr + off.SharedLTextKey_Key));
+                    }
+                    string ds = "", dsKey = "";
                     if (off.Quest_Description > 0)
                     {
                         ulong dPtr = mem.ReadUInt64(qDefPtr + off.Quest_Description);
                         if (dPtr >= 0x10000)
+                        {
                             ds = mem.ReadManagedString(mem.ReadUInt64(dPtr + off.SharedLTextKey_DefaultValue));
+                            if (off.SharedLTextKey_Key > 0) dsKey = mem.ReadManagedString(mem.ReadUInt64(dPtr + off.SharedLTextKey_Key));
+                        }
                     }
-                    string cleanNm = CleanQuestText(nm, req);
-                    string cleanDs = CleanQuestText(ds, req);
+                    string cleanNm = IsRawLocPlaceholder(nm) ? "" : CleanQuestText(nm, req);
+                    string cleanDs = IsRawLocPlaceholder(ds) ? "" : CleanQuestText(ds, req);
                     string label = !string.IsNullOrWhiteSpace(cleanNm) ? cleanNm : (!string.IsNullOrWhiteSpace(cleanDs) ? cleanDs : $"Quest #{qId}");
-                    return (cId, label, cleanDs);
+                    return (cId, label, cleanDs, nmKey, dsKey);
                 }
 
                 if (qData >= 0x10000)
@@ -2200,7 +2310,7 @@ public static class RaidLiveExtractor
                                         }
 
                                         var (col, req) = ReadQuestProgress(innerQs);
-                                        var (catId, qName, qDesc) = ReadQuestMeta(qId, req);
+                                        var (catId, qName, qDesc, _, _) = ReadQuestMeta(qId, req);
                                         var qRewards = ReadQuestRewards(qId, innerQs);
                                         seenPeriodicIds.Add(qId);
                                         snap.Quests.Add(new LiveQuestEntry
@@ -2232,7 +2342,7 @@ public static class RaidLiveExtractor
                         int stateId = mem.ReadInt32(stPtr + off.QuestState_StateId);
                         bool prizeGiven = off.QuestState_PrizeGiven > 0 && mem.ReadBool(stPtr + off.QuestState_PrizeGiven);
                         var (col, req) = ReadQuestProgress(stPtr);
-                        var (catId, qName, qDesc) = ReadQuestMeta(qId, req);
+                        var (catId, qName, qDesc, qNameKey, qDescKey) = ReadQuestMeta(qId, req);
 
                         if (catId == 16) // AdvancedDaily
                         {
@@ -2416,12 +2526,34 @@ public static class RaidLiveExtractor
                             }
                             if (!string.IsNullOrWhiteSpace(evName) && stUtc.HasValue && enUtc.HasValue)
                             {
+                                // Resolve raw champion IDs inside event titles (e.g. "Fuse 10940 Soul + 10930 Soul" -> real hero names!)
+                                evName = System.Text.RegularExpressions.Regex.Replace(evName, @"\b(\d{4,6})\b(?=\s*(?:Soul|Frag|Hero|Champ|Event|\+|$))", m =>
+                                {
+                                    if (int.TryParse(m.Groups[1].Value, out int hid))
+                                    {
+                                        ulong htPtr = 0;
+                                        if (!staticHeroTypes.TryGetValue(hid, out htPtr))
+                                            staticHeroTypes.TryGetValue((hid / 10) * 10, out htPtr);
+                                        if (htPtr >= 0x10000)
+                                        {
+                                            ulong ltp = mem.ReadUInt64(htPtr + off.HeroType_Name);
+                                            if (ltp >= 0x10000)
+                                            {
+                                                string hnm = mem.ReadManagedString(mem.ReadUInt64(ltp + off.SharedLTextKey_DefaultValue)).Trim();
+                                                if (!string.IsNullOrWhiteSpace(hnm)) return hnm;
+                                            }
+                                        }
+                                    }
+                                    return m.Value;
+                                }, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
                                 string low = evName.ToLowerInvariant();
+                                bool isDungeonName = low.Contains("dragon") || low.Contains("spider") || low.Contains("fire knight") || low.Contains("ice golem");
+                                bool isTaDungeon = System.Text.RegularExpressions.Regex.IsMatch(low, @"\bta\s+(?:dragon|spider|fire knight|ice golem)\b");
                                 string cat = isPr.HasValue ? (isPr.Value ? "CVC_PR" : "CVC_NONPR")
                                     : (low.Contains("get artifacts") || low.Contains("dungeon divers") || low.Contains("gear hunters")) ? "GEAR_HUNTERS"
                                     : (low.Contains("upgrade artifacts") || low.Contains("gear enhancement") || low.Contains("artifact enhancement")) ? "GEAR_ENHANCE"
-                                    : ((low.Contains("dragon") || low.Contains("spider") || low.Contains("fire knight") || low.Contains("ice golem"))
-                                        && (low.Contains("tournament") || low.Contains("turn attack") || low.Contains("attack"))) ? "DT_TOURNEY"
+                                    : (isTaDungeon || (isDungeonName && (low.Contains("tournament") || low.Contains("turn attack") || low.Contains("attack")))) ? "DT_TOURNEY"
                                     : (low.Contains("sand devil") || low.Contains("phantom shogun") || low.Contains("shogun") || low.Contains("gear ascension")) ? "ASCENSION_TOURNEY"
                                     : (low.Contains("champion training") || low.Contains("hero training")) ? "CHAMP_TRAIN"
                                     : (low.Contains("summon rush")) ? "SUMMON_RUSH"
@@ -2434,6 +2566,7 @@ public static class RaidLiveExtractor
                                 string displayName = evName;
                                 if (low.StartsWith("get artifacts")) displayName = $"Gear Hunters Event ({evName})";
                                 else if (low.StartsWith("upgrade artifacts")) displayName = $"Gear Enhancement Event ({evName})";
+                                else if (isTaDungeon && !low.Contains("turn attack")) displayName = $"Turn Attack — {evName}";
 
                                 snap.LiveGlobalEvents.Add(new LiveGlobalEventEntry
                                 {
@@ -3023,6 +3156,18 @@ public static class RaidLiveExtractor
                     }
 
                     snap.Village = vil;
+
+                    // Add per-affinity Great Hall (CapitolBonus) ACC (+8/lv), RES (+8/lv) & C.DMG (+2.5%/lv) to live hero combat stats
+                    foreach (var hero in snap.Heroes)
+                    {
+                        string aff = AffLabel(hero.Element);
+                        if (vil.GreatHall.TryGetValue(aff, out var ghStats))
+                        {
+                            if (ghStats.TryGetValue("ACC", out int accLv) && accLv > 0) hero.EquippedAcc += accLv * 8;
+                            if (ghStats.TryGetValue("RES", out int resLv) && resLv > 0) hero.EquippedRes += resLv * 8;
+                            if (ghStats.TryGetValue("CDMG", out int cdLv) && cdLv > 0) hero.EquippedCritDmg += (int)Math.Round(cdLv * 2.5);
+                        }
+                    }
                 }
             }
         }
@@ -3202,42 +3347,70 @@ public static class RaidLiveExtractor
 
                     if (off.UserRelicData_Relics > 0 && off.Relic_Id > 0)
                     {
+                        var pendingRelics = new List<(LiveRelicEntry Entry, string LocKey)>();
+                        var neededRelicKeys = new HashSet<string>(StringComparer.Ordinal);
+
                         foreach (ulong relPtr in mem.ReadListPointers(mem.ReadUInt64(rData + off.UserRelicData_Relics), 500))
                         {
                             int rid = mem.ReadInt32(relPtr + off.Relic_Id);
+                            int rTypeId = off.Relic_TypeId > 0 ? mem.ReadInt32(relPtr + off.Relic_TypeId) : 0;
                             int rRank = off.Relic_Rank > 0 ? mem.ReadInt32(relPtr + off.Relic_Rank) : 0;
                             int rLvl = off.Relic_Level > 0 ? mem.ReadInt32(relPtr + off.Relic_Level) : 0;
-                            string rName = $"Relic#{rid}";
+                            string rName = "";
+                            string rLocKey = "";
                             int rRar = 0;
-                            if (off.Relic_Type > 0)
+
+                            ulong rtPtr = off.Relic_Type > 0 ? mem.ReadUInt64(relPtr + off.Relic_Type) : 0;
+                            if (rtPtr < 0x10000 && rTypeId > 0)
+                                staticRelicTypes.TryGetValue(rTypeId, out rtPtr);
+
+                            if (rtPtr >= 0x10000)
                             {
-                                ulong rtPtr = mem.ReadUInt64(relPtr + off.Relic_Type);
-                                if (rtPtr >= 0x10000)
+                                if (off.RelicType_Name > 0)
                                 {
-                                    if (off.RelicType_Name > 0)
+                                    ulong ltp = mem.ReadUInt64(rtPtr + off.RelicType_Name);
+                                    if (ltp >= 0x10000)
                                     {
-                                        ulong ltp = mem.ReadUInt64(rtPtr + off.RelicType_Name);
-                                        if (ltp >= 0x10000)
+                                        string defVal = mem.ReadManagedString(mem.ReadUInt64(ltp + off.SharedLTextKey_DefaultValue));
+                                        if (off.SharedLTextKey_Key > 0)
+                                            rLocKey = mem.ReadManagedString(mem.ReadUInt64(ltp + off.SharedLTextKey_Key));
+                                        if (!string.IsNullOrWhiteSpace(defVal)
+                                            && !System.Text.RegularExpressions.Regex.IsMatch(defVal.Trim(), @"^relic\s+\d+\s+name$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                                         {
-                                            string nm = mem.ReadManagedString(mem.ReadUInt64(ltp + off.SharedLTextKey_DefaultValue));
-                                            if (!string.IsNullOrWhiteSpace(nm)) rName = nm;
+                                            rName = defVal.Trim();
                                         }
                                     }
-                                    if (off.RelicType_Rarity > 0) rRar = mem.ReadInt32(rtPtr + off.RelicType_Rarity);
                                 }
+                                if (off.RelicType_Rarity > 0) rRar = mem.ReadInt32(rtPtr + off.RelicType_Rarity);
                             }
+
+                            if (!string.IsNullOrWhiteSpace(rLocKey)) neededRelicKeys.Add(rLocKey);
                             int eqHid = relicToHero.GetValueOrDefault(rid, 0);
-                            snap.Relics.Add(new LiveRelicEntry
+                            var entry = new LiveRelicEntry
                             {
                                 Id = rid,
-                                Name = rName,
+                                Name = !string.IsNullOrWhiteSpace(rName) ? rName : (rTypeId > 0 ? $"Relic (Type {rTypeId})" : $"Relic #{rid}"),
                                 Rarity = rRar,
                                 Rank = rRank,
                                 Level = rLvl,
                                 EquippedHeroId = eqHid,
                                 EquippedHeroName = eqHid > 0 ? heroNames.GetValueOrDefault(eqHid, "") : "",
-                            });
+                            };
+                            pendingRelics.Add((entry, rLocKey));
                         }
+
+                        if (staticLocalizationDictPtr >= 0x10000 && neededRelicKeys.Count > 0)
+                        {
+                            var locMap = mem.ReadDictionaryStringString(staticLocalizationDictPtr, neededRelicKeys);
+                            foreach (var (entry, locKey) in pendingRelics)
+                            {
+                                if (!string.IsNullOrEmpty(locKey) && locMap.TryGetValue(locKey, out string? localized) && !string.IsNullOrWhiteSpace(localized))
+                                    entry.Name = localized.Trim();
+                            }
+                        }
+
+                        foreach (var (entry, _) in pendingRelics)
+                            snap.Relics.Add(entry);
                     }
                 }
             }
@@ -3364,7 +3537,10 @@ public static class RaidLiveExtractor
                                             }
                                         }
                                         string rTxt = item.GearRarity switch { 5 => "Legendary", 4 => "Epic", 3 => "Rare", 2 => "Uncommon", _ => "Common" };
-                                        item.Label = $"{item.GearRank}★ {rTxt} {item.GearSet} {item.GearSlot}";
+                                        string setSlot = string.Equals(item.GearSet, item.GearSlot, StringComparison.OrdinalIgnoreCase)
+                                            ? $"{item.GearSet} Set {item.GearSlot}"
+                                            : $"{item.GearSet} {item.GearSlot}";
+                                        item.Label = $"{item.GearRank}★ {rTxt} {setSlot}";
                                     }
                                 }
                                 else if ((typeId == 3 || typeId == 4) && off.UserPrize_Heroes > 0 && off.HeroPrize_HeroTypeId > 0)
@@ -3472,6 +3648,11 @@ public static class RaidLiveExtractor
                             TrainingStartUtc = startDt,
                             HoursInSlot = hrs,
                         });
+                    }
+                    if (snap.SparringPitSlots.Count > 0)
+                    {
+                        snap.Village ??= new LiveVillageData();
+                        snap.Village.SparringPitLevel = Math.Max(snap.Village.SparringPitLevel, snap.SparringPitSlots.Max(sl => sl.Level));
                     }
                 }
             }

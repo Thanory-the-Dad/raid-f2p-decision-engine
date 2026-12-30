@@ -3,6 +3,8 @@
 
 import {
   GEM_EQ,
+  SACRED_FUSION_FLOOR,
+  formatTagLabel,
   SUMMON_RUSH_POINTS,
   CHAMP_CHASE_EV,
   POTION_TARGETS,
@@ -117,6 +119,7 @@ export function evaluateFusionReadiness(account, settings, liveCcFusions = null)
   const liveRkReady = Number(liveCcFusions?.relickeeper_sets_ready || 0);
   const effectiveBroadmaw = Math.max(Number(pb.broadmaw_ready || 0), liveBmReady);
   const effectiveRelickeeper = Math.max(Number(pb.relickeeper_ready || 0), liveRkReady);
+  const effectivePrismCrystals = Math.max(Number(pb.prism_crystals_banked || 0), Number(account.prism_crystals || 0));
   const portalCcPoints =
     (pb.leg_affinity || 0) * CHAMP_CHASE_EV.portal.leg_affinity +
     (pb.leg_void || 0) * CHAMP_CHASE_EV.portal.leg_void +
@@ -124,7 +127,7 @@ export function evaluateFusionReadiness(account, settings, liveCcFusions = null)
     (pb.epic_void || 0) * CHAMP_CHASE_EV.portal.epic_void +
     effectiveBroadmaw * CHAMP_CHASE_EV.portal.broadmaw +
     effectiveRelickeeper * CHAMP_CHASE_EV.portal.relickeeper +
-    (pb.prism_crystals_banked || 0) * CHAMP_CHASE_EV.portal.prism_crystal_avg;
+    effectivePrismCrystals * CHAMP_CHASE_EV.portal.prism_crystal_avg;
 
   // Estimate Champion Chase using Ancients + Voids + Mysteries on 2x + Portal Bank (keeping Sacreds for SR)
   const ccShardEv2x = Math.round(
@@ -178,13 +181,13 @@ export function evaluateFusionReadiness(account, settings, liveCcFusions = null)
       id: "sacreds_core",
       label: "Sacred Shards (Core SR)",
       current: account.shards_sacred || 0,
-      min: 6,
-      comfort: 8,
+      min: SACRED_FUSION_FLOOR,
+      comfort: SACRED_FUSION_FLOOR + 2,
       unit: "Sacreds",
-      delta: (account.shards_sacred || 0) - 6,
-      passed: (account.shards_sacred || 0) >= 6,
-      comfortable: (account.shards_sacred || 0) >= 8,
-      detail: "6–7 Sacreds clears standard 3,000–3,500 pt Summon Rush cleanly without draining Voids/Mysteries."
+      delta: (account.shards_sacred || 0) - SACRED_FUSION_FLOOR,
+      passed: (account.shards_sacred || 0) >= SACRED_FUSION_FLOOR,
+      comfortable: (account.shards_sacred || 0) >= SACRED_FUSION_FLOOR + 2,
+      detail: `${SACRED_FUSION_FLOOR} Sacreds (3,500 SR pts) clears standard Summon Rush cleanly without draining Voids/Mysteries.`
     },
     {
       id: "champ_chase",
@@ -313,8 +316,11 @@ export function normalizeEventEntry(ev) {
   } else if (low.includes("upgrade artifacts") || low.includes("gear enhancement") || low.includes("artifact enhancement")) {
     category = "GEAR_ENHANCE";
     if (low.startsWith("upgrade artifacts")) displayName = `Gear Enhancement Event (${rawName})`;
-  } else if ((low.includes("dragon") || low.includes("spider") || low.includes("fire knight") || low.includes("ice golem")) && (low.includes("tournament") || low.includes("turn attack") || low.includes("attack"))) {
+  } else if (/\bta\s+(dragon|spider|fire knight|ice golem)\b/i.test(low)
+    || ((low.includes("dragon") || low.includes("spider") || low.includes("fire knight") || low.includes("ice golem"))
+      && (low.includes("tournament") || low.includes("turn attack") || low.includes("attack")))) {
     category = "DT_TOURNEY";
+    if (/^\s*ta\s+/i.test(rawName)) displayName = `Turn Attack — ${rawName}`;
   } else if (low.includes("soul chase") || low.includes("soul rush") || low.includes("soulstone")) {
     category = "SOUL_EVENT";
   } else if (low.includes("champion training") || low.includes("hero training")) {
@@ -339,7 +345,7 @@ function extractDungeonFromEventName(name) {
   return { key: "dragon", label: "Dungeon" };
 }
 
-export function detectEventOverlaps(events, now, utc = null, settings = null) {
+export function detectEventOverlaps(events, now, utc = null, settings = null, readiness = null, account = null) {
   const nowMs = now.getTime();
   const in48hMs = nowMs + 48 * 3600 * 1000;
 
@@ -465,20 +471,31 @@ export function detectEventOverlaps(events, now, utc = null, settings = null) {
     });
   }
 
-  // 2. Active CT + GE zero-penalty window (clarify Silver vs Energy so zero conflict with Energy Sink!)
+  // 2. Active CT + GE zero-penalty window (reconcile Silver Hoard-Lock so zero contradiction!)
   if (activeCt.length > 0 || activeGe.length > 0) {
     const titles = [...activeCt, ...activeGe].map(e => `${e.name} (ends in ${formatDuration(e.msLeft)})`);
     const silverOnly = activeGe.length > 0 && activeCt.length === 0;
-    recommendations.push({
-      type: "ZERO_PENALTY_WINDOW",
-      severity: "info",
-      title: silverOnly
-        ? "Gear Enhancement Window Active (Silver Event — 0 Energy)"
-        : "Zero-Penalty Progression Window Active",
-      detail: silverOnly
-        ? `${titles.join(" • ")}. Uses Silver only (0 Energy) — roll approved keeper gear to +12/+16 for free milestones while your Energy continues to flow into your #1 sink below.`
-        : `${titles.join(" • ")}. Any approved progression rank-up or gear roll executed before close avoids the 30% off-event opportunity-cost penalty and picks up free early milestones.`
-    });
+    const silverM = Number(account?.silver_m ?? 999);
+    const silverHoardLock = Boolean(readiness?.hoardLock && silverM < 25);
+    if (silverOnly && silverHoardLock) {
+      recommendations.push({
+        type: "ZERO_PENALTY_WINDOW",
+        severity: "warn",
+        title: `Gear Enhancement Active — SILVER HOARD-LOCK (${silverM.toFixed(1)}M / 25M)`,
+        detail: `${titles.join(" • ")}. Rebuild Mode protects Silver below 25M: limit rolls to daily quest minimums (+4/+8 cleanses) and skip chasing full +16 Gear Enhancement milestones until 25M Silver is restored. (0 Energy needed.)`
+      });
+    } else {
+      recommendations.push({
+        type: "ZERO_PENALTY_WINDOW",
+        severity: "info",
+        title: silverOnly
+          ? "Gear Enhancement Window Active (Silver Event — 0 Energy)"
+          : "Zero-Penalty Progression Window Active",
+        detail: silverOnly
+          ? `${titles.join(" • ")}. Uses Silver only (0 Energy) — roll approved keeper gear to +12/+16 for free milestones while your Energy continues to flow into your #1 sink below.`
+          : `${titles.join(" • ")}. Any approved progression rank-up${silverHoardLock ? " (hold big +16 Silver rolls while below 25M Silver floor!)" : " or gear roll"} executed before close avoids the 30% off-event penalty and grabs free milestones.`
+      });
+    }
   }
 
   // 2b. Soul Chase / Soul Rush notice
@@ -705,7 +722,7 @@ export function getUnlockedModes(accountLevel = 60) {
   };
 }
 
-export function detectAccountStage(account, roster = [], settings = {}) {
+export function detectAccountStage(account, roster = [], settings = {}, liveVillage = null) {
   const override = settings?.account_stage_override || "auto";
   const level = Number(account?.account_level || 1);
   const sixStars = (roster || []).filter(c => Number(c.rank || 0) >= 6).length;
@@ -715,13 +732,15 @@ export function detectAccountStage(account, roster = [], settings = {}) {
   const stage20Known = dngKeys.some(k => stage20[k] === true) || Boolean(account?.stage20_configured) || dngKeys.some(k => Boolean(String(profDng[k] || "").trim()));
   const stage20Count = dngKeys.filter(k => Boolean(stage20[k]) || /(?:^|[^\d])(?:2[0-9]|hard)/i.test(String(profDng[k] || ""))).length;
   const dtHard = Number(account?.dt_hard_floor || 0);
+  const ghTotal = Number(liveVillage?.great_hall_total || 0);
 
+  // Multi-axis stage detection: Late/Endgame requires Account Level 60+ (max 130 Energy cap) + deep roster/GH!
   let detectedId = "mid";
   if (level < 40 || (sixStars === 0 && level < 55)) {
     detectedId = "starter";
   } else if (sixStars < 5 || level < 55) {
     detectedId = "early";
-  } else if ((dtHard >= 40 && sixStars >= 12) || (stage20Count >= 4 && sixStars >= 15)) {
+  } else if (level >= 60 && ((dtHard >= 50 && sixStars >= 15 && (ghTotal >= 60 || sixStars >= 22)) || (stage20Count >= 4 && sixStars >= 22))) {
     detectedId = "endgame";
   } else {
     detectedId = "mid";
@@ -1111,7 +1130,7 @@ function computeRoomEligibility(room, roster, isHard) {
   };
 }
 
-export function computeDoomTowerSummary(account, roster = []) {
+export function computeDoomTowerSummary(account, roster = [], liveFragmentBank = null) {
   const rot = account.dt_rotation || 1;
   const rotDef = DT_SECRET_ROOMS[rot] || DT_SECRET_ROOMS[1];
   const normFloor = Number(account.dt_norm_floor ?? 0);
@@ -1119,6 +1138,22 @@ export function computeDoomTowerSummary(account, roster = []) {
   const srState = account.doom_tower_secret_rooms || { normal_cleared: [], hard_cleared: [] };
   const normClearedSet = new Set(srState.normal_cleared || []);
   const hardClearedSet = new Set(srState.hard_cleared || []);
+
+  // Auto-detect Doom Tower Normal/Hard Secret Room fragment champion from Live Fragment Bank when blank
+  const normSrPool = ["archmage hellmut", "akoth the seared", "rian the conjurer", "dark kael", "thea the tomb angel", "taya"];
+  const hardSrPool = ["urost the soulcage", "gomlok skyhide", "vasal of the seal", "ba satha", "cromax moonblood", "varl the destroyer"];
+  const fragList = Array.isArray(liveFragmentBank) ? liveFragmentBank : [];
+  const findLiveSrChamp = (pool) => {
+    for (const nm of pool) {
+      const hit = fragList.find(f => String(f.name || "").toLowerCase().includes(nm) && Number(f.fragments || 0) > 0 && Number(f.fragments || 0) < 100);
+      if (hit) return { name: hit.name, fragments: Number(hit.fragments || 0) };
+    }
+    return null;
+  };
+  const liveNormSr = findLiveSrChamp(normSrPool);
+  const liveHardSr = findLiveSrChamp(hardSrPool);
+  const resolvedNormChamp = srState.normal_champ || (liveNormSr ? `${liveNormSr.name} (${liveNormSr.fragments}/100 live)` : "");
+  const resolvedHardChamp = srState.hard_champ || (liveHardSr ? `${liveHardSr.name} (${liveHardSr.fragments}/100 live)` : "");
 
   const normalRooms = rotDef.normal.map(r => ({
     ...r,
@@ -1162,6 +1197,10 @@ export function computeDoomTowerSummary(account, roster = []) {
     hardRemainingUnlocked,
     hardReadyNow,
     hardFragsThisCycle: hardCleared * 3,
+    liveNormSr,
+    liveHardSr,
+    resolvedNormChamp,
+    resolvedHardChamp,
     totalRemainingUnlocked: normRemainingUnlocked + hardRemainingUnlocked,
     normalFragChamp: srState.normal_frag_champ || "Normal Secret Room Epic",
     normalFrags: Number(srState.normal_frags || 0),
@@ -1753,7 +1792,7 @@ export function evaluateGrimForestDecks(db, account) {
     const used = new Set();
     const members = [];
     for (const sl of slots) {
-      let best = null, bestScore = -1e9;
+      let best = null, bestScore = -1e9, bestMatched = 0;
       for (const c of pool) {
         const k = norm(c.name);
         if (used.has(k)) continue;
@@ -1771,18 +1810,20 @@ export function evaluateGrimForestDecks(db, account) {
           if (tg.has(t)) { s += 20; matched++; }
         }
         if (sl.dpsOnly && (role === "attack" || tg.has("aoe_nuke") || tg.has("hp_burn") || tg.has("poison") || tg.has("enemy_max_hp"))) s += 8;
-        if (matched === 0) s -= 15;
-        if (s > bestScore) { bestScore = s; best = c; }
+        if (matched === 0) s -= 28;
+        if (s > bestScore) { bestScore = s; best = c; bestMatched = matched; }
       }
       if (best) {
         used.add(norm(best.name));
+        const isFiller = bestMatched === 0;
         members.push({
           name: best.name,
           rank: Number(best.rank || 0),
           level: Number(best.level || 0),
           rarity: best.rarity || "Epic",
           inVault: Boolean(best.in_vault),
-          roleLabel: sl.role,
+          isFiller,
+          roleLabel: isFiller ? `Slot Unfilled (Need ${sl.role}) — Best Available Filler` : sl.role,
           flags: buildFlags(best)
         });
       }
@@ -1893,6 +1934,7 @@ export function evaluateDoomTowerNextBosses(db, account, dt) {
       for (const slot of bossSpec.slots || []) {
         let best = null;
         let bestScore = -1e9;
+        let bestMatched = 0;
         for (const c of pool) {
           const k = norm(c.name);
           if (used.has(k)) continue;
@@ -1918,13 +1960,14 @@ export function evaluateDoomTowerNextBosses(db, account, dt) {
           }
           if (bossSpec.id === "scarab_king" && c.has_bloodshield) s += 16;
           if (slot.dpsOnly && (role === "attack" || tg.has("hp_burn") || tg.has("poison") || tg.has("enemy_max_hp") || tg.has("aoe_nuke"))) s += 8;
-          if (matched === 0) s -= 16;
+          if (matched === 0) s -= 26;
           if (softExclude.has(k)) s -= softPenalty;
 
-          if (s > bestScore) { bestScore = s; best = c; }
+          if (s > bestScore) { bestScore = s; best = c; bestMatched = matched; }
         }
         if (best) {
           used.add(norm(best.name));
+          const isFiller = bestMatched === 0;
           chosen.push({
             name: best.name,
             rarity: best.rarity || "Epic",
@@ -1932,7 +1975,8 @@ export function evaluateDoomTowerNextBosses(db, account, dt) {
             rank: Number(best.rank || 0),
             level: Number(best.level || 0),
             inVault: Boolean(best.in_vault),
-            roleLabel: slot.role,
+            isFiller,
+            roleLabel: isFiller ? `Slot Unfilled (Need ${slot.role}) — Best Available Filler` : slot.role,
             flags: memberFlags(best, bossSpec.id)
           });
         }
@@ -2515,16 +2559,27 @@ export function evaluateSpeedTuneGuard(roster = [], speedLocks = [], bookQueue =
     };
   });
 
-  // Pending UNM/Iron Twins Block Damage book gate (only shown when those champs are in the user's queue!)
+  // Pending UNM/Iron Twins Block Damage book gate — unified with live A3 cooldown readiness (same truth as UNM Template!)
   const demythaBk = (bookQueue || []).find(b => /demytha/i.test(b.champion || ""));
   const warcasterBk = (bookQueue || []).find(b => /warcaster/i.test(b.champion || ""));
-  const hasBlockDamageQueue = Boolean(demythaBk || warcasterBk);
-  const pendingBlockDamageBooks = Boolean((demythaBk && !demythaBk.done) || (warcasterBk && !warcasterBk.done));
+  const demythaLive = (roster || []).find(c => /demytha/i.test(c.name || ""));
+  const warcasterLive = (roster || []).find(c => /warcaster/i.test(c.name || ""));
+  const isChampA3Ready = (live, bk) => {
+    if (live && Number(live.books_total || 0) > 0) {
+      if (live.a3_cd_left !== undefined && live.a3_cd_left !== null) return Number(live.a3_cd_left) === 0;
+      return Number(live.cooldown_books_left || 0) === 0;
+    }
+    return Boolean(bk?.done);
+  };
+  const demythaReady = isChampA3Ready(demythaLive, demythaBk);
+  const warcasterReady = isChampA3Ready(warcasterLive, warcasterBk);
+  const hasBlockDamageQueue = Boolean(demythaBk || warcasterBk || (demythaLive && warcasterLive));
+  const pendingBlockDamageBooks = Boolean(hasBlockDamageQueue && (!demythaReady || !warcasterReady));
   const blockDamageGateNote = !hasBlockDamageQueue
     ? null
     : (pendingBlockDamageBooks
-        ? `HOLD Demytha/Warcaster UNM & Iron Twins speed re-gear until cooldown books land (${!demythaBk?.done ? "Demytha A3 pending" : "Demytha ready"} • ${!warcasterBk?.done ? "Warcaster A3 pending" : "Warcaster ready"}).`
-        : "Demytha & Warcaster cooldown books complete — ready to lock UNM 1-key & Iron Twins 13–15 Block Damage speeds!");
+        ? `HOLD Demytha/Warcaster UNM & Iron Twins speed re-gear until cooldown books land (${demythaReady ? "Demytha CD Ready ✓" : "Demytha A3 pending"} • ${warcasterReady ? "Warcaster CD Ready ✓" : "Warcaster A3 pending"}).`
+        : "Demytha & Warcaster cooldown books complete (CD Ready ✓) — ready to lock UNM 1-key & Iron Twins 13–15 Block Damage speeds!");
 
   // Borgoth Hard F50 shield-outrun speed gap detector
   const borgothWall = (accountWalls || []).find(w => /borgoth/i.test(w.name || ""));
@@ -2756,8 +2811,8 @@ export function evaluateMercyPullPlanner(account, utc, readiness) {
       action = "HOLD FOR 2× MYTHICAL ONLY (Skip Epic/Leg-only 2× baits)";
       badgeClass = "void";
     } else if (p.shard === "Sacred") {
-      action = p.owned < 7 ? `HOARD TO 7+ (${Math.max(0, 7 - p.owned)} needed for 3,500 SR Fusion floor)` : "READY FOR FUSION SUMMON RUSH (500 pts/shard)";
-      badgeClass = p.owned >= 7 ? "pass" : "warn";
+      action = p.owned < SACRED_FUSION_FLOOR ? `HOARD TO ${SACRED_FUSION_FLOOR}+ (${Math.max(0, SACRED_FUSION_FLOOR - p.owned)} needed for 3,500 SR Fusion floor)` : "READY FOR FUSION SUMMON RUSH (500 pts/shard)";
+      badgeClass = p.owned >= SACRED_FUSION_FLOOR ? "pass" : "warn";
     } else if (!readiness.hoardLock && p.isNext2x && p.owned >= 10) {
       action = `2× ${p.shard.toUpperCase()} UPCOMING (${next2xCountdown || "soon"})`;
       badgeClass = "pass";
@@ -3266,12 +3321,18 @@ export function evaluateMasterGatesAndBestTeams(db, account, accountStage, liveD
     return role === "attack" || tg.has("enemy_max_hp") || tg.has("aoe_nuke") || tg.has("aoe_hp_burn") || tg.has("hp_burn");
   };
 
-  const hydraChampScore = (c, uncoveredHeadIds) => {
+  const hydraChampScore = (c, uncoveredHeadIds, currentTeamTags = new Set()) => {
     const tg = getTags(c);
     const cn = normName(c.name);
     let s = (Number(c.rank || 0) >= 6 ? 25 : 0) + (c.masteries_done ? 6 : 0) + Math.min(6, Math.floor(getEquippedCount(c) * 0.7));
     for (const h of HYDRA_SIX_HEADS) {
-      if (uncoveredHeadIds.has(h.id) && champCoversHead(c, h)) {
+      if (!uncoveredHeadIds.has(h.id)) continue;
+      const reqAll = Array.isArray(h.requiredAllTags) ? h.requiredAllTags : [];
+      if (reqAll.length > 0) {
+        const missingReq = reqAll.filter(t => !currentTeamTags.has(t));
+        const coversMissing = missingReq.filter(t => tg.has(t)).length;
+        if (coversMissing > 0) s += (h.critical ? 28 : 20) * coversMissing;
+      } else if (champCoversHead(c, h)) {
         s += h.critical ? 24 : 16;
       }
     }
@@ -3286,20 +3347,32 @@ export function evaluateMasterGatesAndBestTeams(db, account, accountStage, liveD
     return s;
   };
 
-  // Greedy 6-champ composer on BUILT 6*s (enforcing >= 2 DPS rule!)
+  // Greedy 6-champ composer on BUILT 6*s (enforcing >= 2 DPS rule & full requiredAllTags coverage for Mischief!)
   const hydraTeam1 = [];
   const hydraUsedIds = new Set();
   const hydraUncovered = new Set(HYDRA_SIX_HEADS.map(h => h.id));
+  const hydraTeamTags = new Set();
+  const markHydraPicked = (champ) => {
+    for (const t of getTags(champ)) hydraTeamTags.add(t);
+    for (const h of HYDRA_SIX_HEADS) {
+      const reqAll = Array.isArray(h.requiredAllTags) ? h.requiredAllTags : [];
+      if (reqAll.length > 0) {
+        if (reqAll.every(t => hydraTeamTags.has(t))) hydraUncovered.delete(h.id);
+      } else if (champCoversHead(champ, h)) {
+        hydraUncovered.delete(h.id);
+      }
+    }
+  };
 
   // First reserve top 2 built DPS so we NEVER violate Post-Rebalance Digestion HP rule!
   const builtHydraDps = [...builtSix]
     .filter(isDpsChamp)
-    .sort((a, b) => hydraChampScore(b, hydraUncovered) - hydraChampScore(a, hydraUncovered));
+    .sort((a, b) => hydraChampScore(b, hydraUncovered, hydraTeamTags) - hydraChampScore(a, hydraUncovered, hydraTeamTags));
 
   for (const dps of builtHydraDps.slice(0, 2)) {
     hydraUsedIds.add(String(dps.champ_id || dps.name));
     const coveredHeads = HYDRA_SIX_HEADS.filter(h => champCoversHead(dps, h)).map(h => h.head.replace("Head of ", ""));
-    for (const h of HYDRA_SIX_HEADS) if (champCoversHead(dps, h)) hydraUncovered.delete(h.id);
+    markHydraPicked(dps);
     hydraTeam1.push({
       name: dps.name,
       role: "Primary Hydra DPS",
@@ -3312,15 +3385,15 @@ export function evaluateMasterGatesAndBestTeams(db, account, accountStage, liveD
     });
   }
 
-  // Fill remaining slots (up to 6 total) prioritizing missing Head counters + Revive/Speed
+  // Fill remaining slots (up to 6 total) prioritizing missing Head counters (including missing Hex on Mischief!) + Revive/Speed
   while (hydraTeam1.length < 6) {
     const next = builtSix
       .filter(c => !hydraUsedIds.has(String(c.champ_id || c.name)))
-      .sort((a, b) => hydraChampScore(b, hydraUncovered) - hydraChampScore(a, hydraUncovered))[0];
+      .sort((a, b) => hydraChampScore(b, hydraUncovered, hydraTeamTags) - hydraChampScore(a, hydraUncovered, hydraTeamTags))[0];
     if (!next) break;
     hydraUsedIds.add(String(next.champ_id || next.name));
     const coveredHeads = HYDRA_SIX_HEADS.filter(h => champCoversHead(next, h)).map(h => h.head.replace("Head of ", ""));
-    for (const h of HYDRA_SIX_HEADS) if (champCoversHead(next, h)) hydraUncovered.delete(h.id);
+    markHydraPicked(next);
     const tg = getTags(next);
     const roleLbl = tg.has("revive") ? "Reviver / Sustain"
       : tg.has("provoke") ? "Decay Provoker"
@@ -3821,7 +3894,9 @@ export function evaluateChampionBuildPriorities(db, account, accountStage, liveD
     const multEval = evaluateMultiplierStrength(c.multipliers || [], c.role);
 
     const totalScore = Math.max(0, Math.min(100, Math.round(gapScore + milestoneScore + bookScore + gearAndKitScore + multEval.score)));
-    const scoreBreakdownText = `Role Gap ${gapScore}/40 • Team Unlock ${milestoneScore}/18 • Books ${bookScore}/20 • Gear+Kit ${gearAndKitScore}/19 • Mult ${multEval.score}/3`;
+    const bookDisplayScore = Math.max(0, bookScore);
+    const bookPenaltyNote = bookScore < 0 ? ` (Book-Gated ${bookScore})` : "";
+    const scoreBreakdownText = `Role Gap ${gapScore}/40 • Team Unlock ${milestoneScore}/18 • Books ${bookDisplayScore}/20${bookPenaltyNote} • Gear+Kit ${gearAndKitScore}/19 • Mult ${multEval.score}/3`;
     const tieBreakNote = ov.pinned
       ? "Tie-break: Pinned #1 by user"
       : (lockedQueueRank < 999
@@ -4171,7 +4246,11 @@ export function evaluateActivityTop3Teams(db, account, teamComposer) {
 
       if (best) {
         used.add(norm(best.name));
-        picked.push(buildMemberCard(best, slot.role, bestMatched));
+        const matchedName = wantNames.has(norm(best.name));
+        const isFiller = bestMatched.length === 0 && !matchedName;
+        const card = buildMemberCard(best, isFiller ? `Slot Unfilled (Need ${slot.role}) — Best Available Filler` : slot.role, bestMatched);
+        card.isFiller = isFiller;
+        picked.push(card);
       }
     }
     return picked;
@@ -4230,7 +4309,16 @@ export function evaluateActivityTop3Teams(db, account, teamComposer) {
     { role: "Dec DEF / Weaken / Poison", tags: ["dec_def", "weaken", "poison", "dec_atk"], dpsOnly: true },
     { role: "Primary Nuker / Poisoner", tags: ["hp_burn", "poison", "aoe_nuke"], dpsOnly: true }
   ], new Set(), { preferBuiltWeight: 26, softExclude: new Set(["demytha", "warcaster", "maneater", "helicath"]) });
-  dlTeams.push(summarizeTeam("dl-2", "Team #2: Proven Killable Core (No Speed-Tune Lock)", "Zero-book-gate traditional squad — maximizes immediate NM 1-key & UNM 2-key damage right now.", "Killable UNM/NM", dl2));
+  const dl2CdLeft = dl2.reduce((s, m) => s + Number(m.cdBooksLeft || 0), 0);
+  dlTeams.push(summarizeTeam(
+    "dl-2",
+    "Team #2: Proven Killable Core (No Speed-Tune Lock)",
+    dl2CdLeft === 0
+      ? "Zero-book-gate traditional squad — maximizes immediate NM 1-key & UNM 2-key damage right now."
+      : `No speed-tune lock required — runs immediately while remaining cooldown books (${dl2CdLeft} CD) finish.`,
+    "Killable UNM/NM",
+    dl2
+  ));
 
   const dl3 = pickTeam([
     { role: "Speed / TM / Leech Lead", tags: ["tm_boost", "leech", "inc_spd", "aoe_dec_def"] },
@@ -4241,12 +4329,12 @@ export function evaluateActivityTop3Teams(db, account, teamComposer) {
   ], new Set(), { softExclude: toNameSet(dl2), softPenalty: 18 });
   dlTeams.push(summarizeTeam("dl-3", "Team #3: Leech / Reflect / Speed Variant", "Alternative affinity-friendly lineup using Leech + HP Burn / Ally Protect.", "Affinity Alt", dl3));
 
-  // 2. Hydra — STRICTLY NON-OVERLAPPING 3 TEAMS (Respects Raid's 1-Use-Per-Week Lock!)
+  // 2. Hydra — STRICTLY NON-OVERLAPPING 3 TEAMS (Respects Raid's 1-Use-Per-Week Lock & Hex+Block Buffs Mischief coverage!)
   const hydraSlots = [
     { role: "Primary Hydra DPS", tags: ["hp_burn", "aoe_nuke", "enemy_max_hp", "dec_spd"], dpsOnly: true },
-    { role: "Secondary Hydra DPS", tags: ["hp_burn", "aoe_nuke", "poison", "enemy_max_hp"], dpsOnly: true },
+    { role: "Mischief: Hex / Secondary DPS", tags: ["hex", "aoe_nuke", "hp_burn", "enemy_max_hp"], tagWeight: 28 },
     { role: "Decay Provoker", tags: ["provoke", "dec_atk"] },
-    { role: "Mischief: Block Buffs / Hex", tags: ["block_buffs", "hex"] },
+    { role: "Mischief: Block Buffs", tags: ["block_buffs", "buff_strip"], tagWeight: 28 },
     { role: "Torment: Cleanse / Veil", tags: ["cleanse", "veil", "block_debuffs"] },
     { role: "Reviver / Speed / Sustain", tags: ["revive", "heal", "inc_spd", "shield"] }
   ];
@@ -4735,27 +4823,36 @@ export function evaluateRosterBreadth(db, teamComposer = null) {
 export function evaluateTagAudit(db) {
   const all = [...(db.roster_champions || []), ...(db.build_candidates || [])];
   const byName = new Map();
+  const scoreCopy = (c) =>
+    Number(c.rank || 0) * 10000
+    + Number(c.level || 0) * 100
+    + Number(c.equipped_gear_count || 0) * 10
+    + (c.kit_tags?.length || 0);
   for (const c of all) {
     if (!c || !c.name) continue;
     const k = String(c.name).trim().toLowerCase();
     const prev = byName.get(k);
-    if (!prev || (c.kit_tags?.length || 0) > (prev.kit_tags?.length || 0)) byName.set(k, c);
+    if (!prev || scoreCopy(c) > scoreCopy(prev)) byName.set(k, c);
   }
   const rows = [...byName.values()]
     .filter(c => ["Rare", "Epic", "Legendary", "Mythical"].includes(c.rarity))
     .map(c => {
       const tags = Array.isArray(c.kit_tags) ? c.kit_tags : [];
+      const rank = Number(c.rank || 0);
+      const asc = Number(c.ascension || 0);
+      const maxGearSlots = Number(c.max_gear_slots || (asc >= 6 ? 9 : asc >= 5 ? 8 : rank >= 4 ? 7 : 6));
       return {
         name: c.name,
         rarity: c.rarity,
         role: c.role || "Unknown",
-        rank: Number(c.rank || 0),
+        rank,
         tagCount: tags.length,
         tags,
         multCount: (c.multipliers || []).length,
         multipliers: Array.isArray(c.multipliers) ? c.multipliers : [],
         rawSkillEffects: Array.isArray(c.raw_skill_effects) ? c.raw_skill_effects : [],
         equippedGear: Number(c.equipped_gear_count || 0),
+        maxGearSlots,
         missingTags: tags.length === 0
       };
     })
@@ -4850,7 +4947,7 @@ export function evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveC
     rescueShortfallM <= Math.max(25, Number(unm?.best_1key_m || 35))
   );
 
-  const nextKeyIn = liveCbKeys?.nextInText || "6h";
+  const nextKeyIn = liveCbKeys?.waitDuration || (liveCbKeys?.nextInText || "6h").replace(/^next in\s+/i, "");
 
   // Determine dynamic Demon Lord recommendation
   let dlMode = "standard"; // standard | hit_nm | finish_unm | finish_nm | rescue_key | spare_brutal | waiting_key | all_done
@@ -5070,7 +5167,7 @@ export function buildDailyPlan(db, nowInput = null) {
   const settings = db.settings;
 
   const utc = computeUtcSchedule(now, settings, account);
-  const accountStage = detectAccountStage(account, db.roster_champions || [], settings);
+  const accountStage = detectAccountStage(account, db.roster_champions || [], settings, db.live_village || null);
   const unlocked = accountStage.unlockedModes;
   const ccFusions = evaluateRepeatableCcFusions(account, db.live_cc_fusions);
   const readiness = evaluateFusionReadiness(account, settings, db.live_cc_fusions);
@@ -5084,7 +5181,7 @@ export function buildDailyPlan(db, nowInput = null) {
     }
     return base;
   })();
-  const overlaps = detectEventOverlaps(mergedEvents, now, utc, settings);
+  const overlaps = detectEventOverlaps(mergedEvents, now, utc, settings, readiness, account);
   const availMinutes = Number(settings.available_minutes || 90);
 
   // Determine Operating Mode (Stage 2)
@@ -5115,19 +5212,21 @@ export function buildDailyPlan(db, nowInput = null) {
 
   const dungeonMode = evaluateDungeonEfficiencyMode(operatingMode, readiness, account, settings);
   const energy = computeEnergyWaterfall(account, utc, operatingMode, overlaps, db.roster_champions, now, dungeonMode, accountStage);
-  const doomTower = computeDoomTowerSummary(account, db.roster_champions);
+  const doomTower = computeDoomTowerSummary(account, db.roster_champions, db.live_fragment_bank);
   const liveCbKeys = (() => {
     const rawFloat = account.cb_keys_float;
     const snapMs = account.snapshot_utc ? new Date(account.snapshot_utc).getTime() : NaN;
     if (rawFloat === undefined || rawFloat === null || isNaN(Number(rawFloat))) {
-      return { keys: Number(account.cb_keys_remaining ?? 0), nextInText: "" };
+      return { keys: Number(account.cb_keys_remaining ?? 0), nextInText: "", waitDuration: "", minsToCap: null };
     }
     const elapsedHrs = !isNaN(snapMs) ? Math.max(0, (now.getTime() - snapMs) / 3600000) : 0;
     const est = Math.min(2, Number(rawFloat) + elapsedHrs / 6);
     const keys = Math.floor(est);
-    if (keys >= 2) return { keys: 2, nextInText: "FULL" };
+    const minsToCap = Math.max(0, Math.round((2 - est) * 360));
+    if (keys >= 2) return { keys: 2, nextInText: "FULL", waitDuration: "FULL", minsToCap: 0 };
     const msToNext = Math.max(0, (1 - (est - keys)) * 6 * 3600000);
-    return { keys, nextInText: `next in ${formatDuration(msToNext)}` };
+    const dur = formatDuration(msToNext);
+    return { keys, nextInText: `next in ${dur}`, waitDuration: dur, minsToCap };
   })();
   const blockerReports = (db.progression_blockers || []).map(b => ({
     blocker: b,
@@ -5217,11 +5316,144 @@ export function buildDailyPlan(db, nowInput = null) {
     });
   }
   const hasLiveBastionTelemetry = Boolean(db.live_village || db.live_market || db.live_sparring_pit);
+
+  // Bastion Sweep vs. Energy Cap Countdown — tells you WHICH resources cap/trigger BEFORE Energy caps
+  // and gives a unified action bundle to run when draining Energy against cap!
+  const energyMinsToCap = energy.isOvercapped ? 0 : Math.max(0, Number(energy.minutesToCap || 0));
+  const capTimeline = [];
+
+  if (db.live_village && Number(db.live_village.gem_mine_level || 0) > 0) {
+    const gmLv = Number(db.live_village.gem_mine_level);
+    const gmCap = gmLv >= 3 ? 15 : gmLv === 2 ? 10 : 5;
+    const gmProd = Number(db.live_village.produced_gems || 0);
+    const minsPerGem = gmLv >= 3 ? 96 : gmLv === 2 ? 144 : 288; // Lv3: 15 gems/24h = 96m/gem
+    const minsToFull = Math.max(0, Math.round((gmCap - gmProd) * minsPerGem));
+    capTimeline.push({
+      id: "gem_mine",
+      icon: "💎",
+      label: `Gem Mine (${gmProd}/${gmCap} Gems)`,
+      minsUntilCap: minsToFull,
+      timeText: minsToFull === 0 ? "CAPPED NOW!" : formatDuration(minsToFull * 60000),
+      beforeEnergyCap: minsToFull <= energyMinsToCap,
+      action: minsToFull === 0 ? "Collect Gem Mine immediately (production paused!)" : "Collect Gem Mine gems before they hit 15/15 cap"
+    });
+  }
+
+  if (shopsAdvisor.market?.synced && shopsAdvisor.market.ancientsLeft > 0) {
+    const nextRefMs = db.live_market?.next_free_refresh_utc
+      ? Math.max(0, new Date(db.live_market.next_free_refresh_utc).getTime() - now.getTime())
+      : (shopsAdvisor.market.refreshReady ? 0 : null);
+    if (nextRefMs !== null) {
+      const minsToRef = Math.round(nextRefMs / 60000);
+      capTimeline.push({
+        id: "market_refresh",
+        icon: "🛒",
+        label: `Marketplace Refresh (${shopsAdvisor.market.ancientsLeft}/5 Ancients left)`,
+        minsUntilCap: minsToRef,
+        timeText: minsToRef === 0 ? "READY NOW!" : formatDuration(nextRefMs),
+        beforeEnergyCap: minsToRef <= energyMinsToCap,
+        action: "Open Marketplace to trigger free hourly refresh & grab Ancient/Mystery Shards"
+      });
+    }
+  }
+
+  if (sparringPitAdvisor.synced) {
+    if (sparringPitAdvisor.attentionSlots > 0) {
+      capTimeline.push({
+        id: "sparring_pit",
+        icon: "⚔️",
+        label: `Sparring Pit (${sparringPitAdvisor.attentionSlots} empty/maxed)`,
+        minsUntilCap: 0,
+        timeText: "ACTION NOW!",
+        beforeEnergyCap: true,
+        action: sparringPitAdvisor.attentionSummary || "Swap out maxed/empty Sparring Pit slots"
+      });
+    } else if (sparringPitAdvisor.slots.length > 0) {
+      // Estimate soonest active slot check-in (~12h on Lv3, ~16h on Lv2, ~20h on Lv1)
+      const activeHours = sparringPitAdvisor.slots
+        .filter(s => s.level > 0 && !s.is_empty && !s.at_max_level)
+        .map(s => {
+          const targetHrs = s.level >= 3 ? 12 : s.level === 2 ? 16 : 20;
+          return Math.max(0, Math.round((targetHrs - Number(s.hours_in_slot || 0)) * 60));
+        });
+      if (activeHours.length > 0) {
+        const soonestPitMins = Math.min(...activeHours);
+        capTimeline.push({
+          id: "sparring_pit_check",
+          icon: "⚔️",
+          label: "Sparring Pit Level-Up Tap",
+          minsUntilCap: soonestPitMins,
+          timeText: soonestPitMins === 0 ? "CHECK NOW" : formatDuration(soonestPitMins * 60000),
+          beforeEnergyCap: soonestPitMins <= energyMinsToCap,
+          action: "Tap ready Sparring Pit champs so passive XP doesn't stall between levels"
+        });
+      }
+    }
+  }
+
+  if (liveCbKeys?.minsToCap !== null && liveCbKeys?.minsToCap !== undefined && !liveDynamics.clanBoss.bothTopLocked) {
+    capTimeline.push({
+      id: "cb_keys",
+      icon: "🐉",
+      label: `Demon Lord CB Keys (${liveCbKeys.keys}/2)`,
+      minsUntilCap: liveCbKeys.minsToCap,
+      timeText: liveCbKeys.minsToCap === 0 ? "CAPPED (2/2)!" : formatDuration(liveCbKeys.minsToCap * 60000),
+      beforeEnergyCap: liveCbKeys.minsToCap <= energyMinsToCap,
+      action: "Spend a Demon Lord key so 6h key regen never stalls at 2/2"
+    });
+  }
+
+  if (account.arena_tokens !== undefined && account.arena_tokens !== null) {
+    const arTok = Number(account.arena_tokens || 0);
+    const minsToArenaCap = Math.max(0, (10 - arTok) * 60);
+    capTimeline.push({
+      id: "classic_arena",
+      icon: "🛡️",
+      label: `Classic Arena Tokens (${arTok}/10)`,
+      minsUntilCap: minsToArenaCap,
+      timeText: minsToArenaCap === 0 ? "CAPPED (10/10)!" : formatDuration(minsToArenaCap * 60000),
+      beforeEnergyCap: minsToArenaCap <= energyMinsToCap,
+      action: "Burn 2–3 quick Classic Arena tokens to keep 1/hr regen & Great Hall medals flowing"
+    });
+  }
+
+  const minsToDailyReset = Math.max(0, Math.round((utc.msToDailyReset || 0) / 60000));
+  const hasUnspentDailyKeys =
+    (unlocked.doomTower && !account.dt_gold_ceiling?.active && Number(account.dt_gold_keys_today || 0) > 0)
+    || (unlocked.doomTower && Number(account.dt_silver_keys_today || 0) > 0)
+    || (unlocked.factionWars && Number(account.fw_keys_total || 0) > 0)
+    || (unlocked.ironTwins && Number(account.iron_twins_keys || 0) > 0);
+  if (hasUnspentDailyKeys) {
+    capTimeline.push({
+      id: "daily_reset",
+      icon: "⏰",
+      label: "Daily 00:00 UTC Key Reset",
+      minsUntilCap: minsToDailyReset,
+      timeText: formatDuration(utc.msToDailyReset),
+      beforeEnergyCap: minsToDailyReset <= energyMinsToCap,
+      action: "Spend remaining daily keys (DT / FW / Iron Twins) before 00:00 UTC vanish"
+    });
+  }
+
+  capTimeline.sort((a, b) => a.minsUntilCap - b.minsUntilCap);
+  const capsBeforeEnergy = capTimeline.filter(x => x.beforeEnergyCap);
+  const soonestBeforeEnergy = capsBeforeEnergy[0] || null;
+  const energyCapBundle = [
+    `Drain Energy into ${energy.runPlan?.stage || "your #1 Energy Sink"} (${energy.isOvercapped ? "OVERCAP NOW!" : `caps in ${energy.timeToCapText}`})`,
+    ...capsBeforeEnergy.slice(0, 4).map(x => `${x.label} (${x.timeText}) — ${x.action}`)
+  ];
+
   const bastionSweep = {
     synced: hasLiveBastionTelemetry,
-    needsAction: bastionItems.length > 0,
+    needsAction: bastionItems.length > 0 || capsBeforeEnergy.length > 0,
     count: bastionItems.length,
-    items: bastionItems
+    items: bastionItems,
+    energyMinsToCap,
+    energyCapText: energy.isOvercapped ? "OVERCAP NOW!" : energy.timeToCapText,
+    capTimeline,
+    capsBeforeEnergy,
+    soonestBeforeEnergy,
+    energyCapBundle
   };
 
   // Critical Alerts (Stage 1 Time-Decay + Trap Guards + Speed-Tune Drift + Arbiter Mission Holds + Live Boss, Village, Soul Merchant & Quest Dynamics)
@@ -5278,14 +5510,27 @@ export function buildDailyPlan(db, nowInput = null) {
   }
 
   // Auto-detected Progress Mission Holds (Arbiter / Ramantu / Marius non-retroactive traps)
+  const isRawMissionKey = (s) => !s || /^\d+\s+quest\s+(?:description|name)$/i.test(String(s).trim());
   for (const m of (db.live_missions || [])) {
     if (m.completed) continue;
-    const txt = `${m.name || ""} ${m.description || ""}`;
+    const cleanName = isRawMissionKey(m.name) ? "" : String(m.name).trim();
+    const cleanDesc = isRawMissionKey(m.description) ? "" : String(m.description).trim();
+    const label = cleanName || cleanDesc;
+    if (!label) continue;
+    const txt = `${cleanName} ${cleanDesc}`;
     if (/ascend.*(?:6|six)|great hall.*(?:level|lvl)\s*(?:7|8|9|10)|fuse\s+(?:relickeeper|justiciar|rhazin)/i.test(txt)) {
+      let col = Number(m.collected || 0);
+      let req = Number(m.required || 0);
+      const ghMatch = txt.match(/great hall.*(?:level|lvl)\s*(\d+)/i);
+      if (ghMatch && req === 0) {
+        req = Number(ghMatch[1]);
+        col = Number(db.live_village?.great_hall_max_stat || 0);
+      }
+      const progTxt = req > 0 ? ` (${col}/${req})` : "";
       criticalAlerts.push({
         severity: "info",
-        title: `LIVE PROGRESS MISSION HOLD: ${m.name}`,
-        detail: `${m.description || m.name} (${m.collected}/${m.required}) — avoid wasting this non-retroactive upgrade until this mission is active/complete!`
+        title: `LIVE PROGRESS MISSION HOLD: ${label}`,
+        detail: `${cleanDesc && cleanDesc !== cleanName ? `${cleanDesc}${progTxt}` : `${label}${progTxt}`} — avoid wasting this non-retroactive upgrade until this mission is active/complete!`
       });
     }
   }
@@ -5303,7 +5548,7 @@ export function buildDailyPlan(db, nowInput = null) {
     .replace(/\s*(?:of|\/)\s*\{\d+(?::[^}]+)?\}/gi, "")
     .replace(/\{\d+(?::[^}]+)?\}\s*/g, "")
     .replace(/\((?:type|quantity|grade|level|rank|count|rarity|affinity|stage|boss)\)/gi, "")
-    .replace(/\bto\s+(?:grade|level)\s*$/i, "up")
+    .replace(/\bto\s+(?:grade|level)\s*$/i, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 
@@ -5495,7 +5740,7 @@ export function buildDailyPlan(db, nowInput = null) {
       id: "task-demon-lord",
       title: (() => {
         const cb = liveDynamics.clanBoss;
-        const waitTxt = liveCbKeys?.nextInText || "6h";
+        const waitTxt = liveCbKeys?.waitDuration || (liveCbKeys?.nextInText || "6h").replace(/^next in\s+/i, "");
         if (cb.dlMode === "all_done") return "Demon Lord Top Chests LOCKED Today ✓ (UNM & NM Done)";
         if (cb.dlMode === "waiting_key") {
           if (cb.unmLocked && !cb.nmLocked) return `Demon Lord: UNM ✓ — Wait ${waitTxt} for Nightmare Key`;
@@ -5517,7 +5762,7 @@ export function buildDailyPlan(db, nowInput = null) {
       gemEqValue: liveDynamics.clanBoss.dlMode === "all_done" ? 10 : (liveDynamics.clanBoss.dlMode === "waiting_key" ? 20 : (liveDynamics.clanBoss.dlMode === "spare_brutal" ? 115 : 520)),
       resetLabel: liveDynamics.clanBoss.dlMode === "all_done"
         ? "Top chests secured ✓"
-        : (liveDynamics.clanBoss.dlMode === "waiting_key" ? `Next key in ${liveCbKeys?.nextInText || "6h"}` : `Resets in ${formatDuration(utc.msToCbReset)}`),
+        : (liveDynamics.clanBoss.dlMode === "waiting_key" ? `Next key in ${liveCbKeys?.waitDuration || (liveCbKeys?.nextInText || "6h").replace(/^next in\s+/i, "")}` : `Resets in ${formatDuration(utc.msToCbReset)}`),
       reason: liveDynamics.clanBoss.dlSummary || "Highest shard & tome return per minute in the game (~11.86 Sacreds & ~12.76 Voids/mo)."
     },
     {

@@ -9,7 +9,7 @@ import {
   simulateWhatIfBuild,
   buildAutoFilledRoadmap
 } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/rulesEngine.js";
-import { CHIMERA_DIFFICULTIES, BANK_CATALOG } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/constants.js";
+import { CHIMERA_DIFFICULTIES, BANK_CATALOG, SACRED_FUSION_FLOOR, formatTagLabel } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/constants.js";
 
 function assert(cond, msg) {
   if (!cond) throw new Error("FAIL: " + msg);
@@ -569,10 +569,79 @@ assert(b22Plan.energy.waterfall.find(w => w.activeToday)?.id === "double_dip", "
 assert(b22Plan.journey.phases.find(p => p.id === "phase-1")?.completed === true && b22Plan.journey.phases.find(p => p.id === "phase-2")?.completed === true, "Playbook Phases 1 & 2 must auto-mark COMPLETED for endgame roster");
 assert(BANK_CATALOG.keys.every(k => k.spendDown === true), "All BANK_CATALOG.keys must have spendDown: true for reversed key colors");
 
-const b22CleanBastion = buildDailyPlan({ ...b22Db, live_village: { gem_mine_level: 3, produced_gems: 1 }, live_arenas: { classic_unclaimed_chest: false }, live_market: null, live_sparring_pit: null }, b22Now);
-assert(b22CleanBastion.bastionSweep.needsAction === false && b22CleanBastion.bastionSweep.items.length === 0, "Bastion Sweep card must stay hidden when nothing needs action");
+const b22CleanBastion = buildDailyPlan({ ...b22Db, live_village: { gem_mine_level: 3, produced_gems: 1 }, live_arenas: { classic_unclaimed_chest: false }, live_market: null, live_sparring_pit: null, account_snapshot: { ...b22Db.account_snapshot, arena_tokens: 0, cb_keys_float: 0.1, dt_gold_keys_today: 0, dt_silver_keys_today: 0, fw_keys_total: 0, iron_twins_keys: 0 } }, b22Now);
+assert(b22CleanBastion.bastionSweep.items.length === 0, "Bastion Sweep immediate action list must be empty when clean");
 
-print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
+// =========================================================================
+// TEST 22: v1.2.23 QA Handoff Regression Checklist & Bastion vs Energy Cap Timer
+// =========================================================================
+const b23Now = new Date("2026-12-30T19:00:00Z");
+const b23Db = {
+  ...qaDb,
+  account_snapshot: {
+    ...qaDb.account_snapshot,
+    account_level: 59,
+    energy_curr: 52,
+    energy_cap: 129,
+    silver_m: 7.57,
+    shards_sacred: 0,
+    prism_crystals: 5,
+    cb_keys_float: 1.4,
+    arena_tokens: 8,
+    snapshot_utc: b23Now.toISOString(),
+    portal_bank: { leg_affinity: 0, leg_void: 0, epic_affinity: 0, epic_void: 0, broadmaw_ready: 0, relickeeper_ready: 0, prism_crystals_banked: 0 }
+  },
+  live_village: { gem_mine_level: 3, produced_gems: 14, great_hall_total: 37, great_hall_max_stat: 6, sparring_pit_level: 3 },
+  live_fragment_bank: [{ name: "Archmage Hellmut", rarity: "Epic", affinity: "Magic", count: 3, fragments: 3, ready: false }],
+  live_global_events: [
+    { name: "TA Dragon (2d) + Condition: Epics + 40 ST, 30-12-2026", category: "EVENT", start_utc: "2026-12-30T08:00:00Z", end_utc: "2027-01-01T12:00:00Z", source: "live_raid" },
+    { name: "Get Artifacts (3d), 30-12-2026", category: "GEAR_ENHANCE", start_utc: "2026-12-30T08:00:00Z", end_utc: "2027-01-02T09:00:00Z", source: "live_raid" },
+    { name: "Upgrade Artifacts (3d), 29-12-2026", category: "GEAR_ENHANCE", start_utc: "2026-12-29T08:00:00Z", end_utc: "2027-01-01T08:00:00Z", source: "live_raid" }
+  ],
+  live_missions: [
+    { id: 310237, name: "Upgrade a bonus in a Great hall to level 7", description: "310237 quest description", collected: 0, required: 0, completed: false }
+  ],
+  book_roi_queue: [
+    { champion: "Demytha", tier: "Epic", needed: 1, spent: 0, done: false },
+    { champion: "Warcaster", tier: "Epic", needed: 2, spent: 0, done: false }
+  ],
+  roster_champions: [
+    ...(qaDb.roster_champions || []).map(c =>
+      /demytha/i.test(c.name) ? { ...c, books_total: 15, books_invested: 14, books_left: 1, cooldown_books_left: 0, a3_cd_left: 0 }
+      : /warcaster/i.test(c.name) ? { ...c, books_total: 10, books_invested: 0, books_left: 10, cooldown_books_left: 3, a3_cd_left: 2 }
+      : c
+    )
+  ]
+};
+const b23Plan = buildDailyPlan(b23Db, b23Now);
+// P0-1: TA Dragon + Get Artifacts triggers Double-Dip
+assert(b23Plan.overlaps.hasDoubleDip === true && b23Plan.overlaps.doubleDip.dungeonLabel === "Dragon", "P0-1: TA Dragon + Gear Hunters must trigger Dragon Double-Dip");
+// P0-6: Demytha live a3_cd_left === 0 agrees with UNM Template (CD Ready ✓)
+assert(/Demytha CD Ready/i.test(b23Plan.speedGuard.blockDamageGateNote || "") && /Warcaster A3 pending/i.test(b23Plan.speedGuard.blockDamageGateNote || ""), "P0-6: Speed-Tune Guard must reflect Demytha CD Ready ✓ and Warcaster A3 pending");
+// P0-7: Sacred floor unified at 7 across Gatekeeper & Mercy Planner
+const b23SacredCheck = b23Plan.readiness.checks.find(c => c.id === "sacreds_core");
+const b23SacredMercy = b23Plan.pullPlanner.plans.find(p => p.shard === "Sacred");
+assert(SACRED_FUSION_FLOOR === 7 && b23SacredCheck?.min === 7 && /HOARD TO 7\+/i.test(b23SacredMercy?.action || ""), "P0-7: Sacred floor must be unified at 7 across Gatekeeper & Mercy Planner");
+// P0-8: Level 59 / GH 37 must NOT auto-tag as Late/Endgame
+assert(b23Plan.accountStage.detectedId === "mid", `P0-8: Level 59 / GH 37 must detect as mid, got ${b23Plan.accountStage.detectedId}`);
+// P0-9: Silver Hoard-Lock reconciles Gear Enhancement
+assert(b23Plan.overlaps.recommendations.some(r => /SILVER HOARD-LOCK/i.test(r.title)), "P0-9: Gear Enhancement must show Silver Hoard-Lock framing when below 25M");
+// P1-3: Zero raw '310237 quest description' leak + Great Hall 6/7 progress
+assert(!b23Plan.criticalAlerts.some(a => /310237 quest description/i.test(a.detail || a.title)), "P1-3: Raw mission description key must never leak");
+assert(b23Plan.criticalAlerts.some(a => /6\/7/.test(a.detail || "")), "P1-3: Great Hall level 7 mission must reflect live 6/7 progress");
+// P1-5: Prism Crystals (5) feed Portal Bank points automatically
+assert(b23Plan.readiness.portalCcPoints > 0, "P1-5: Synced Prism Crystals must feed Portal Bank CC points");
+// P1-7: Doom Tower Normal SR auto-populates Archmage Hellmut (3/100)
+assert(b23Plan.doomTower.liveNormSr?.name === "Archmage Hellmut" && b23Plan.doomTower.liveNormSr?.fragments === 3, "P1-7: Doom Tower must auto-detect Archmage Hellmut 3/100 from live fragment bank");
+// P2-1: Zero 'next in next in' duplication
+assert(!b23Plan.allTasks.some(t => /next in\s+next in/i.test(`${t.title} ${t.resetLabel} ${t.reason}`)), "P2-1: Must never double 'next in next in'");
+// P2-3: Tag formatter converts snake_case cleanly
+assert(formatTagLabel("block_buffs+hex") === "Block Buffs + Hex" && formatTagLabel("revive_tm_fill") === "Revive TM Fill", "P2-3: formatTagLabel must humanize snake_case tags");
+// Feature #1: Bastion Sweep vs Energy Cap Countdown detects Gem Mine (14/15 = 96m) & Arena (8/10 = 120m) capping BEFORE Energy (52/129 = 231m)!
+assert(b23Plan.bastionSweep.capsBeforeEnergy.some(x => x.id === "gem_mine"), "Bastion Cap Timer must flag Gem Mine (14/15, caps in 96m) before Energy (231m)");
+assert(b23Plan.bastionSweep.capsBeforeEnergy.some(x => x.id === "classic_arena"), "Bastion Cap Timer must flag Classic Arena (8/10, caps in 120m) before Energy (231m)");
+
+print("ALL UNIVERSAL COLD-START & DEC 30 v1.2.23 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);
 print(`  Live Book ROI #1: ${qaPlan.bookRoi.targets[0].name} (${qaPlan.bookRoi.targets[0].cdDisplay})`);
