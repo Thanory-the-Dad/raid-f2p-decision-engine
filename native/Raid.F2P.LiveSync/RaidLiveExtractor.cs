@@ -303,6 +303,35 @@ public sealed class RaidMetadataOffsets
     public ulong GlobalRatingDateCondition_Start { get; init; }
     public ulong GlobalRatingDateCondition_End { get; init; }
 
+    // Marketplace (MagicShop), Tag Bazaar (Arena3x3Shop), & Sparring Pit (Academy.TrainingCamp)
+    public ulong UserWrapper_MagicShop { get; init; }
+    public ulong MagicShopWrapper_MagicShopData { get; init; }
+    public ulong UserMagicShopData_Items { get; init; }
+    public ulong UserMagicShopData_PurchasedItems { get; init; }
+    public ulong UserMagicShopData_LastRefreshTime { get; init; }
+    public ulong UserMagicShopData_SlotCount { get; init; }
+    public ulong UserMagicShopData_AncientShardPurchaseCount { get; init; }
+    public ulong MagicShopItem_Id { get; init; }
+    public ulong MagicShopItem_TypeId { get; init; }
+    public ulong MagicShopItem_Prize { get; init; }
+    public ulong MagicShopItem_Price { get; init; }
+    public ulong HeroPrize_HeroTypeId { get; init; }
+    public ulong Artifact_KindId { get; init; }
+    public ulong Artifact_RarityId { get; init; }
+    public ulong UserArena3x3Data_BoughtItems { get; init; }
+    public ulong UserArena3x3ShopItemData_ItemId { get; init; }
+    public ulong UserArena3x3ShopItemData_PurchasesCount { get; init; }
+    public ulong UserArena3x3ShopItemData_LastPurchaseTime { get; init; }
+    public ulong UserWrapper_Academy { get; init; }
+    public ulong AcademyWrapper_TrainingCamp { get; init; }
+    public ulong TrainingCampWrapper_TrainingCampData { get; init; }
+    public ulong UserTrainingCampData_Slots { get; init; }
+    public ulong TrainingCampSlotInfo_Index { get; init; }
+    public ulong TrainingCampSlotInfo_Level { get; init; }
+    public ulong TrainingCampSlotInfo_HeroId { get; init; }
+    public ulong TrainingCampSlotInfo_TrainingStartTime { get; init; }
+    public ulong TrainingCampSlotInfo_IsAutoLevelUp { get; init; }
+
     public static RaidMetadataOffsets Resolve(string gameAssemblyPath, string metadataPath)
     {
         var loader = new Il2CppToolkit.Model.Loader();
@@ -641,6 +670,34 @@ public sealed class RaidMetadataOffsets
             GlobalEvent_DateCondition = TryFieldOffset("SharedModel.Meta.GlobalEvents.Entities.GlobalEvent", "DateCondition"),
             GlobalRatingDateCondition_Start = TryFieldOffset("Plarium.GS.Model.Modules.GlobalRatings.Entities.GlobalRatingDateCondition", "Start"),
             GlobalRatingDateCondition_End = TryFieldOffset("Plarium.GS.Model.Modules.GlobalRatings.Entities.GlobalRatingDateCondition", "End"),
+
+            UserWrapper_MagicShop = TryFieldOffset("Client.Model.Guard.UserWrapper", "MagicShop"),
+            MagicShopWrapper_MagicShopData = TryFieldOffset("Client.Model.Gameplay.MagicShop.MagicShopWrapper", "MagicShopData"),
+            UserMagicShopData_Items = TryFieldOffset("SharedModel.Meta.MagicShop.UserMagicShopData", "Items"),
+            UserMagicShopData_PurchasedItems = TryFieldOffset("SharedModel.Meta.MagicShop.UserMagicShopData", "PurchasedItems"),
+            UserMagicShopData_LastRefreshTime = TryFieldOffset("SharedModel.Meta.MagicShop.UserMagicShopData", "LastRefreshTime"),
+            UserMagicShopData_SlotCount = TryFieldOffset("SharedModel.Meta.MagicShop.UserMagicShopData", "SlotCount"),
+            UserMagicShopData_AncientShardPurchaseCount = TryFieldOffset("SharedModel.Meta.MagicShop.UserMagicShopData", "AncientShardPurchaseCount"),
+            MagicShopItem_Id = TryFieldOffset("SharedModel.Meta.MagicShop.MagicShopItem", "Id"),
+            MagicShopItem_TypeId = TryFieldOffset("SharedModel.Meta.MagicShop.MagicShopItem", "TypeId"),
+            MagicShopItem_Prize = TryFieldOffset("SharedModel.Meta.MagicShop.MagicShopItem", "Prize"),
+            MagicShopItem_Price = TryFieldOffset("SharedModel.Meta.MagicShop.MagicShopItem", "Price"),
+            HeroPrize_HeroTypeId = TryFieldOffset("SharedModel.Meta.UserPrizes.HeroPrize", "HeroTypeId"),
+            Artifact_KindId = TryFieldOffset("SharedModel.Meta.Artifacts.Artifact", "_kindId"),
+            Artifact_RarityId = TryFieldOffset("SharedModel.Meta.Artifacts.Artifact", "_rarityId"),
+            UserArena3x3Data_BoughtItems = TryFieldOffset("SharedModel.Meta.Battle.Arena3x3.UserArena3X3Data", "BoughtItems"),
+            UserArena3x3ShopItemData_ItemId = TryFieldOffset("SharedModel.Meta.Battle.Arena3x3.UserArena3x3ShopItemData", "ItemId"),
+            UserArena3x3ShopItemData_PurchasesCount = TryFieldOffset("SharedModel.Meta.Battle.Arena3x3.UserArena3x3ShopItemData", "PurchasesCount"),
+            UserArena3x3ShopItemData_LastPurchaseTime = TryFieldOffset("SharedModel.Meta.Battle.Arena3x3.UserArena3x3ShopItemData", "LastPurchaseTime"),
+            UserWrapper_Academy = TryFieldOffset("Client.Model.Guard.UserWrapper", "Academy"),
+            AcademyWrapper_TrainingCamp = TryFieldOffset("Client.Model.Gameplay.Academy.AcademyWrapper", "TrainingCamp"),
+            TrainingCampWrapper_TrainingCampData = TryFieldOffset("Client.Model.Gameplay.Academy.TrainingCamp.TrainingCampWrapper", "TrainingCampData"),
+            UserTrainingCampData_Slots = TryFieldOffset("SharedModel.Meta.TrainingCamp.UserTrainingCampData", "Slots"),
+            TrainingCampSlotInfo_Index = TryFieldOffset("SharedModel.Meta.TrainingCamp.TrainingCampSlotInfo", "Index"),
+            TrainingCampSlotInfo_Level = TryFieldOffset("SharedModel.Meta.TrainingCamp.TrainingCampSlotInfo", "Level"),
+            TrainingCampSlotInfo_HeroId = TryFieldOffset("SharedModel.Meta.TrainingCamp.TrainingCampSlotInfo", "HeroId"),
+            TrainingCampSlotInfo_TrainingStartTime = TryFieldOffset("SharedModel.Meta.TrainingCamp.TrainingCampSlotInfo", "TrainingStartTime"),
+            TrainingCampSlotInfo_IsAutoLevelUp = TryFieldOffset("SharedModel.Meta.TrainingCamp.TrainingCampSlotInfo", "IsAutoLevelUp"),
         };
     }
 }
@@ -862,6 +919,52 @@ public sealed class LiveEndgameProgress
     public List<string> AbyssLockedChampions { get; set; } = new();
 }
 
+public sealed class LiveMarketItem
+{
+    public int Id { get; set; }
+    public string Kind { get; set; } = "artifact"; // artifact | mystery_shard | ancient_shard | common_hero | uncommon_hero
+    public int SilverPrice { get; set; }
+    public bool Bought { get; set; }
+    public string Label { get; set; } = "";
+    public int GearRank { get; set; }
+    public int GearRarity { get; set; }
+    public string GearSlot { get; set; } = "";
+    public string GearSet { get; set; } = "";
+    public string PrimaryStat { get; set; } = "";
+    public List<string> Substats { get; set; } = new();
+    public string HeroName { get; set; } = "";
+}
+
+public sealed class LiveMarketData
+{
+    public int SlotCount { get; set; }
+    public int AncientShardsBoughtThisMonth { get; set; }
+    public DateTime? LastRefreshUtc { get; set; }
+    public DateTime? NextFreeRefreshUtc { get; set; }
+    public List<LiveMarketItem> Items { get; set; } = new();
+}
+
+public sealed class LiveBazaarPurchase
+{
+    public int ItemId { get; set; }
+    public int PurchasesCount { get; set; }
+    public DateTime? LastPurchaseUtc { get; set; }
+}
+
+public sealed class LiveSparringPitSlot
+{
+    public int Index { get; set; }
+    public int Level { get; set; }
+    public int HeroId { get; set; }
+    public string HeroName { get; set; } = "";
+    public int HeroGrade { get; set; }
+    public int HeroLevel { get; set; }
+    public int HeroRarity { get; set; }
+    public bool IsAutoLevelUp { get; set; }
+    public DateTime? TrainingStartUtc { get; set; }
+    public double HoursInSlot { get; set; }
+}
+
 public sealed class LiveRaidSnapshot
 {
     public string AccountName { get; set; } = "";
@@ -887,6 +990,9 @@ public sealed class LiveRaidSnapshot
     public List<LiveMissionEntry> ActiveMissions { get; set; } = new();
     public List<LiveGlobalEventEntry> LiveGlobalEvents { get; set; } = new();
     public LiveEndgameProgress? EndgameProgress { get; set; }
+    public LiveMarketData? Market { get; set; }
+    public List<LiveBazaarPurchase> BazaarPurchases { get; set; } = new();
+    public List<LiveSparringPitSlot> SparringPitSlots { get; set; } = new();
     public int BloodshieldAccessoriesOwned { get; set; }
     public int GearBacklog12To15 { get; set; }
     public bool GearBacklogScanned { get; set; }
@@ -3105,6 +3211,240 @@ public static class RaidLiveExtractor
             }
         }
         catch (Exception ex) { snap.Warnings.Add($"Relics: {ex.Message}"); }
+
+        // 17. Live Marketplace (MagicShop — 1h refresh timer, X/5 monthly Ancients, live gear stats & hero offers!)
+        try
+        {
+            if (off.UserWrapper_MagicShop > 0 && off.MagicShopWrapper_MagicShopData > 0)
+            {
+                ulong msWrap = mem.ReadUInt64(userWrapper + off.UserWrapper_MagicShop);
+                ulong msData = msWrap >= 0x10000 ? mem.ReadUInt64(msWrap + off.MagicShopWrapper_MagicShopData) : 0;
+                if (msData >= 0x10000)
+                {
+                    var mkt = new LiveMarketData
+                    {
+                        SlotCount = off.UserMagicShopData_SlotCount > 0 ? mem.ReadInt32(msData + off.UserMagicShopData_SlotCount) : 0,
+                        AncientShardsBoughtThisMonth = off.UserMagicShopData_AncientShardPurchaseCount > 0 ? mem.ReadInt32(msData + off.UserMagicShopData_AncientShardPurchaseCount) : 0,
+                    };
+                    if (off.UserMagicShopData_LastRefreshTime > 0)
+                    {
+                        long raw = mem.ReadInt64(msData + off.UserMagicShopData_LastRefreshTime);
+                        long ticks = raw & 0x3FFFFFFFFFFFFFFFL;
+                        if (ticks > 0 && ticks <= DateTime.MaxValue.Ticks)
+                        {
+                            try
+                            {
+                                var dt = new DateTime(ticks, DateTimeKind.Utc);
+                                mkt.LastRefreshUtc = dt;
+                                mkt.NextFreeRefreshUtc = dt.AddHours(1);
+                            }
+                            catch { }
+                        }
+                    }
+
+                    var purchasedIds = new HashSet<int>();
+                    if (off.UserMagicShopData_PurchasedItems > 0 && off.MagicShopItem_Id > 0)
+                    {
+                        foreach (ulong pPtr in mem.ReadListPointers(mem.ReadUInt64(msData + off.UserMagicShopData_PurchasedItems), 32))
+                        {
+                            int pid = mem.ReadInt32(pPtr + off.MagicShopItem_Id);
+                            if (pid > 0) purchasedIds.Add(pid);
+                        }
+                    }
+
+                    static string SlotName(int k) => k switch { 1 => "Helmet", 2 => "Chest", 3 => "Gloves", 4 => "Boots", 5 => "Weapon", 6 => "Shield", _ => "Gear" };
+                    static string SetLabel(int s) => s switch
+                    {
+                        1 => "Life", 2 => "Offense", 3 => "Defense", 4 => "Speed", 5 => "Crit Rate", 6 => "Crit Damage",
+                        7 => "Accuracy", 8 => "Resistance", 9 => "Lifesteal", 10 => "Fury", 11 => "Daze", 12 => "Cursed",
+                        13 => "Frost", 14 => "Frenzy", 15 => "Regeneration", 16 => "Immunity", 17 => "Shield", 18 => "Relentless",
+                        19 => "Savage", 20 => "Destroy", 21 => "Stun", 22 => "Toxic", 23 => "Taunting", 24 => "Retaliation",
+                        25 => "Avenging", 26 => "Stalwart", 27 => "Reflex", 28 => "Curing", 29 => "Cruel", 30 => "Immortal",
+                        34 => "Divine Speed", 38 => "Perception", _ => $"Set #{s}"
+                    };
+                    string ReadBonusLabel(ulong bPtr)
+                    {
+                        if (bPtr < 0x10000 || off.ArtifactBonus_KindId == 0 || off.ArtifactBonus_Value == 0) return "";
+                        int k = mem.ReadInt32(bPtr + off.ArtifactBonus_KindId);
+                        ulong bvPtr = mem.ReadUInt64(bPtr + off.ArtifactBonus_Value);
+                        bool isAbs = bvPtr >= 0x10000 && off.BonusValue_IsAbsolute > 0 && mem.ReadBool(bvPtr + off.BonusValue_IsAbsolute);
+                        return k switch
+                        {
+                            1 => isAbs ? "HP (flat)" : "HP%",
+                            2 => isAbs ? "ATK (flat)" : "ATK%",
+                            3 => isAbs ? "DEF (flat)" : "DEF%",
+                            4 => "SPD",
+                            5 => "RES",
+                            6 => "ACC",
+                            7 => "CR%",
+                            8 => "CD%",
+                            _ => ""
+                        };
+                    }
+
+                    if (off.UserMagicShopData_Items > 0 && off.MagicShopItem_Id > 0)
+                    {
+                        foreach (ulong iPtr in mem.ReadListPointers(mem.ReadUInt64(msData + off.UserMagicShopData_Items), 24))
+                        {
+                            int id = mem.ReadInt32(iPtr + off.MagicShopItem_Id);
+                            int typeId = off.MagicShopItem_TypeId > 0 ? mem.ReadInt32(iPtr + off.MagicShopItem_TypeId) : 0;
+                            int price = 0;
+                            if (off.MagicShopItem_Price > 0)
+                            {
+                                ulong prPtr = mem.ReadUInt64(iPtr + off.MagicShopItem_Price);
+                                if (prPtr >= 0x10000)
+                                {
+                                    var rv = mem.ReadDictionaryIntDouble(mem.ReadUInt64(prPtr + off.Resources_RawValues));
+                                    if (rv.TryGetValue(2, out double sil)) price = (int)Math.Round(sil);
+                                }
+                            }
+                            string kind = typeId switch { 1 => "mystery_shard", 2 => "ancient_shard", 3 => "common_hero", 4 => "uncommon_hero", _ => "artifact" };
+                            var item = new LiveMarketItem
+                            {
+                                Id = id,
+                                Kind = kind,
+                                SilverPrice = price,
+                                Bought = purchasedIds.Contains(id),
+                                Label = kind switch { "mystery_shard" => "Mystery Shard", "ancient_shard" => "Ancient Shard", _ => "" },
+                            };
+
+                            ulong prizePtr = off.MagicShopItem_Prize > 0 ? mem.ReadUInt64(iPtr + off.MagicShopItem_Prize) : 0;
+                            if (prizePtr >= 0x10000)
+                            {
+                                if (typeId == 0 && off.UserPrize_Artifacts > 0)
+                                {
+                                    var arts = mem.ReadListPointers(mem.ReadUInt64(prizePtr + off.UserPrize_Artifacts), 2);
+                                    if (arts.Count > 0)
+                                    {
+                                        ulong aPtr = arts[0];
+                                        item.GearRank = off.Artifact_RankId > 0 ? mem.ReadInt32(aPtr + off.Artifact_RankId) : 0;
+                                        item.GearRarity = off.Artifact_RarityId > 0 ? mem.ReadInt32(aPtr + off.Artifact_RarityId) : 0;
+                                        item.GearSlot = off.Artifact_KindId > 0 ? SlotName(mem.ReadInt32(aPtr + off.Artifact_KindId)) : "Gear";
+                                        item.GearSet = SetLabel(mem.ReadInt32(aPtr + off.Artifact_SetKindId));
+                                        if (off.Artifact_PrimaryBonus > 0)
+                                            item.PrimaryStat = ReadBonusLabel(mem.ReadUInt64(aPtr + off.Artifact_PrimaryBonus));
+                                        if (off.Artifact_SecondaryBonuses > 0)
+                                        {
+                                            foreach (ulong sbPtr in mem.ReadListPointers(mem.ReadUInt64(aPtr + off.Artifact_SecondaryBonuses), 6))
+                                            {
+                                                string sl = ReadBonusLabel(sbPtr);
+                                                if (!string.IsNullOrEmpty(sl)) item.Substats.Add(sl);
+                                            }
+                                        }
+                                        string rTxt = item.GearRarity switch { 5 => "Legendary", 4 => "Epic", 3 => "Rare", 2 => "Uncommon", _ => "Common" };
+                                        item.Label = $"{item.GearRank}★ {rTxt} {item.GearSet} {item.GearSlot}";
+                                    }
+                                }
+                                else if ((typeId == 3 || typeId == 4) && off.UserPrize_Heroes > 0 && off.HeroPrize_HeroTypeId > 0)
+                                {
+                                    var hps = mem.ReadListPointers(mem.ReadUInt64(prizePtr + off.UserPrize_Heroes), 2);
+                                    if (hps.Count > 0)
+                                    {
+                                        int htid = mem.ReadInt32(hps[0] + off.HeroPrize_HeroTypeId);
+                                        ulong htPtr = 0;
+                                        if (!staticHeroTypes.TryGetValue(htid, out htPtr))
+                                            staticHeroTypes.TryGetValue((htid / 10) * 10, out htPtr);
+                                        string nm = $"Hero#{htid}";
+                                        if (htPtr >= 0x10000)
+                                        {
+                                            ulong ltp = mem.ReadUInt64(htPtr + off.HeroType_Name);
+                                            if (ltp >= 0x10000)
+                                            {
+                                                string sName = mem.ReadManagedString(mem.ReadUInt64(ltp + off.SharedLTextKey_DefaultValue));
+                                                if (!string.IsNullOrWhiteSpace(sName)) nm = sName;
+                                            }
+                                        }
+                                        item.HeroName = nm;
+                                        item.Label = $"{nm} ({(typeId == 4 ? "Uncommon 2★" : "Common 1★")})";
+                                    }
+                                }
+                            }
+                            mkt.Items.Add(item);
+                        }
+                    }
+                    snap.Market = mkt;
+                }
+            }
+        }
+        catch (Exception ex) { snap.Warnings.Add($"Market: {ex.Message}"); }
+
+        // 18. Tag Arena Bazaar Live Purchase History (exact cooldowns!)
+        try
+        {
+            if (off.UserWrapper_Arena3x3 > 0 && off.Arena3x3Wrapper_Data > 0 && off.UserArena3x3Data_BoughtItems > 0)
+            {
+                ulong tWrap = mem.ReadUInt64(userWrapper + off.UserWrapper_Arena3x3);
+                ulong tData = tWrap >= 0x10000 ? mem.ReadUInt64(tWrap + off.Arena3x3Wrapper_Data) : 0;
+                if (tData >= 0x10000)
+                {
+                    foreach (ulong bPtr in mem.ReadListPointers(mem.ReadUInt64(tData + off.UserArena3x3Data_BoughtItems), 64))
+                    {
+                        int iid = off.UserArena3x3ShopItemData_ItemId > 0 ? mem.ReadInt32(bPtr + off.UserArena3x3ShopItemData_ItemId) : 0;
+                        int cnt = off.UserArena3x3ShopItemData_PurchasesCount > 0 ? mem.ReadInt32(bPtr + off.UserArena3x3ShopItemData_PurchasesCount) : 0;
+                        DateTime? lastDt = null;
+                        if (off.UserArena3x3ShopItemData_LastPurchaseTime > 0)
+                        {
+                            long ticks = mem.ReadInt64(bPtr + off.UserArena3x3ShopItemData_LastPurchaseTime) & 0x3FFFFFFFFFFFFFFFL;
+                            if (ticks > 0 && ticks <= DateTime.MaxValue.Ticks)
+                            {
+                                try { lastDt = new DateTime(ticks, DateTimeKind.Utc); } catch { }
+                            }
+                        }
+                        if (iid > 0)
+                            snap.BazaarPurchases.Add(new LiveBazaarPurchase { ItemId = iid, PurchasesCount = cnt, LastPurchaseUtc = lastDt });
+                    }
+                }
+            }
+        }
+        catch { }
+
+        // 19. Live Sparring Pit Slots (Academy.TrainingCamp — empty slots, active champs, max-level alerts!)
+        try
+        {
+            if (off.UserWrapper_Academy > 0 && off.AcademyWrapper_TrainingCamp > 0 && off.TrainingCampWrapper_TrainingCampData > 0 && off.UserTrainingCampData_Slots > 0)
+            {
+                ulong acWrap = mem.ReadUInt64(userWrapper + off.UserWrapper_Academy);
+                ulong tcWrap = acWrap >= 0x10000 ? mem.ReadUInt64(acWrap + off.AcademyWrapper_TrainingCamp) : 0;
+                ulong tcData = tcWrap >= 0x10000 ? mem.ReadUInt64(tcWrap + off.TrainingCampWrapper_TrainingCampData) : 0;
+                if (tcData >= 0x10000)
+                {
+                    var heroMapById = snap.Heroes.ToDictionary(h => h.Id);
+                    DateTime nowUtc = DateTime.UtcNow;
+                    foreach (ulong sPtr in mem.ReadListPointers(mem.ReadUInt64(tcData + off.UserTrainingCampData_Slots), 10))
+                    {
+                        int idx = off.TrainingCampSlotInfo_Index > 0 ? mem.ReadInt32(sPtr + off.TrainingCampSlotInfo_Index) : 0;
+                        int lvl = off.TrainingCampSlotInfo_Level > 0 ? mem.ReadInt32(sPtr + off.TrainingCampSlotInfo_Level) : 0;
+                        int hid = off.TrainingCampSlotInfo_HeroId > 0 ? mem.ReadInt32(sPtr + off.TrainingCampSlotInfo_HeroId) : 0;
+                        bool autoUp = off.TrainingCampSlotInfo_IsAutoLevelUp > 0 && mem.ReadBool(sPtr + off.TrainingCampSlotInfo_IsAutoLevelUp);
+                        DateTime? startDt = null;
+                        double hrs = 0;
+                        if (off.TrainingCampSlotInfo_TrainingStartTime > 0 && mem.ReadBool(sPtr + off.TrainingCampSlotInfo_TrainingStartTime))
+                        {
+                            long ticks = mem.ReadInt64(sPtr + off.TrainingCampSlotInfo_TrainingStartTime + 8) & 0x3FFFFFFFFFFFFFFFL;
+                            if (ticks > 0 && ticks <= DateTime.MaxValue.Ticks)
+                            {
+                                try { startDt = new DateTime(ticks, DateTimeKind.Utc); hrs = Math.Max(0, Math.Round((nowUtc - startDt.Value).TotalHours, 1)); } catch { }
+                            }
+                        }
+                        heroMapById.TryGetValue(hid, out var hObj);
+                        snap.SparringPitSlots.Add(new LiveSparringPitSlot
+                        {
+                            Index = idx,
+                            Level = lvl,
+                            HeroId = hid,
+                            HeroName = hObj?.Name ?? "",
+                            HeroGrade = hObj?.Grade ?? 0,
+                            HeroLevel = hObj?.Level ?? 0,
+                            HeroRarity = hObj?.Rarity ?? 0,
+                            IsAutoLevelUp = autoUp,
+                            TrainingStartUtc = startDt,
+                            HoursInSlot = hrs,
+                        });
+                    }
+                }
+            }
+        }
+        catch (Exception ex) { snap.Warnings.Add($"SparringPit: {ex.Message}"); }
 
         return snap;
     }

@@ -1884,6 +1884,87 @@ function renderBank(plan) {
       </div>
       `;
     })() : ""}
+    ${plan.shopsAdvisor ? (() => {
+      const sh = plan.shopsAdvisor;
+      const m = sh.market;
+      return `
+      <div class="card section-gap">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Live Shops Hub — Marketplace Gear &amp; Champ Grader, Tag Bazaar &amp; Clan Shop</h2>
+            <p class="card-subtitle">Inventory-aware buy/skip grading — Marketplace refreshes when opened after the 1h timer (${esc(m.nextRefreshText)})</p>
+          </div>
+          <div class="flex-row" style="gap:6px;">
+            <span class="badge ${m.ancientsBought >= 5 ? "pass" : "gold"}">Market Ancients: ${m.ancientsBought}/5 mo</span>
+            ${m.slotCount > 0 ? `<span class="badge ${m.slotCount >= 12 ? "pass" : "warn"}">Slots: ${m.slotCount}/12</span>` : ""}
+          </div>
+        </div>
+
+        ${m.items.length > 0 ? `
+          <div class="table-wrap" style="margin-bottom:12px;">
+            <table>
+              <thead><tr><th>Marketplace Item</th><th>Grade &amp; Potential</th><th>Price</th><th>Decision</th><th>Why (Inventory-Aware)</th></tr></thead>
+              <tbody>
+                ${m.items.map(it => `
+                  <tr class="${it.mustBuy ? "highlight-row" : ""}">
+                    <td>
+                      <strong>${esc(it.label || it.kind)}</strong>
+                      ${it.primary_stat ? `<div class="muted-text" style="font-size:10.5px;">Primary: <strong>${esc(it.primary_stat)}</strong>${(it.substats || []).length ? ` • Subs: ${esc(it.substats.join(", "))}` : ""}</div>` : ""}
+                    </td>
+                    <td>
+                      <span class="badge ${it.grade === "S+" || it.grade === "S" ? "pass" : it.grade === "A" ? "gold" : it.grade === "B" ? "info" : "muted"} mono" style="font-size:10px;">${esc(it.grade)}</span>
+                      <div class="muted-text" style="font-size:10.5px;">${esc(it.potential)}</div>
+                    </td>
+                    <td class="num mono">${(it.silver_price || 0).toLocaleString()}</td>
+                    <td><span class="badge ${it.badgeClass}" style="font-size:10px;">${esc(it.action)}</span></td>
+                    <td class="muted-text" style="font-size:11px;">${esc(it.reason)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : `<div class="muted-text" style="font-size:11.5px;margin-bottom:12px;">Open the Marketplace in Raid once after the 1h timer expires to populate &amp; grade every gear piece, champion, and shard on the live shelf.</div>`}
+
+        <div class="grid-2" style="gap:10px;">
+          <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+            <div class="flex-between" style="margin-bottom:6px;">
+              <strong>Tag Arena Bazaar</strong>
+              <span class="badge gold mono">${sh.bazaar.goldBars.toLocaleString()} Gold Bars</span>
+            </div>
+            <div style="display:grid;gap:6px;">
+              ${sh.bazaar.items.map(b => `
+                <div style="padding:6px 8px;border:1px solid var(--border);border-radius:5px;font-size:11.5px;">
+                  <div class="flex-between" style="gap:6px;">
+                    <strong>${esc(b.name)}</strong>
+                    <span class="badge ${b.badgeClass}" style="font-size:9.5px;">${esc(b.status)}</span>
+                  </div>
+                  <div class="muted-text" style="font-size:10.5px;margin-top:2px;">${esc(b.cost)} — ${esc(b.note)}</div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+
+          <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+            <div class="flex-between" style="margin-bottom:6px;">
+              <strong>Clan Shop (Weekly Tue 08:00 UTC)</strong>
+              <span class="badge void mono">${sh.clanShop.clanGold.toLocaleString()} Clan Gold</span>
+            </div>
+            <div style="display:grid;gap:6px;">
+              ${sh.clanShop.items.map(c => `
+                <div style="padding:6px 8px;border:1px solid var(--border);border-radius:5px;font-size:11.5px;">
+                  <div class="flex-between" style="gap:6px;">
+                    <strong>${esc(c.name)}</strong>
+                    <span class="badge ${c.badgeClass}" style="font-size:9.5px;">${esc(c.status)}</span>
+                  </div>
+                  <div class="muted-text" style="font-size:10.5px;margin-top:2px;">${esc(c.cost)} — ${esc(c.note)}</div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+      </div>
+      `;
+    })() : ""}
     ${renderBankSection("Soulstones, Soul Essence, Oils & Extracts", "Synced live from Raid — hold Soulstones, Prism Jewels & Oils for 2× / Soul Chase / Gear Ascension events", BANK_CATALOG.soulsAndAscension)}
     ${renderBankSection("Forge, Clan & Arena Materials", "Synced live from Raid (Magisteel, Corehammers, Mythical Dust, Clan Gold, Tag Arena Gold Bars, Classic Arena Gold Medals)", BANK_CATALOG.forgeAndClan)}
 
@@ -3769,6 +3850,58 @@ function renderRoster(plan) {
           </table>
         </div>
       `;
+    } else if (teamComposerTab === "sparringpit") {
+      const sp = plan.sparringPitAdvisor || { slots: [], nextRecommendations: [], unlockedSlots: 0, attentionSlots: 0 };
+      bodyHtml = `
+        <div class="alert ${sp.attentionSlots > 0 ? "warn" : "pass"}" style="margin-bottom:10px;">
+          <div class="alert-title">Live Sparring Pit Optimizer (${sp.unlockedSlots}/5 Slots Unlocked${sp.attentionSlots > 0 ? ` • ${sp.attentionSlots} NEED ATTENTION!` : " • All Active Slots Training ✓"})</div>
+          <div class="alert-body">${esc(sp.attentionSummary || sp.ruleTip)}</div>
+        </div>
+
+        ${sp.slots.length > 0 ? `
+          <div class="grid-5" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:12px;">
+            ${sp.slots.map(sl => {
+              const locked = Number(sl.level || 0) <= 0;
+              const statusCls = locked ? "muted" : (sl.is_empty || sl.at_max_level ? "warn" : "pass");
+              const statusTxt = locked ? "LOCKED" : sl.is_empty ? "EMPTY!" : sl.at_max_level ? "MAXED — SWAP!" : `TRAINING (${sl.hours_in_slot}h)`;
+              return `
+                <div style="padding:9px 10px;background:var(--bg-root);border:1px solid ${sl.is_empty || sl.at_max_level ? "var(--accent-gold)" : "var(--border)"};border-radius:var(--radius-sm);font-size:11.5px;">
+                  <div class="flex-between" style="gap:4px;">
+                    <strong>Slot #${sl.index + 1}</strong>
+                    <span class="badge ${statusCls}" style="font-size:9px;">${statusTxt}</span>
+                  </div>
+                  <div style="margin-top:5px;font-weight:700;">${locked ? "Slot Locked" : sl.is_empty ? "No champion placed" : esc(sl.hero_name || `Hero #${sl.hero_id}`)}</div>
+                  <div class="muted-text" style="font-size:10.5px;">${locked ? "Unlock to Lv1 after Gem Mine Lv3" : sl.is_empty ? "Drop #1 pick below in!" : `${sl.hero_grade}★ Lvl ${sl.hero_level}/${sl.max_level} • Pit Lv ${sl.level}`}</div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        ` : ""}
+
+        <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+          <div class="flex-between" style="margin-bottom:8px;">
+            <strong style="font-size:13px;">Recommended Champions to Place in Sparring Pit Next</strong>
+            <span class="badge info" style="font-size:10px;">4★ Food &gt; Build Queue &gt; 3★ Fusion Food</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Priority</th><th>Champion</th><th>Current Lvl</th><th>Location</th><th>Why Next?</th></tr></thead>
+              <tbody>
+                ${(sp.nextRecommendations || []).map(r => `
+                  <tr>
+                    <td><span class="badge ${r.badgeClass}" style="font-size:10px;">${esc(r.tier)}</span></td>
+                    <td><strong>${esc(r.name)}</strong> <span class="muted-text">(${esc(r.rarity)})</span></td>
+                    <td class="num mono">${r.rank}★ Lvl ${r.level}/${r.maxLevel}</td>
+                    <td class="muted-text" style="font-size:11px;">${esc(r.vaultType)}</td>
+                    <td class="muted-text" style="font-size:11.5px;">${esc(r.why)}</td>
+                  </tr>
+                `).join("")}
+                ${(sp.nextRecommendations || []).length === 0 ? `<tr><td colspan="5" class="muted-text">Sync live Raid roster to rank unleveled 4★ food &amp; build-queue champions for your Sparring Pit!</td></tr>` : ""}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
     } else if (teamComposerTab === "grimforest") {
       const gf = plan.grimForestDecks || { normalDeck: { members: [] }, hardDeck: { members: [] }, abyssLocked: [] };
       const renderDeck = (deck, cls) => `
@@ -3858,6 +3991,7 @@ function renderRoster(plan) {
           <div class="flex-row" style="gap:5px;flex-wrap:wrap;">
             <button class="btn btn-sm ${teamComposerTab === "top3" ? "btn-primary" : ""}" data-team-tab="top3">Top 3 Teams</button>
             <button class="btn btn-sm ${teamComposerTab === "grimforest" ? "btn-primary" : ""}" data-team-tab="grimforest">Grim Forest Decks</button>
+            <button class="btn btn-sm ${teamComposerTab === "sparringpit" ? "btn-primary" : ""}" data-team-tab="sparringpit">Sparring Pit${plan.sparringPitAdvisor?.attentionSlots ? ` (${plan.sparringPitAdvisor.attentionSlots}!)` : ""}</button>
             <button class="btn btn-sm ${teamComposerTab === "unm" ? "btn-primary" : ""}" data-team-tab="unm">UNM &amp; Tune Calc</button>
             <button class="btn btn-sm ${teamComposerTab === "hydra" ? "btn-primary" : ""}" data-team-tab="hydra">Hydra (${hy.headsCoveredCount}/6)</button>
             <button class="btn btn-sm ${teamComposerTab === "chimera" ? "btn-primary" : ""}" data-team-tab="chimera">Chimera (${ch.formsCoveredCount}/4)</button>

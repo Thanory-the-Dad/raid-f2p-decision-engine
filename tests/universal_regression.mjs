@@ -473,6 +473,53 @@ assert(megaLivePlan.criticalAlerts.some(a => /COLLECT GEM MINE/i.test(a.title)),
 assert(megaLivePlan.criticalAlerts.some(a => /CLAIM WEEKLY CLASSIC ARENA CHEST/i.test(a.title)), "Unclaimed Arena chest must raise alert");
 assert(megaLivePlan.criticalAlerts.some(a => /LIVE PROGRESS MISSION HOLD/i.test(a.title)), "Non-retroactive 6* ascension mission must raise hold alert");
 
+// =========================================================================
+// TEST 19: Marketplace Gear Grader, Champ Buy Advisor, Bazaar & Clan Shop
+// =========================================================================
+const shopsPlan = buildDailyPlan({
+  ...qaDb,
+  account_snapshot: { ...qaDb.account_snapshot, silver_m: 6.0, shards_mystery: 800, tta_gold_bars: 1500, alliance_coin: 1600 },
+  live_fragment_bank: [{ name: "Drexthar Bloodtwin", count: 48, ready: false }, { name: "Yakarl the Scourge", count: 35, ready: false }],
+  live_market: {
+    slot_count: 12,
+    ancients_bought_this_month: 2,
+    next_free_refresh_utc: "2026-12-29T17:30:00Z",
+    items: [
+      { id: 1, kind: "ancient_shard", silver_price: 200000, bought: false, label: "Ancient Shard" },
+      { id: 2, kind: "artifact", silver_price: 650000, bought: false, label: "6★ Epic Speed Boots", gear_rank: 6, gear_rarity: 4, gear_slot: "Boots", gear_set: "Speed", primary_stat: "SPD", substats: ["CR%", "ACC", "HP%"] },
+      { id: 3, kind: "artifact", silver_price: 420000, bought: false, label: "5★ Rare Speed Chest", gear_rank: 5, gear_rarity: 3, gear_slot: "Chest", gear_set: "Speed", primary_stat: "DEF (flat)", substats: ["SPD", "CR%"] },
+      { id: 4, kind: "uncommon_hero", silver_price: 44000, bought: false, label: "Armiger (Uncommon 2★)", hero_name: "Armiger" }
+    ]
+  }
+}, new Date("2026-12-29T18:00:00Z"));
+assert(shopsPlan.shopsAdvisor.market.ancientsLeft === 3 && shopsPlan.shopsAdvisor.market.refreshReady === true, "Market must track 3/5 monthly Ancients remaining & refresh ready");
+assert(shopsPlan.shopsAdvisor.market.items[0].grade === "S+" && shopsPlan.shopsAdvisor.market.items[0].mustBuy === true, "Market Ancient Shard must grade S+ Must Buy");
+assert(shopsPlan.shopsAdvisor.market.items[1].grade === "S" && shopsPlan.shopsAdvisor.market.items[1].mustBuy === true, "6* Epic Speed Boots (SPD primary) must grade S-Tier Must Buy");
+assert(shopsPlan.shopsAdvisor.market.items[2].grade === "SKIP", "Flat DEF primary Chest must grade SKIP");
+assert(shopsPlan.shopsAdvisor.market.items[3].grade === "S" && /ARMIGER/i.test(shopsPlan.shopsAdvisor.market.items[3].action), "Unowned Armiger in Market must grade S Buy");
+
+// =========================================================================
+// TEST 20: Live Sparring Pit Slot Alerts & Next-Champion Recommendations
+// =========================================================================
+const pitPlan = buildDailyPlan({
+  ...qaDb,
+  live_sparring_pit: {
+    unlocked_slots: 5,
+    slots: [
+      { index: 0, level: 1, hero_id: 100, hero_name: "Incubus", hero_grade: 4, hero_level: 40, max_level: 40, is_empty: false, at_max_level: true, hours_in_slot: 14.2 },
+      { index: 1, level: 1, hero_id: 0, hero_name: "", hero_grade: 0, hero_level: 0, max_level: 0, is_empty: true, at_max_level: false, hours_in_slot: 0 }
+    ]
+  },
+  sparring_pit_candidates: [
+    { champ_id: 201, name: "Warmaiden", rarity: "Rare", rank: 4, level: 1, max_level: 40, is_food: true, in_vault: false, vault_type: "Roster" },
+    { champ_id: 202, name: "Incubus", rarity: "Uncommon", rank: 4, level: 1, max_level: 40, is_food: true, in_vault: false, vault_type: "Roster" },
+    { champ_id: 203, name: "Huntress", rarity: "Rare", rank: 3, level: 1, max_level: 30, is_food: true, in_vault: true, vault_type: "Master Vault" }
+  ]
+}, new Date("2026-12-29T18:00:00Z"));
+assert(pitPlan.sparringPitAdvisor.attentionSlots === 2, "Sparring Pit must flag both 1 empty slot and 1 maxed slot");
+assert(pitPlan.sparringPitAdvisor.nextRecommendations[0].name === "Warmaiden", "4* Relickeeper ingredient (Warmaiden Lvl 1/40) must rank #1 for Sparring Pit");
+assert(pitPlan.criticalAlerts.some(a => /SPARRING PIT: 2 SLOTS EMPTY OR MAXED/i.test(a.title)), "Idle/maxed Sparring Pit slots must raise alert");
+
 print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);

@@ -659,7 +659,8 @@ class RaidHandler(BaseHTTPRequestHandler):
                     "calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets",
                     "live_cc_fusions", "build_candidates", "mcp_schema_probe",
                     "live_fragment_bank", "live_village", "live_soul_merchant",
-                    "live_arenas", "live_relics", "live_missions", "live_global_events", "live_endgame"
+                    "live_arenas", "live_relics", "live_missions", "live_global_events", "live_endgame",
+                    "live_market", "live_bazaar_purchases", "live_sparring_pit", "sparring_pit_candidates"
                 ):
                     if top_key in pushed_db and pushed_db[top_key]:
                         db[top_key] = pushed_db[top_key]

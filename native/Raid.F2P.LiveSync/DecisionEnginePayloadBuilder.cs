@@ -534,6 +534,81 @@ public static class DecisionEnginePayloadBuilder
             abyss_locked_champions = s.EndgameProgress.AbyssLockedChampions,
         } : null;
 
+        object? liveMarket = s.Market != null ? new
+        {
+            synced_utc = s.SnapshotUtc.ToString("o"),
+            slot_count = s.Market.SlotCount,
+            ancients_bought_this_month = s.Market.AncientShardsBoughtThisMonth,
+            last_refresh_utc = s.Market.LastRefreshUtc?.ToString("o"),
+            next_free_refresh_utc = s.Market.NextFreeRefreshUtc?.ToString("o"),
+            items = s.Market.Items.Select(i => new
+            {
+                id = i.Id,
+                kind = i.Kind,
+                silver_price = i.SilverPrice,
+                bought = i.Bought,
+                label = i.Label,
+                gear_rank = i.GearRank,
+                gear_rarity = i.GearRarity,
+                gear_slot = i.GearSlot,
+                gear_set = i.GearSet,
+                primary_stat = i.PrimaryStat,
+                substats = i.Substats,
+                hero_name = i.HeroName,
+            }).ToList(),
+        } : null;
+
+        var liveBazaarPurchases = s.BazaarPurchases.Select(b => new
+        {
+            item_id = b.ItemId,
+            purchases_count = b.PurchasesCount,
+            last_purchase_utc = b.LastPurchaseUtc?.ToString("o"),
+        }).ToList();
+
+        var pitHeroIds = new HashSet<int>(s.SparringPitSlots.Where(sl => sl.HeroId > 0).Select(sl => sl.HeroId));
+        var liveSparringPit = s.SparringPitSlots.Count > 0 ? new
+        {
+            synced_utc = s.SnapshotUtc.ToString("o"),
+            unlocked_slots = s.SparringPitSlots.Count(sl => sl.Level > 0),
+            slots = s.SparringPitSlots.OrderBy(sl => sl.Index).Select(sl => new
+            {
+                index = sl.Index,
+                level = sl.Level,
+                hero_id = sl.HeroId,
+                hero_name = sl.HeroName,
+                hero_grade = sl.HeroGrade,
+                hero_level = sl.HeroLevel,
+                max_level = sl.HeroGrade * 10,
+                is_empty = sl.Level > 0 && sl.HeroId == 0,
+                at_max_level = sl.HeroId > 0 && sl.HeroGrade > 0 && sl.HeroLevel >= sl.HeroGrade * 10,
+                is_auto_level_up = sl.IsAutoLevelUp,
+                hours_in_slot = sl.HoursInSlot,
+                training_start_utc = sl.TrainingStartUtc?.ToString("o"),
+            }).ToList(),
+        } : null;
+
+        // Unleveled food & build candidates specifically for Sparring Pit next-slot recommendations
+        var pitCandidates = s.Heroes
+            .Where(h => !pitHeroIds.Contains(h.Id) && h.Grade >= 3 && h.Level < h.Grade * 10)
+            .Select(h => new
+            {
+                champ_id = h.Id,
+                name = h.Name,
+                rarity = RarityName(h.Rarity),
+                rank = h.Grade,
+                level = h.Level,
+                max_level = h.Grade * 10,
+                is_food = IsFoodHero(h),
+                in_vault = h.InStorage || h.InBathhouse,
+                vault_type = h.InBathhouse ? "Reserve Vault" : (h.InStorage ? "Master Vault" : "Roster"),
+                locked = h.Locked,
+                awakening = h.Awakening,
+            })
+            .OrderByDescending(x => x.is_food && x.rank == 4 ? 100 : (!x.is_food && x.rank >= 5 ? 80 : (x.is_food && x.rank == 3 ? 60 : 30)))
+            .ThenBy(x => x.level)
+            .Take(40)
+            .ToList();
+
         object? liveCcFusions = s.Heroes.Count > 0 ? new
         {
             synced_utc = s.SnapshotUtc.ToString("o"),
@@ -739,6 +814,10 @@ public static class DecisionEnginePayloadBuilder
                 live_missions = liveMissions,
                 live_global_events = liveEvents,
                 live_endgame = liveEndgame,
+                live_market = liveMarket,
+                live_bazaar_purchases = liveBazaarPurchases,
+                live_sparring_pit = liveSparringPit,
+                sparring_pit_candidates = pitCandidates,
             }
         };
     }
@@ -841,7 +920,8 @@ public static class DecisionEnginePayloadBuilder
         {
             "calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions",
             "build_candidates", "live_fragment_bank", "live_village", "live_soul_merchant",
-            "live_arenas", "live_relics", "live_missions", "live_global_events", "live_endgame"
+            "live_arenas", "live_relics", "live_missions", "live_global_events", "live_endgame",
+            "live_market", "live_bazaar_purchases", "live_sparring_pit", "sparring_pit_candidates"
         })
         {
             if (pushedDb[key] != null && pushedDb[key]!.Type != JTokenType.Null)

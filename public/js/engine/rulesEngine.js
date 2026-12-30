@@ -1030,6 +1030,388 @@ export function computeDoomTowerSummary(account, roster = []) {
   };
 }
 
+export function evaluateShopsAndMarket(db, account, accountStage, readiness, now = new Date()) {
+  const norm = (s) => String(s || "").trim().toLowerCase();
+  const isEarly = Boolean(accountStage?.isStarter || accountStage?.isEarly);
+  const hoardLock = Boolean(readiness?.hoardLock);
+  const silverM = Number(account.silver_m || 0);
+  const mysteries = Number(account.shards_mystery || 0);
+  const food2Max = Number(account.food_2_max || 0);
+  const ownedNames = new Set([...(db.roster_champions || []), ...(db.build_candidates || [])].map(c => norm(c.name)));
+  const fragMap = new Map((db.live_fragment_bank || []).map(f => [norm(f.name), Number(f.count || 0)]));
+
+  // 1. Live Marketplace (MagicShop) Grader — Gear + Champions + Shards
+  const mktRaw = db.live_market || null;
+  const sTierSets = new Set(["Speed", "Savage", "Regeneration", "Lifesteal", "Immunity", "Reflex", "Relentless", "Stun", "Shield", "Perception", "Divine Speed"]);
+  const aTierSets = new Set(["Accuracy", "Resistance", "Crit Damage", "Crit Rate", "Destroy", "Cruel", "Immortal", "Stalwart", "Toxic", "Provoke"]);
+  const flatPrimaries = new Set(["HP (flat)", "ATK (flat)", "DEF (flat)"]);
+  const goodSubstats = new Set(["SPD", "CR%", "CD%", "ACC", "RES", "HP%", "DEF%"]);
+
+  const gradeMarketItem = (it) => {
+    if (it.bought) {
+      return { ...it, grade: "DONE", potential: "Already Purchased", action: "BOUGHT ✓", badgeClass: "muted", mustBuy: false, reason: "Already purchased in this Market refresh." };
+    }
+    if (it.kind === "ancient_shard") {
+      return {
+        ...it,
+        grade: "S+",
+        potential: "1 of 5 Monthly Cheap Ancients",
+        action: "BUY NOW ✓",
+        badgeClass: "pass",
+        mustBuy: true,
+        reason: "200k Silver for an Ancient Shard is the single best Silver-to-Shard deal in Raid (5/month cap) — ALWAYS buy!"
+      };
+    }
+    if (it.kind === "mystery_shard") {
+      const needMyst = mysteries < 1500 || isEarly;
+      return {
+        ...it,
+        grade: needMyst ? "A" : "B",
+        potential: "Cheap Summon Rush / Food Bank",
+        action: needMyst ? "BUY ✓" : "OPTIONAL",
+        badgeClass: needMyst ? "pass" : "info",
+        mustBuy: false,
+        reason: needMyst
+          ? `Only 5,000 Silver — you have ${mysteries.toLocaleString()}/1,500 Mystery Shards banked; always grab cheap Mysteries!`
+          : "5,000 Silver each — good filler for Summon Rush/Champ Training food whenever convenient."
+      };
+    }
+    if (it.kind === "uncommon_hero" || it.kind === "common_hero") {
+      const hn = norm(it.hero_name);
+      if (hn === "armiger" && !ownedNames.has("armiger")) {
+        return {
+          ...it,
+          grade: "S",
+          potential: "Top F2P Spider / FK / Scarab TM Controller",
+          action: "BUY ARMIGER ✓",
+          badgeClass: "pass",
+          mustBuy: true,
+          reason: "You don't own Armiger yet — S-tier Uncommon Turn Meter controller + Enemy MAX HP nuker for Spider, FK & Borgoth!"
+        };
+      }
+      if (hn === "armiger" && isEarly) {
+        return {
+          ...it,
+          grade: "A",
+          potential: "Free Skill Book for Armiger",
+          action: "BUY (BOOK) ✓",
+          badgeClass: "pass",
+          mustBuy: false,
+          reason: "Cheaper than Skill Tomes — use duplicate Armigers to max his A2/A1."
+        };
+      }
+      if ((hn === "shieldguard" || hn === "outlaw monk") && isEarly && !ownedNames.has(hn)) {
+        return {
+          ...it,
+          grade: "A",
+          potential: "Strong Early F2P Utility",
+          action: "BUY (EARLY) ✓",
+          badgeClass: "info",
+          mustBuy: false,
+          reason: hn === "shieldguard" ? "Budget early Campaign/Minotaur carry." : "Budget early Clan Boss Poisoner until Kael/Frozen Banshee."
+        };
+      }
+      const needFood = (it.kind === "uncommon_hero") && (mysteries < 500 || (food2Max < 12 && !hoardLock));
+      return {
+        ...it,
+        grade: needFood ? "B" : "SKIP",
+        potential: it.kind === "uncommon_hero" ? "2★ Rank-Up Food" : "1★ Feeder",
+        action: needFood ? "BUY FOOD" : "SKIP",
+        badgeClass: needFood ? "info" : "muted",
+        mustBuy: false,
+        reason: needFood
+          ? `Low Mystery/2★ food stock (${mysteries} Mysteries, ${food2Max} maxed 2★) — buying 2★ Uncommons (~39k–45k) saves Campaign energy.`
+          : `Skip — you have ${mysteries.toLocaleString()} Mystery Shards & ${hoardLock ? "Hoard-Lock is active" : "plenty of food"}; save Silver.`
+      };
+    }
+
+    // Gear piece grading (Rank + Rarity + Set + Primary + Substats + Account Stage + Silver Floor)
+    const rank = Number(it.gear_rank || 0);
+    const rar = Number(it.gear_rarity || 0); // 1=Common, 2=Uncommon, 3=Rare, 4=Epic, 5=Leg
+    const slot = String(it.gear_slot || "");
+    const set = String(it.gear_set || "");
+    const prim = String(it.primary_stat || "");
+    const subs = Array.isArray(it.substats) ? it.substats : [];
+    const bottomSlot = slot === "Gloves" || slot === "Chest" || slot === "Boots";
+
+    // Hard-skip low rank or flat-stat bottom pieces!
+    if (rank <= 4 && !isEarly) {
+      return { ...it, grade: "SKIP", potential: "Outgrown (≤4★)", action: "SKIP", badgeClass: "muted", mustBuy: false, reason: `${rank}★ gear is outgrown once farming Stage 13+ Dungeons — never spend Silver on ≤4★ Market gear.` };
+    }
+    if (bottomSlot && flatPrimaries.has(prim)) {
+      return { ...it, grade: "SKIP", potential: "Dead Primary Stat", action: "SKIP", badgeClass: "fail", mustBuy: false, reason: `Flat ${prim} primary on ${slot} is an instant sell — always skip.` };
+    }
+
+    let score = 0;
+    if (rank >= 6) score += 32;
+    else if (rank === 5) score += 20;
+    else score += 6;
+
+    if (rar >= 5) score += 22;
+    else if (rar === 4) score += 16;
+    else if (rar === 3) score += 9;
+    else score += 2;
+
+    if (sTierSets.has(set)) score += 16;
+    else if (aTierSets.has(set)) score += 10;
+    else score += 3;
+
+    const isSpdBoots = slot === "Boots" && prim === "SPD";
+    const isTopGloves = slot === "Gloves" && (prim === "CR%" || prim === "CD%" || prim === "HP%" || prim === "DEF%");
+    const isTopChest = slot === "Chest" && (prim === "HP%" || prim === "DEF%" || prim === "ACC" || prim === "RES" || prim === "ATK%");
+    if (isSpdBoots) score += 22;
+    else if (isTopGloves || isTopChest) score += 12;
+
+    const hasSpdSub = subs.includes("SPD");
+    const goodSubCnt = subs.filter(s => goodSubstats.has(s)).length;
+    if (hasSpdSub) score += 12;
+    score += goodSubCnt * 5;
+
+    let grade = "C", potential = "Filler Piece", action = "SKIP", badgeClass = "muted", mustBuy = false;
+    if (score >= 82 || (rank >= 6 && isSpdBoots && sTierSets.has(set))) {
+      grade = "S";
+      potential = rar >= 4 ? "S+ Endgame Potential (Triple/Quad Roll Target)" : "S-Tier Account Staple";
+      action = silverM >= 1.5 ? "BUY (S-TIER!) ✓" : "BUY IF AFFORDABLE";
+      badgeClass = "pass";
+      mustBuy = rank >= 6 && (isSpdBoots || (rar >= 4 && hasSpdSub && sTierSets.has(set)));
+    } else if (score >= 66) {
+      grade = "A";
+      potential = hasSpdSub ? "A-Tier (S-Tier Potential on Double/Triple SPD Roll!)" : "A-Tier Solid Upgrade";
+      if (isEarly || (!hoardLock && silverM >= 25)) {
+        action = "BUY (A-TIER)";
+        badgeClass = "gold";
+      } else {
+        action = "HOLD (SILVER < 25M)";
+        badgeClass = "warn";
+      }
+    } else if (score >= 50) {
+      grade = "B";
+      potential = "B-Tier Transitional Piece";
+      action = isEarly && rank >= 5 && isSpdBoots ? "BUY (EARLY SPD BOOTS)" : "SKIP";
+      badgeClass = isEarly && rank >= 5 && isSpdBoots ? "info" : "muted";
+    } else {
+      grade = "SKIP";
+      potential = "Low Synergy / Overpriced";
+      action = "SKIP";
+      badgeClass = "muted";
+    }
+
+    const reason = `${rank}★ ${set} ${slot} (${prim}${subs.length ? ` • Subs: ${subs.join(", ")}` : ""}) — ${potential}.${hoardLock && grade === "A" ? " Silver is below 25M Hoard-Lock floor, so reserve Silver for S-Tier pieces & Ancient Shards." : ""}`;
+    return { ...it, grade, potential, action, badgeClass, mustBuy, reason };
+  };
+
+  const marketItems = (mktRaw?.items || []).map(gradeMarketItem);
+  const ancientsBought = Number(mktRaw?.ancients_bought_this_month ?? 0);
+  const nextRefreshMs = mktRaw?.next_free_refresh_utc ? (new Date(mktRaw.next_free_refresh_utc).getTime() - now.getTime()) : null;
+  const refreshReady = nextRefreshMs !== null && nextRefreshMs <= 0;
+
+  // 2. Tag Arena Bazaar Advisor (Drexthar 24h, Weekly 300E & Ancient)
+  const goldBars = Number(account.tta_gold_bars ?? 0);
+  const drexFrags = fragMap.get("drexthar bloodtwin") || 0;
+  const ownsDrex = ownedNames.has("drexthar bloodtwin") || drexFrags >= 100;
+  const bazaarItems = [
+    {
+      name: "Drexthar Bloodtwin Fragment (Daily • 24h CD)",
+      cost: "360 Gold Bars",
+      status: ownsDrex ? "OWNED / 100 ✓" : (goldBars >= 360 ? "BUY DAILY ✓" : `NEED ${360 - goldBars} BARS`),
+      badgeClass: ownsDrex ? "pass" : (goldBars >= 360 ? "pass" : "warn"),
+      note: ownsDrex ? "Drexthar complete — redirect all Gold Bars to Weekly Energy & Shards!" : `Live Fragments: ${drexFrags}/100. Never miss the 24h daily buy until 100/100 (S-tier Doom Tower / Hydra Burner!).`
+    },
+    {
+      name: "300 Energy (Weekly • 7d CD)",
+      cost: "1,000 Gold Bars",
+      status: goldBars >= (ownsDrex ? 1000 : 1360) ? "BUY WEEKLY ✓" : "SAVE FOR DREX FIRST",
+      badgeClass: goldBars >= (ownsDrex ? 1000 : 1360) ? "pass" : "info",
+      note: ownsDrex ? "Best weekly Gold Bar Energy ROI — buy every week!" : "Keep 360 Gold Bars reserved for tomorrow's Drexthar fragment before buying 300 Energy."
+    },
+    {
+      name: "Ancient Shard (Weekly • 7d CD)",
+      cost: "1,200 Gold Bars",
+      status: goldBars >= (ownsDrex ? 2200 : 2560) ? "BUY WEEKLY ✓" : "HOLD BARS",
+      badgeClass: goldBars >= (ownsDrex ? 2200 : 2560) ? "gold" : "muted",
+      note: "Grab after securing Drexthar daily + 300 Energy weekly."
+    }
+  ];
+
+  // 3. Clan Shop Advisor (Clan Gold Budget)
+  const clanGold = Number(account.alliance_coin ?? 0);
+  const yannicaFrags = fragMap.get("yannica") || 0;
+  const yakarlFrags = fragMap.get("yakarl the scourge") || 0;
+  const ownsYakarl = ownedNames.has("yakarl the scourge") || yakarlFrags >= 100;
+  const ownsYannica = ownedNames.has("yannica") || yannicaFrags >= 100;
+  const clanShopItems = [
+    {
+      name: "1,000 Energy (Bi-Weekly Rotation • #1 Priority)",
+      cost: "1,000 Clan Gold",
+      status: clanGold >= 1000 ? "AFFORDABLE ✓" : `BANK ${1000 - clanGold} MORE`,
+      badgeClass: clanGold >= 1000 ? "pass" : "warn",
+      note: "ALWAYS keep ≥1,000 Clan Gold banked for Tuesday 08:00 UTC Energy weeks — highest Energy ROI in the game!"
+    },
+    {
+      name: "Yakarl the Scourge Fragments (Weekly)",
+      cost: "450 Clan Gold / 5 Frags",
+      status: ownsYakarl ? "COMPLETE ✓" : (clanGold >= 1450 ? "BUY ABOVE RESERVE ✓" : "HOLD FOR 1K ENERGY"),
+      badgeClass: ownsYakarl ? "pass" : (clanGold >= 1450 ? "gold" : "info"),
+      note: `Live Fragments: ${yakarlFrags}/100. Free 500-pt Champ Chase Void Lego + S-tier Fire Knight Hard / Dark Fae Freeze carry!`
+    },
+    {
+      name: "Yannica Fragments (Weekly)",
+      cost: "500 Clan Gold / 5 Frags",
+      status: ownsYannica ? "COMPLETE ✓" : (clanGold >= 1500 ? "BUY ABOVE RESERVE ✓" : "HOLD FOR 1K ENERGY"),
+      badgeClass: ownsYannica ? "pass" : (clanGold >= 1500 ? "info" : "muted"),
+      note: `Live Fragments: ${yannicaFrags}/100. Free 500-pt Champ Chase Portal Bank Legendary.`
+    },
+    {
+      name: "Revenge Accessories / Void Shard / Relic Mats",
+      cost: "Surplus Clan Gold",
+      status: clanGold >= 2000 ? "SURPLUS OK" : "HOLD RESERVE",
+      badgeClass: clanGold >= 2000 ? "info" : "muted",
+      note: "Only spend above your 1,000 Clan Gold Energy reserve."
+    }
+  ];
+
+  return {
+    market: {
+      synced: Boolean(mktRaw),
+      slotCount: Number(mktRaw?.slot_count || 0),
+      ancientsBought,
+      ancientsLeft: Math.max(0, 5 - ancientsBought),
+      refreshReady,
+      nextRefreshText: nextRefreshMs === null ? "Open Market in Raid to sync" : (refreshReady ? "FREE REFRESH READY — Open Market in Raid!" : `Next free refresh in ${formatDuration(nextRefreshMs)}`),
+      items: marketItems,
+      mustBuyNow: marketItems.filter(i => i.mustBuy && !i.bought)
+    },
+    bazaar: {
+      goldBars,
+      drexFrags,
+      ownsDrex,
+      items: bazaarItems
+    },
+    clanShop: {
+      clanGold,
+      yannicaFrags,
+      yakarlFrags,
+      items: clanShopItems
+    }
+  };
+}
+
+export function evaluateSparringPitAdvisor(db, account, buildPriorities, accountStage) {
+  const norm = (s) => String(s || "").trim().toLowerCase();
+  const pitRaw = db.live_sparring_pit || null;
+  const slots = Array.isArray(pitRaw?.slots) ? pitRaw.slots : [];
+  const inPitIds = new Set(slots.filter(s => s.hero_id > 0).map(s => Number(s.hero_id)));
+  const inPitNames = new Set(slots.filter(s => s.hero_name).map(s => norm(s.hero_name)));
+
+  const emptySlots = slots.filter(s => s.is_empty);
+  const maxedSlots = slots.filter(s => s.at_max_level);
+  const attentionSlots = emptySlots.length + maxedSlots.length;
+  const attentionSummary = [
+    emptySlots.length > 0 ? `${emptySlots.length} empty slot${emptySlots.length > 1 ? "s" : ""}` : "",
+    maxedSlots.length > 0 ? `${maxedSlots.length} maxed champ${maxedSlots.length > 1 ? "s" : ""} (${maxedSlots.map(s => s.hero_name).join(", ")}) waiting to swap` : ""
+  ].filter(Boolean).join(" & ");
+
+  const rkIngs = new Set(["warmaiden", "diabolist", "spirithost", "justiciar"]);
+  const bmIngs = new Set(["huntress", "bloodhorn", "arbalester", "rockbeast"]);
+  const topBuildRank = new Map();
+  (buildPriorities?.candidates || []).slice(0, 12).forEach((c, idx) => topBuildRank.set(norm(c.name), idx + 1));
+
+  const recs = [];
+  const seenKey = new Set();
+
+  // Combine live unleveled pit candidates + unmaxed build candidates + unmaxed roster champs
+  const rawPool = [
+    ...(db.sparring_pit_candidates || []),
+    ...(db.build_candidates || []).map(c => ({ ...c, is_food: false, max_level: Number(c.rank || 0) * 10 })),
+    ...(db.roster_champions || []).map(c => ({ ...c, is_food: false, max_level: Number(c.rank || 0) * 10 }))
+  ];
+
+  for (const c of rawPool) {
+    const cid = Number(c.champ_id || 0);
+    const rank = Number(c.rank || 0);
+    const lvl = Number(c.level || 0);
+    const maxLvl = Number(c.max_level || rank * 10);
+    if (rank < 3 || lvl >= maxLvl) continue;
+    if (cid > 0 && inPitIds.has(cid)) continue;
+    const dedupKey = cid > 0 ? `id:${cid}` : `${norm(c.name)}:${rank}:${lvl}`;
+    if (seenKey.has(dedupKey)) continue;
+    seenKey.add(dedupKey);
+
+    const nm = norm(c.name);
+    const bpRank = topBuildRank.get(nm) || 0;
+    const isFood = Boolean(c.is_food);
+
+    let priority = 0;
+    let tier = "Optional";
+    let badgeClass = "muted";
+    let why = "";
+
+    if (isFood && rank === 4) {
+      priority = 100 - Math.min(35, lvl); // prefer lower-level 4* food for longest hands-free XP run!
+      if (rkIngs.has(nm)) { priority += 15; tier = "#1 FUSION 4★ FOOD"; badgeClass = "pass"; why = "Relickeeper 4★ ingredient (Lvl 1→40 saves ~352 Energy + adds 250 Champ Chase pts!)"; }
+      else { tier = "#1 4★ FOOD (PEAK ROI)"; badgeClass = "pass"; why = "Peak F2P Sparring Pit ROI: leveling 4★ food Lvl 1→40 saves ~352 Energy (~415–595 E/wk across 5 slots)!"; }
+    } else if (!isFood && bpRank > 0 && bpRank <= 8 && rank >= 4 && rank <= 5) {
+      priority = 92 - bpRank * 2;
+      tier = `#2 BUILD QUEUE (#${bpRank})`;
+      badgeClass = "gold";
+      why = `Top #${bpRank} account build priority — passively level to ${maxLvl} with zero Energy before ranking up!`;
+    } else if (!isFood && rank === 6 && lvl < 50) {
+      priority = 78;
+      tier = "#2 NEW 6★ CARRY";
+      badgeClass = "info";
+      why = "Fresh 6★ carry — soak free passive XP (or run Minotaur 15 if still needing scrolls).";
+    } else if (bmIngs.has(nm) && rank === 3) {
+      priority = 74;
+      tier = "#3 BROADMAW 3★ ING";
+      badgeClass = "pass";
+      why = "Broadmaw 3★ ingredient — Lvl 30 prepares a free 350-pt Champ Chase Void Epic fuse!";
+    } else if (isFood && rank === 3) {
+      priority = 62 - Math.min(25, lvl);
+      tier = "#3 3★ FOOD";
+      badgeClass = "info";
+      why = "Solid passive 3★ food prep when no unleveled 4★ food is waiting.";
+    } else if (!isFood && rank >= 5) {
+      priority = 52;
+      tier = "VAULT / FW PROJECT";
+      badgeClass = "muted";
+      why = `Unmaxed ${rank}★ champion (${lvl}/${maxLvl}) — free passive XP if no 4★ food is available.`;
+    } else {
+      continue;
+    }
+
+    recs.push({
+      champ_id: cid,
+      name: c.name,
+      rarity: c.rarity || "Rare",
+      rank,
+      level: lvl,
+      maxLevel: maxLvl,
+      levelsLeft: maxLvl - lvl,
+      inVault: Boolean(c.in_vault),
+      vaultType: c.vault_type || (c.in_vault ? "Vault" : "Roster"),
+      isFood,
+      priority,
+      tier,
+      badgeClass,
+      why
+    });
+  }
+
+  recs.sort((a, b) => b.priority - a.priority || a.level - b.level);
+
+  return {
+    synced: Boolean(pitRaw),
+    unlockedSlots: Number(pitRaw?.unlocked_slots || slots.filter(s => s.level > 0).length || 0),
+    slots,
+    emptySlots: emptySlots.length,
+    maxedSlots: maxedSlots.length,
+    attentionSlots,
+    attentionSummary,
+    nextRecommendations: recs.slice(0, 10),
+    ruleTip: "F2P Sparring Pit Rule: Stock all 5 Lv1 slots with 4★ food (Lvl 1→40) for peak Energy savings (~415–595 E/wk), or your next Build Priority 5★ carry. Swap out maxed champs immediately!"
+  };
+}
+
 export function evaluateSoulEconomy(db, account, utc) {
   const mortalStones = Number(account.soulstone_mortal || 0);
   const immortalStones = Number(account.soulstone_immortal || 0);
@@ -4595,6 +4977,8 @@ export function buildDailyPlan(db, nowInput = null) {
   const soulEconomy = evaluateSoulEconomy(db, account, utc);
   const grimForestDecks = evaluateGrimForestDecks(db, account);
   const buildPriorities = evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower, teamComposer);
+  const shopsAdvisor = evaluateShopsAndMarket(db, account, accountStage, readiness, now);
+  const sparringPitAdvisor = evaluateSparringPitAdvisor(db, account, buildPriorities, accountStage);
   const bookRoi = evaluateLiveBookRoi(db, account, buildPriorities, teamComposer);
   const rosterBreadth = evaluateRosterBreadth(db, teamComposer);
   const tagAudit = evaluateTagAudit(db);
@@ -4630,6 +5014,25 @@ export function buildDailyPlan(db, nowInput = null) {
       severity: "pass",
       title: `SOUL MERCHANT: BUY ${offer.name} (${offer.grade}★) — ${offer.price} ${offer.currencyLabel}!`,
       detail: offer.advice
+    });
+  }
+
+  // Live Marketplace — Ancient Shard or S-Tier Unicorn Gear on shelf!
+  for (const mBuy of (shopsAdvisor.market?.mustBuyNow || []).slice(0, 2)) {
+    criticalAlerts.push({
+      severity: "pass",
+      title: `MARKETPLACE: BUY ${mBuy.label} (${(mBuy.silver_price || 0).toLocaleString()} Silver)!`,
+      detail: mBuy.reason
+    });
+  }
+
+  // Live Sparring Pit — Idle / Empty / Max-Level Slot Alert!
+  if (sparringPitAdvisor.attentionSlots > 0) {
+    const topRec = sparringPitAdvisor.nextRecommendations[0];
+    criticalAlerts.push({
+      severity: "warn",
+      title: `SPARRING PIT: ${sparringPitAdvisor.attentionSlots} SLOT${sparringPitAdvisor.attentionSlots > 1 ? "S" : ""} EMPTY OR MAXED!`,
+      detail: `${sparringPitAdvisor.attentionSummary}${topRec ? ` Next best to place: ${topRec.name} (${topRec.rank}★ Lvl ${topRec.level}/${topRec.maxLevel} — ${topRec.why}).` : ""}`
     });
   }
 
@@ -5289,6 +5692,8 @@ export function buildDailyPlan(db, nowInput = null) {
     dtBossSuggestions,
     soulEconomy,
     grimForestDecks,
+    shopsAdvisor,
+    sparringPitAdvisor,
     blockerReports,
     borgothPlan,
     speedGuard,
