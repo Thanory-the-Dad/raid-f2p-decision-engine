@@ -424,6 +424,55 @@ assert(dtBossPlan.dtBossSuggestions.nextHard.bossId === "scarab_king", "Rot 1 F5
 assert(dtBossPlan.dtBossSuggestions.nextHard.teams.length === 2 && dtBossPlan.dtBossSuggestions.nextHard.teams[0].members.length === 5, "Next Hard Boss must provide 2 roster-backed 5-champ teams");
 assert(dtBossPlan.dtBossSuggestions.schedule.length === 12, "Full rotation boss schedule must cover all 12 boss floors (F10..F120)");
 
+// =========================================================================
+// TEST 17: Soul Merchant & Coin Advisor (Justin's exact 5,400 Mortal / 691 Immortal / Thor 1* scenario)
+// =========================================================================
+const soulShortPlan = buildDailyPlan({
+  ...qaDb,
+  account_snapshot: {
+    ...qaDb.account_snapshot,
+    soulstone_mortal: 4,
+    soul_coins_mortal: 5400,
+    soul_coins_immortal: 691,
+    essence_immortal: 3,
+    iron_twins_keys: 6
+  },
+  live_soul_merchant: {
+    wishlist: ["Thor Faehammer"],
+    offers: [{ name: "Thor Faehammer", grade: 1, rarity: "Legendary", perfect: true, bought: false, currency: "immortal_essence", price: 20, on_wishlist: true }]
+  }
+}, new Date("2026-12-29T18:00:00Z"));
+assert(soulShortPlan.soulEconomy.mortalBuyableStones === 5 && soulShortPlan.soulEconomy.effectiveMortalStones === 9, "5,400 Mortal Coins must add +5 buyable Mortal Soulstones (4+5=9)");
+assert(soulShortPlan.soulEconomy.immortalConvertibleEssence === 13 && soulShortPlan.soulEconomy.reachableImmortalEssence === 16, "691 Immortal Coins + 3 Essence must equal 16 reachable Essence");
+assert(soulShortPlan.soulEconomy.offers[0].canBuyNow === false && /HOLD \(SHORT 4/i.test(soulShortPlan.soulEconomy.offers[0].action), "Thor 1* (20 Ess) when reachable=16 must say HOLD (SHORT 4 ESSENCE)");
+
+const soulBuyPlan = buildDailyPlan({
+  ...qaDb,
+  account_snapshot: { ...qaDb.account_snapshot, soul_coins_immortal: 691, essence_immortal: 8 },
+  live_soul_merchant: {
+    wishlist: ["Thor Faehammer"],
+    offers: [{ name: "Thor Faehammer", grade: 1, rarity: "Legendary", perfect: true, bought: false, currency: "immortal_essence", price: 20, on_wishlist: true }]
+  }
+}, new Date("2026-12-29T18:00:00Z"));
+assert(soulBuyPlan.soulEconomy.offers[0].canBuyNow === true && /CONVERT COINS & BUY/i.test(soulBuyPlan.soulEconomy.offers[0].action), "Thor 1* (20 Ess) when reachable=21 must recommend CONVERT COINS & BUY!");
+assert(soulBuyPlan.criticalAlerts.some(a => /SOUL MERCHANT: BUY Thor/i.test(a.title)), "Buyable wishlist soul must raise critical alert");
+
+// =========================================================================
+// TEST 18: Grim Forest Normal/Hard Decks + Gem Mine / Arena / Mission Live Alerts
+// =========================================================================
+const megaLivePlan = buildDailyPlan({
+  ...qaDb,
+  live_village: { gem_mine_level: 3, produced_gems: 15, great_hall_total: 42, great_hall_max_stat: 8 },
+  live_arenas: { classic_league: "Gold III", classic_unclaimed_chest: true },
+  live_missions: [{ id: 1, name: "Ascend a Void Champion to Level 6", description: "Ascend 1 Void champ to 6*", collected: 0, required: 1, completed: false }],
+  live_endgame: { cursed_city_stages_cleared: 42, grim_forest_normal_level: 26, grim_forest_hard_level: 0, abyss_locked_champions: ["Kael"] }
+}, new Date("2026-12-29T18:00:00Z"));
+assert(megaLivePlan.grimForestDecks.normalDeck.members.length === 12, "Grim Forest Normal Deck must suggest 12 champions");
+assert(megaLivePlan.grimForestDecks.hardDeck.members.length === 15, "Grim Forest Hard Deck must suggest 15 champions");
+assert(megaLivePlan.criticalAlerts.some(a => /COLLECT GEM MINE/i.test(a.title)), "15/15 Gem Mine must raise alert");
+assert(megaLivePlan.criticalAlerts.some(a => /CLAIM WEEKLY CLASSIC ARENA CHEST/i.test(a.title)), "Unclaimed Arena chest must raise alert");
+assert(megaLivePlan.criticalAlerts.some(a => /LIVE PROGRESS MISSION HOLD/i.test(a.title)), "Non-retroactive 6* ascension mission must raise hold alert");
+
 print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);

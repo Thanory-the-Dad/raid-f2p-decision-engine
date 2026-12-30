@@ -125,6 +125,23 @@ public static class DecisionEnginePayloadBuilder
                 masteries_done = masteriesDone,
                 mastery_count = h.MasteryCount,
                 equipped_gear_count = h.EquippedGearCount,
+                max_gear_slots = h.MaxGearSlots,
+                is_fully_equipped = h.EquippedGearCount >= h.MaxGearSlots,
+                has_bloodshield = h.HasBloodshield,
+                equipped_sets = h.EquippedSets,
+                base_speed = h.BaseSpeed,
+                current_stats = new
+                {
+                    speed = h.EquippedSpeed,
+                    acc = h.EquippedAcc,
+                    res = h.EquippedRes,
+                    crit_rate = h.EquippedCritRate,
+                    crit_dmg = h.EquippedCritDmg,
+                    sets = h.EquippedSets,
+                    gear_count = h.EquippedGearCount,
+                    max_slots = h.MaxGearSlots,
+                    synced_utc = s.SnapshotUtc.ToString("o"),
+                },
                 books_invested = h.BooksInvested,
                 books_total = h.BooksTotal,
                 books_left = booksLeft,
@@ -386,14 +403,136 @@ public static class DecisionEnginePayloadBuilder
                 }).ToList(),
         } : null;
 
-        // Live Borgoth / Assets summary
+        // Live Borgoth / Relics summary (detects Golden Elixir & Lifedrain/Thunderbolt Spear automatically!)
+        bool hasGoldenElixir = s.Relics.Any(r => r.Name.Contains("Golden Elixir", StringComparison.OrdinalIgnoreCase));
+        var lifedrainRelics = s.Relics
+            .Where(r => r.Name.Contains("Thunderbolt", StringComparison.OrdinalIgnoreCase)
+                     || r.Name.Contains("Lifedrain", StringComparison.OrdinalIgnoreCase)
+                     || r.Name.Contains("Aspect of Siroth", StringComparison.OrdinalIgnoreCase))
+            .Select(r => string.IsNullOrEmpty(r.EquippedHeroName) ? r.Name : $"{r.Name} on {r.EquippedHeroName}")
+            .ToList();
+
         object liveBorgothAssets = new
         {
             synced_utc = s.SnapshotUtc.ToString("o"),
             bloodshield_owned = s.BloodshieldAccessoriesOwned,
+            bloodshield_pieces = s.BloodshieldAccessoriesOwned,
+            has_golden_elixir = hasGoldenElixir,
+            lifedrain_relics = lifedrainRelics,
             total_heroes_scanned = s.Heroes.Count,
             six_star_count = s.Heroes.Count(h => h.Grade >= 6),
         };
+
+        // Live Champion Fragment Bank + automatic Champ Chase Portal Bank totals
+        var liveFragmentBank = s.FragmentBank.Select(f => new
+        {
+            hero_type_id = f.HeroTypeId,
+            name = f.Name,
+            rarity = RarityName(f.Rarity),
+            affinity = ElemName(f.Element),
+            count = f.Count,
+            ready = f.Ready,
+        }).ToList();
+
+        int pbLegAff = s.FragmentBank.Count(f => f.Ready && f.Rarity >= 5 && f.Element != 4);
+        int pbLegVoid = s.FragmentBank.Count(f => f.Ready && f.Rarity >= 5 && f.Element == 4);
+        int pbEpicAff = s.FragmentBank.Count(f => f.Ready && f.Rarity == 4 && f.Element != 4);
+        int pbEpicVoid = s.FragmentBank.Count(f => f.Ready && f.Rarity == 4 && f.Element == 4);
+
+        object? liveVillage = s.Village != null ? new
+        {
+            synced_utc = s.SnapshotUtc.ToString("o"),
+            gem_mine_level = s.Village.GemMineLevel,
+            produced_gems = s.Village.ProducedGems,
+            excess_gem_mine_hours = s.Village.ExcessGemMineHours,
+            sparring_pit_level = s.Village.SparringPitLevel,
+            great_hall_total = s.Village.GreatHallTotal,
+            great_hall_max_stat = s.Village.GreatHallMaxStat,
+            great_hall = s.Village.GreatHall,
+            area_bonuses = s.Village.AreaBonuses,
+        } : null;
+
+        object? liveSoulMerchant = (s.SoulMerchantOffers.Count > 0 || s.SoulWishlist.Count > 0) ? new
+        {
+            synced_utc = s.SnapshotUtc.ToString("o"),
+            wishlist = s.SoulWishlist,
+            offers = s.SoulMerchantOffers.Select(o => new
+            {
+                hero_type_id = o.HeroTypeId,
+                name = o.Name,
+                grade = o.Grade,
+                rarity = RarityName(o.Rarity),
+                perfect = o.Perfect,
+                bought = o.Bought,
+                currency = o.Currency,
+                price = o.Price,
+                on_wishlist = o.OnWishlist,
+            }).ToList(),
+        } : null;
+
+        object? liveArenas = s.Arenas != null ? new
+        {
+            synced_utc = s.SnapshotUtc.ToString("o"),
+            classic_league = s.Arenas.ClassicLeague,
+            classic_points = s.Arenas.ClassicPoints,
+            classic_wins = s.Arenas.ClassicWins,
+            classic_losses = s.Arenas.ClassicLosses,
+            classic_unclaimed_chest = s.Arenas.ClassicUnclaimedChest,
+            tag_league = s.Arenas.TagLeague,
+            tag_points = s.Arenas.TagPoints,
+            live_tier = s.Arenas.LiveTier,
+            live_points = s.Arenas.LivePoints,
+            live_wins = s.Arenas.LiveWins,
+            live_losses = s.Arenas.LiveLosses,
+        } : null;
+
+        object? liveRelics = s.Relics.Count > 0 ? new
+        {
+            synced_utc = s.SnapshotUtc.ToString("o"),
+            total_count = s.Relics.Count,
+            pity_counter = s.RelicPityCounter,
+            has_golden_elixir = hasGoldenElixir,
+            items = s.Relics.OrderByDescending(r => r.Rarity).ThenByDescending(r => r.Level).Select(r => new
+            {
+                id = r.Id,
+                name = r.Name,
+                rarity = RarityName(r.Rarity),
+                rank = r.Rank,
+                level = r.Level,
+                equipped_hero = r.EquippedHeroName,
+            }).ToList(),
+        } : null;
+
+        var liveMissions = s.ActiveMissions.Select(m => new
+        {
+            id = m.QuestId,
+            name = m.Name,
+            description = m.Description,
+            collected = m.Collected,
+            required = m.Required,
+            completed = m.Completed,
+            ready_to_claim = m.ReadyToClaim,
+        }).ToList();
+
+        var liveEvents = s.LiveGlobalEvents.Select((e, idx) => new
+        {
+            event_id = $"live-ge-{idx + 1}",
+            name = e.Name,
+            category = e.Category,
+            start_utc = e.StartUtc?.ToString("o"),
+            end_utc = e.EndUtc?.ToString("o"),
+            source = "Live Raid 12.x",
+        }).ToList();
+
+        object? liveEndgame = s.EndgameProgress != null ? new
+        {
+            synced_utc = s.SnapshotUtc.ToString("o"),
+            cursed_city_stages_cleared = s.EndgameProgress.CursedCityStagesCleared,
+            grim_forest_normal_level = s.EndgameProgress.GrimForestNormalLevel,
+            grim_forest_hard_level = s.EndgameProgress.GrimForestHardLevel,
+            abyss_highest_difficulty = s.EndgameProgress.AbyssHighestDifficulty,
+            abyss_locked_champions = s.EndgameProgress.AbyssLockedChampions,
+        } : null;
 
         object? liveCcFusions = s.Heroes.Count > 0 ? new
         {
@@ -496,6 +635,15 @@ public static class DecisionEnginePayloadBuilder
                     prism_crystals = GetBm(s, 10650),
                     prism_jewels = GetBm(s, 10700),
                     fragments_ready_count = s.FragmentsReadyCount,
+                    portal_bank_synced_live = s.FragmentBank.Count > 0,
+                    portal_bank_live = s.FragmentBank.Count > 0 ? new
+                    {
+                        leg_affinity = pbLegAff,
+                        leg_void = pbLegVoid,
+                        epic_affinity = pbEpicAff,
+                        epic_void = pbEpicVoid,
+                    } : null,
+                    arena_tier = !string.IsNullOrEmpty(s.Arenas?.ClassicLeague) ? s.Arenas!.ClassicLeague : null,
                     adv_quest_cumulative = s.AdvancedDailyCumulative > 0 ? (int?)s.AdvancedDailyCumulative : null,
                     potions_synced_live = true,
                     potions = new Dictionary<string, object>
@@ -583,6 +731,14 @@ public static class DecisionEnginePayloadBuilder
                 live_clan_progress = liveClanProgress,
                 live_borgoth_assets = liveBorgothAssets,
                 live_cc_fusions = liveCcFusions,
+                live_fragment_bank = liveFragmentBank,
+                live_village = liveVillage,
+                live_soul_merchant = liveSoulMerchant,
+                live_arenas = liveArenas,
+                live_relics = liveRelics,
+                live_missions = liveMissions,
+                live_global_events = liveEvents,
+                live_endgame = liveEndgame,
             }
         };
     }
@@ -628,6 +784,20 @@ public static class DecisionEnginePayloadBuilder
                 if (liveSr["hard_cleared"] is JArray hardArr) dtSr["hard_cleared"] = hardArr.DeepClone();
             }
 
+            // Auto-sync live Champ Chase Portal Bank counts (100/100 fragment champs ready to summon!)
+            if (incomingAcc.Value<bool?>("portal_bank_synced_live") == true && incomingAcc["portal_bank_live"] is JObject pbl)
+            {
+                if (targetAcc["portal_bank"] is not JObject pb)
+                {
+                    pb = new JObject();
+                    targetAcc["portal_bank"] = pb;
+                }
+                pb["leg_affinity"] = pbl["leg_affinity"]!.DeepClone();
+                pb["leg_void"] = pbl["leg_void"]!.DeepClone();
+                pb["epic_affinity"] = pbl["epic_affinity"]!.DeepClone();
+                pb["epic_void"] = pbl["epic_void"]!.DeepClone();
+            }
+
             // Auto-populate progression_profile.dungeons & faction_wars_stars from live Raid StageProgress
             if (incomingAcc["live_stage_progress"] is JObject lsp)
             {
@@ -667,13 +837,66 @@ public static class DecisionEnginePayloadBuilder
             }
         }
 
-        foreach (string key in new[] { "calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions", "build_candidates" })
+        foreach (string key in new[]
+        {
+            "calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions",
+            "build_candidates", "live_fragment_bank", "live_village", "live_soul_merchant",
+            "live_arenas", "live_relics", "live_missions", "live_global_events", "live_endgame"
+        })
         {
             if (pushedDb[key] != null && pushedDb[key]!.Type != JTokenType.Null)
                 db[key] = pushedDb[key]!.DeepClone();
         }
 
-        // Merge roster while preserving manual overrides (masteries_done / has_bloodshield)
+        // Auto-populate Cursed City & Grim Forest progression dropdowns when live endgame progress is synced
+        if (pushedDb["live_endgame"] is JObject leg)
+        {
+            if (targetAcc["progression_profile"] is not JObject prof)
+            {
+                prof = new JObject();
+                targetAcc["progression_profile"] = prof;
+            }
+            int ccStages = leg.Value<int>("cursed_city_stages_cleared");
+            int gfNorm = leg.Value<int>("grim_forest_normal_level");
+            int gfHard = leg.Value<int>("grim_forest_hard_level");
+            if (ccStages > 0) prof["cursed_city_status"] = $"Live: {ccStages} Stages Cleared";
+            if (gfHard > 0) prof["grim_forest_status"] = $"Live: Hard Lvl {gfHard} (Normal Lvl {gfNorm})";
+            else if (gfNorm > 0) prof["grim_forest_status"] = $"Live: Normal Lvl {gfNorm}";
+        }
+
+        // Merge roster & build_candidates while preserving manual overrides + caching Last Fully Equipped stats!
+        if (db["champion_full_gear_cache"] is not JObject gearCache)
+        {
+            gearCache = new JObject();
+            db["champion_full_gear_cache"] = gearCache;
+        }
+        void AttachFullGearCache(JObject chObj)
+        {
+            string cid = (chObj["champ_id"]?.ToString() ?? "").Trim();
+            string cname = (chObj.Value<string>("name") ?? "").Trim().ToLowerInvariant();
+            string key = !string.IsNullOrEmpty(cid) ? $"id:{cid}" : cname;
+            bool isFull = chObj.Value<bool?>("is_fully_equipped") == true;
+            if (isFull && chObj["current_stats"] is JObject cs)
+            {
+                gearCache[key] = cs.DeepClone();
+                chObj["last_full_stats"] = cs.DeepClone();
+            }
+            else if (gearCache[key] is JObject cachedFull)
+            {
+                chObj["last_full_stats"] = cachedFull.DeepClone();
+            }
+            else if (!string.IsNullOrEmpty(cname) && gearCache[cname] is JObject cachedByName)
+            {
+                chObj["last_full_stats"] = cachedByName.DeepClone();
+            }
+        }
+
+        if (db["build_candidates"] is JArray bcArr)
+        {
+            foreach (var tok in bcArr)
+                if (tok is JObject co) AttachFullGearCache(co);
+        }
+
         if (pushedDb["roster_champions"] is JArray incomingRoster && incomingRoster.Count > 0)
         {
             var overrides = db["roster_overrides"] as JObject ?? new JObject();
@@ -690,6 +913,7 @@ public static class DecisionEnginePayloadBuilder
                     if (ov["masteries_done"] != null) clone["masteries_done"] = ov["masteries_done"]!.DeepClone();
                     if (ov["has_bloodshield"] != null) clone["has_bloodshield"] = ov["has_bloodshield"]!.DeepClone();
                 }
+                AttachFullGearCache(clone);
                 merged.Add(clone);
             }
             db["roster_champions"] = merged;

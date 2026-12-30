@@ -1252,6 +1252,41 @@ function renderDashboard(plan) {
           </details>
         ` : ""}
 
+        ${(store.db.live_village || store.db.live_arenas || store.db.live_relics || (store.db.live_missions || []).length > 0) ? `
+          <details class="clean-drawer" style="margin-bottom:0;">
+            <summary>
+              <span>Live Bastion Telemetry (Gem Mine, Great Hall, Arenas, Relics &amp; Missions)</span>
+              <span class="badge pass">LIVE • Direct Raid</span>
+            </summary>
+            <div class="grid-2" style="gap:10px;margin-top:8px;font-size:12px;">
+              ${store.db.live_village ? `
+                <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+                  <div class="flex-between"><strong>Gem Mine &amp; Great Hall</strong><span class="badge ${store.db.live_village.produced_gems >= 15 ? "warn" : "pass"}" style="font-size:10px;">Mine Lv ${store.db.live_village.gem_mine_level || 0} • ${store.db.live_village.produced_gems || 0}/15 Gems</span></div>
+                  <div class="muted-text" style="margin-top:4px;">Great Hall Total: <strong>Lv ${store.db.live_village.great_hall_total || 0}</strong> (Highest Stat: <strong>${store.db.live_village.great_hall_max_stat || 0}/10</strong>) • Sparring Pit: Lv ${store.db.live_village.sparring_pit_level || 0}</div>
+                </div>
+              ` : ""}
+              ${store.db.live_arenas ? `
+                <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+                  <div class="flex-between"><strong>Live Arena Tiers</strong>${store.db.live_arenas.classic_unclaimed_chest ? `<span class="badge gold" style="font-size:10px;">CHEST READY</span>` : `<span class="badge info" style="font-size:10px;">Synced</span>`}</div>
+                  <div class="muted-text" style="margin-top:4px;">Classic: <strong>${esc(store.db.live_arenas.classic_league || "—")}</strong> (${store.db.live_arenas.classic_points || 0} pts) • Tag 3v3: <strong>${esc(store.db.live_arenas.tag_league || "—")}</strong> • Live: <strong>${esc(store.db.live_arenas.live_tier || "—")}</strong> (${store.db.live_arenas.live_points || 0} pts)</div>
+                </div>
+              ` : ""}
+              ${store.db.live_relics ? `
+                <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+                  <div class="flex-between"><strong>Relics Vault (${store.db.live_relics.total_count || 0} Owned)</strong><span class="badge void" style="font-size:10px;">Pity: ${store.db.live_relics.pity_counter || 0}</span></div>
+                  <div class="muted-text" style="margin-top:4px;">${(store.db.live_relics.items || []).slice(0, 5).map(r => `${esc(r.name)}${r.equipped_hero ? ` (${esc(r.equipped_hero)})` : ""}`).join(" • ") || "None equipped"}</div>
+                </div>
+              ` : ""}
+              ${(store.db.live_missions || []).length > 0 ? `
+                <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+                  <div class="flex-between"><strong>Active Progress Missions (${store.db.live_missions.length})</strong><span class="badge info" style="font-size:10px;">Arbiter / Ramantu / Marius</span></div>
+                  <div class="muted-text" style="margin-top:4px;">${store.db.live_missions.slice(0, 3).map(m => `• ${esc(m.name)} (${m.collected}/${m.required})`).join("<br/>")}</div>
+                </div>
+              ` : ""}
+            </div>
+          </details>
+        ` : ""}
+
         ${!stage.isStarter && stage.unlockedModes?.doomTower && plan.blockerReports.length > 0 ? `
           <details class="clean-drawer" style="margin-bottom:0;">
             <summary><span>Doom Tower &amp; Active Blocker (Normal ${plan.doomTower.normFloor}/120 • Hard F${plan.doomTower.hardFloor})</span><span class="badge void">${esc(plan.blockerReports[0].eval.selectedTier.id)}</span></summary>
@@ -1769,7 +1804,7 @@ function renderBank(plan) {
           <h2 class="card-title">Free Champion Chase "Portal Bank" (Unclaimed Fragment &amp; Fusion Champs)</h2>
           <p class="card-subtitle">Guaranteed 0-shard Champion Chase points waiting in your Portal: <strong class="mono" style="color:var(--status-pass);">${plan.readiness.portalCcPoints.toLocaleString()} pts</strong> (Goal: 1,500+ pts)</p>
         </div>
-        <span class="badge ${verified.portal_bank ? "info" : "warn"}">${verified.portal_bank ? "MANUAL (SAVED)" : "ENTER REAL #"}</span>
+        <span class="badge ${acc.portal_bank_synced_live ? "pass" : verified.portal_bank ? "info" : "warn"}">${acc.portal_bank_synced_live ? "LIVE • DIRECT RAID" : verified.portal_bank ? "MANUAL (SAVED)" : "ENTER REAL #"}</span>
       </div>
       <div class="form-grid">
         <div class="field"><label>Affinity Frag Legos (500 pts)</label><input type="number" min="0" data-bank-pb="leg_affinity" value="${pb.leg_affinity || 0}" /></div>
@@ -1780,11 +1815,75 @@ function renderBank(plan) {
         <div class="field"><label>Relickeeper Ready (250 pts)</label><input type="number" min="0" data-bank-pb="relickeeper_ready" value="${pb.relickeeper_ready || 0}" /></div>
         <div class="field"><label>Prism Crystals Banked (~300 pts)</label><input type="number" min="0" data-bank-pb="prism_crystals_banked" value="${pb.prism_crystals_banked || 0}" /></div>
       </div>
+      ${Array.isArray(store.db.live_fragment_bank) && store.db.live_fragment_bank.length > 0 ? `
+        <details class="clean-drawer" style="margin-top:12px;margin-bottom:0;">
+          <summary><span>Live Champion Fragment Bank (${store.db.live_fragment_bank.filter(f => f.ready).length} Ready to Summon • ${store.db.live_fragment_bank.length} Total Tracked)</span><span class="badge pass">LIVE • Direct Raid</span></summary>
+          <div class="grid-3" style="gap:6px;margin-top:8px;">
+            ${store.db.live_fragment_bank.slice(0, 24).map(f => `
+              <div class="flex-between" style="padding:6px 8px;background:var(--bg-root);border:1px solid ${f.ready ? "rgba(52,211,153,0.45)" : "var(--border)"};border-radius:6px;font-size:11.5px;">
+                <div><strong>${esc(f.name)}</strong><div class="muted-text" style="font-size:10px;">${esc(f.rarity)} • ${esc(f.affinity)}</div></div>
+                <span class="badge ${f.ready ? "pass" : "muted"} mono" style="font-size:10px;">${f.count}/100${f.ready ? " ✓" : ""}</span>
+              </div>
+            `).join("")}
+          </div>
+        </details>
+      ` : ""}
     </div>
     ${renderRepeatableCcFusionsCard(plan)}
     ` : ""}
 
     ${renderBankSection("Daily & Weekly Keys", "All 13 keys & tokens synced live from Raid — Doom Tower keys strictly cap at 10/day with no rollover", BANK_CATALOG.keys)}
+    ${plan.soulEconomy ? (() => {
+      const se = plan.soulEconomy;
+      return `
+      <div class="card section-gap">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Altar of Souls — Soul Merchant &amp; Coin Spending Advisor</h2>
+            <p class="card-subtitle">Converts Mortal/Immortal/Eternal Coins into real buying power &amp; evaluates live 6-hour Soul Merchant offers (Targeted Core Soul Essence &gt; Random Soulstone!)</p>
+          </div>
+          <span class="badge ${se.syncedMerchant ? "pass" : "info"}">${se.syncedMerchant ? "LIVE SOUL MERCHANT ✓" : "LIVE COINS & ESSENCE"}</span>
+        </div>
+
+        <div class="grid-3" style="gap:10px;margin-bottom:12px;">
+          <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+            <div class="flex-between"><strong>Mortal Coins → Stones</strong><span class="badge ${se.mortalVerdict.badgeClass}" style="font-size:10px;">${esc(se.mortalVerdict.badge)}</span></div>
+            <div class="mono" style="font-size:16px;font-weight:800;margin:4px 0;">${se.mortalStones} owned + ${se.mortalBuyableStones} buyable = <span style="color:var(--status-pass);">${se.effectiveMortalStones}</span></div>
+            <div class="muted-text" style="font-size:11px;">${esc(se.mortalVerdict.text)}</div>
+          </div>
+          <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+            <div class="flex-between"><strong>Immortal Coins (50→Ess / 1k→Stone)</strong><span class="badge ${se.immortalVerdict.badgeClass}" style="font-size:10px;">${esc(se.immortalVerdict.badge)}</span></div>
+            <div class="mono" style="font-size:16px;font-weight:800;margin:4px 0;">${se.immortalEssence} Ess + ${se.immortalConvertibleEssence} conv = <span style="color:var(--accent-gold);">${se.reachableImmortalEssence} Reachable</span></div>
+            <div class="muted-text" style="font-size:11px;">${esc(se.immortalVerdict.text)}</div>
+          </div>
+          <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+            <div class="flex-between"><strong>Eternal Coins &amp; Where to Earn More</strong><span class="badge void" style="font-size:10px;">${se.reachableEternalEssence} Eternal Ess</span></div>
+            <div class="mono" style="font-size:14px;font-weight:700;margin:4px 0;">${se.eternalEssence} Ess + ${se.eternalConvertibleEssence} conv (${se.eternalCoins.toLocaleString()} coins)</div>
+            <div class="muted-text" style="font-size:11px;"><strong>Earn more today:</strong> ${se.earnSources.map(esc).join(" • ")}</div>
+          </div>
+        </div>
+
+        ${se.offers.length > 0 ? `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Soul Merchant Offer</th><th>Stars</th><th>Price</th><th>Status</th><th>Decision</th></tr></thead>
+              <tbody>
+                ${se.offers.map(o => `
+                  <tr class="${o.canBuyNow ? "highlight-row" : ""}">
+                    <td><strong>${esc(o.name)}</strong> ${o.onWishlist ? `<span class="badge gold" style="font-size:9.5px;">WISHLIST</span>` : ""} ${o.isCore ? `<span class="badge pass" style="font-size:9.5px;">6★ CORE</span>` : o.ownedRank > 0 ? `<span class="badge info" style="font-size:9.5px;">Owned ${o.ownedRank}★</span>` : ""}</td>
+                    <td class="num mono">${o.grade}★ ${o.perfect ? "Perfect" : "Split"}</td>
+                    <td class="num mono">${o.price} ${esc(o.currencyLabel)}</td>
+                    <td><span class="badge ${o.badgeClass}" style="font-size:10px;">${esc(o.action)}</span></td>
+                    <td class="muted-text" style="font-size:11.5px;">${esc(o.advice)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : `<div class="muted-text" style="font-size:11.5px;">Open the Altar of Souls in Raid once per session to sync the live 6-hour Soul Merchant shelf &amp; your Wishlist${se.wishlist.length > 0 ? ` (Wishlist synced: ${se.wishlist.map(esc).join(", ")})` : ""}.</div>`}
+      </div>
+      `;
+    })() : ""}
     ${renderBankSection("Soulstones, Soul Essence, Oils & Extracts", "Synced live from Raid — hold Soulstones, Prism Jewels & Oils for 2× / Soul Chase / Gear Ascension events", BANK_CATALOG.soulsAndAscension)}
     ${renderBankSection("Forge, Clan & Arena Materials", "Synced live from Raid (Magisteel, Corehammers, Mythical Dust, Clan Gold, Tag Arena Gold Bars, Classic Arena Gold Medals)", BANK_CATALOG.forgeAndClan)}
 
@@ -3670,8 +3769,63 @@ function renderRoster(plan) {
           </table>
         </div>
       `;
-    } else {
+    } else if (teamComposerTab === "grimforest") {
+      const gf = plan.grimForestDecks || { normalDeck: { members: [] }, hardDeck: { members: [] }, abyssLocked: [] };
+      const renderDeck = (deck, cls) => `
+        <div style="padding:11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+          <div class="flex-between" style="gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+            <div>
+              <strong style="font-size:13.5px;">${esc(deck.title)}</strong>
+              <div class="muted-text" style="font-size:11px;">${esc(deck.subtitle)}</div>
+            </div>
+            <span class="badge ${cls}" style="font-size:10px;">${deck.readyCount}/${deck.total} Ready ✓</span>
+          </div>
+          <div style="display:grid;gap:4px;">
+            ${(deck.members || []).map((m, idx) => `
+              <div class="flex-between" style="gap:6px;flex-wrap:wrap;padding:5px 7px;border-radius:4px;background:rgba(255,255,255,0.025);font-size:11.5px;">
+                <div>
+                  <span class="muted-text mono">#${idx + 1}</span>
+                  <strong>${esc(m.name)}</strong>
+                  <span class="muted-text"> (${m.rank}★ L${m.level}${m.inVault ? " • Vault" : ""}) — ${esc(m.roleLabel)}</span>
+                </div>
+                <div class="flex-row" style="gap:4px;">
+                  ${(m.flags || []).map(f => `<span class="badge ${f.cls}" style="font-size:9.5px;padding:1px 5px;">${esc(f.label)}</span>`).join("")}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
       bodyHtml = `
+        <div class="alert info" style="margin-bottom:10px;">
+          <div class="alert-title">Grim Forest Decks (Normal &amp; Hard) &amp; Abyss Devourer 28-Day Lockout Watch</div>
+          <div class="alert-body">
+            Distorted Energy: <strong>${gf.distortedEnergy}/30</strong>${gf.normalLevel > 0 ? ` • Live Normal Lvl <strong>${gf.normalLevel}</strong>` : ""}${gf.hardLevel > 0 ? ` • Live Hard Lvl <strong>${gf.hardLevel}</strong>` : ""}.
+            ${gf.abyssLocked.length > 0 ? `<br/><strong>Abyss Devourer Locked (28d):</strong> ${gf.abyssLocked.map(n => `<span class="badge void" style="font-size:9.5px;margin-right:3px;">${esc(n)}</span>`).join("")}` : " No champions currently locked in Abyss Devourer."}
+          </div>
+        </div>
+        <div class="grid-2" style="gap:12px;">
+          ${renderDeck(gf.normalDeck, "pass")}
+          ${renderDeck(gf.hardDeck, "void")}
+        </div>
+      `;
+    } else {
+      const lv = store.db.live_village || null;
+      const ghEntries = lv?.great_hall ? Object.entries(lv.great_hall) : [];
+      const abEntries = lv?.area_bonuses ? Object.entries(lv.area_bonuses) : [];
+      bodyHtml = `
+        ${(ghEntries.length > 0 || abEntries.length > 0) ? `
+          <div class="grid-2" style="gap:10px;margin-bottom:10px;">
+            <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:12px;">
+              <div class="flex-between" style="margin-bottom:6px;"><strong>Live Great Hall (Total Lv ${lv.great_hall_total || 0})</strong><span class="badge pass" style="font-size:10px;">Max Stat: ${lv.great_hall_max_stat || 0}/10</span></div>
+              ${ghEntries.map(([aff, stats]) => `<div style="margin-bottom:3px;"><strong>${esc(aff)}:</strong> <span class="muted-text">${Object.entries(stats).map(([k, v]) => `${esc(k)} ${v}`).join(" • ")}</span></div>`).join("") || `<div class="muted-text">No Great Hall levels yet</div>`}
+            </div>
+            <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:12px;">
+              <div class="flex-between" style="margin-bottom:6px;"><strong>Live Arena Area Bonuses (Synced)</strong><span class="badge pass" style="font-size:10px;">LIVE • Direct Raid</span></div>
+              ${abEntries.map(([loc, stats]) => `<div style="margin-bottom:3px;"><strong>${esc(loc)}:</strong> <span class="muted-text">${Object.entries(stats).map(([k, v]) => `${esc(k)} +${v}`).join(" • ")}</span></div>`).join("") || `<div class="muted-text">No Area Bonuses spent yet</div>`}
+            </div>
+          </div>
+        ` : ""}
         <div class="alert info" style="margin-bottom:10px;">
           <div class="alert-title">Live Arena Area Bonus Routing (Doc 5 + Muse Priority)</div>
           <div class="alert-body">Prioritize Hydra first (Ignore DEF, RES, ACC, SPD), then cheap Grade-1 FW Hard crests, then Cursed City — NEVER upgrade Demon Lord SPD mid-tune!</div>
@@ -3699,10 +3853,11 @@ function renderRoster(plan) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Best Activity Teams &amp; Universal Planning Suite</h2>
-            <p class="card-subtitle">Current Focus: <strong>${esc(tc.activeGate?.title || "")}</strong> — UNM, Hydra, Chimera, What-If, Book ROI, Breadth &amp; Tag Audit</p>
+            <p class="card-subtitle">Current Focus: <strong>${esc(tc.activeGate?.title || "")}</strong> — Top 3 Teams, Grim Forest Decks, UNM, Hydra, Chimera, What-If, Book ROI &amp; Area Bonuses</p>
           </div>
           <div class="flex-row" style="gap:5px;flex-wrap:wrap;">
-            <button class="btn btn-sm ${teamComposerTab === "top3" ? "btn-primary" : ""}" data-team-tab="top3">Top 3 Teams (Bosses &amp; Dungeons)</button>
+            <button class="btn btn-sm ${teamComposerTab === "top3" ? "btn-primary" : ""}" data-team-tab="top3">Top 3 Teams</button>
+            <button class="btn btn-sm ${teamComposerTab === "grimforest" ? "btn-primary" : ""}" data-team-tab="grimforest">Grim Forest Decks</button>
             <button class="btn btn-sm ${teamComposerTab === "unm" ? "btn-primary" : ""}" data-team-tab="unm">UNM &amp; Tune Calc</button>
             <button class="btn btn-sm ${teamComposerTab === "hydra" ? "btn-primary" : ""}" data-team-tab="hydra">Hydra (${hy.headsCoveredCount}/6)</button>
             <button class="btn btn-sm ${teamComposerTab === "chimera" ? "btn-primary" : ""}" data-team-tab="chimera">Chimera (${ch.formsCoveredCount}/4)</button>
@@ -3765,6 +3920,7 @@ function renderRoster(plan) {
               <th>Champion</th>
               <th>Rarity / Affinity</th>
               <th>Rank / Lvl</th>
+              <th>Gear &amp; Live Stats (Current vs. Last Full)</th>
               <th>Masteries</th>
               <th>Bloodshield</th>
               <th>Role Tags &amp; Notes</th>
@@ -3772,7 +3928,14 @@ function renderRoster(plan) {
             </tr>
           </thead>
           <tbody>
-            ${filtered.map(c => `
+            ${filtered.map(c => {
+              const maxSlots = Number(c.max_gear_slots || (Number(c.ascension || 0) >= 6 ? 9 : Number(c.ascension || 0) >= 5 ? 8 : Number(c.rank || 0) >= 4 ? 7 : 6));
+              const eqCnt = Number(c.equipped_gear_count || 0);
+              const isFull = eqCnt >= maxSlots;
+              const cs = c.current_stats || null;
+              const lf = c.last_full_stats || null;
+              const fmtStats = (st) => st ? `SPD ${st.speed || 0} • ACC ${st.acc || 0} • RES ${st.res || 0}${st.crit_rate ? ` • CR ${st.crit_rate}%` : ""}` : "";
+              return `
               <tr>
                 <td>
                   <strong>${esc(c.name)}</strong> ${c.locked_core ? `<span class="badge gold">CORE</span>` : ""}
@@ -3784,6 +3947,14 @@ function renderRoster(plan) {
                   <span class="badge muted">${esc(c.affinity)}</span>
                 </td>
                 <td class="num">${c.rank}★ Lvl ${c.level}</td>
+                <td style="font-size:11px;min-width:195px;">
+                  <div>
+                    <span class="badge ${isFull ? "pass" : eqCnt > 0 ? "warn" : "muted"}" style="font-size:9.5px;">${eqCnt}/${maxSlots} ${isFull ? "FULL ✓" : "SWAPPED"}</span>
+                    ${cs ? `<span class="mono" style="margin-left:4px;">${esc(fmtStats(cs))}</span>` : ""}
+                  </div>
+                  ${Array.isArray(c.equipped_sets) && c.equipped_sets.length > 0 ? `<div class="muted-text" style="font-size:10px;">Sets: ${esc(c.equipped_sets.join(", "))}</div>` : ""}
+                  ${!isFull && lf ? `<div style="font-size:10px;color:var(--accent-gold);margin-top:2px;"><strong>Last Full (${lf.max_slots || maxSlots}/${lf.max_slots || maxSlots}):</strong> <span class="mono">${esc(fmtStats(lf))}</span>${Array.isArray(lf.sets) && lf.sets.length ? ` (${esc(lf.sets.join(", "))})` : ""}</div>` : ""}
+                </td>
                 <td>
                   <button class="btn btn-sm" data-toggle-champ-field="${esc(c.champ_id)}" data-field="masteries_done">
                     ${c.masteries_done ? "✅ Done" : "⏳ Needs Mino 15"}
@@ -3802,7 +3973,8 @@ function renderRoster(plan) {
                 </td>
                 <td><button class="btn btn-sm btn-danger" data-delete-champ="${esc(c.champ_id)}">Remove</button></td>
               </tr>
-            `).join("")}
+              `;
+            }).join("")}
           </tbody>
         </table>
       </div>

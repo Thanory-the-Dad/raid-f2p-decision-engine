@@ -615,6 +615,7 @@ class RaidHandler(BaseHTTPRequestHandler):
                         "gear_backlog_12_15", "gear_backlog_synced_live",
                         "live_cvc_active", "live_cvc_is_pr",
                         "dt_synced_live", "dt_rotation", "dt_norm_floor", "dt_hard_floor", "dt_live_secret_rooms",
+                        "portal_bank_synced_live", "portal_bank_live", "arena_tier",
                         "stage20_synced_live", "stage20_dungeons", "live_stage_progress",
                         "snapshot_utc",
                     ]
@@ -637,6 +638,11 @@ class RaidHandler(BaseHTTPRequestHandler):
                         db["account_snapshot"].setdefault("manual_bank_verified", {})["tomes"] = True
                     if incoming_acc.get("inbox_synced_live"):
                         db["account_snapshot"].setdefault("manual_bank_verified", {})["inbox"] = True
+                    if incoming_acc.get("portal_bank_synced_live") and isinstance(incoming_acc.get("portal_bank_live"), dict):
+                        pb = db["account_snapshot"].setdefault("portal_bank", {})
+                        for pbk in ("leg_affinity", "leg_void", "epic_affinity", "epic_void"):
+                            if pbk in incoming_acc["portal_bank_live"]:
+                                pb[pbk] = incoming_acc["portal_bank_live"][pbk]
                     if incoming_acc.get("dt_synced_live") and isinstance(incoming_acc.get("dt_live_secret_rooms"), dict):
                         dt_sr = db["account_snapshot"].setdefault("doom_tower_secret_rooms", {})
                         live_sr = incoming_acc["dt_live_secret_rooms"]
@@ -649,9 +655,31 @@ class RaidHandler(BaseHTTPRequestHandler):
                 low_src = source_label.lower()
                 is_full_push = ("all" in low_src) or ("manual sync" in low_src) or ("direct" in low_src) or ("mirror" in low_src)
 
-                for top_key in ("calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions", "build_candidates", "mcp_schema_probe"):
+                for top_key in (
+                    "calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets",
+                    "live_cc_fusions", "build_candidates", "mcp_schema_probe",
+                    "live_fragment_bank", "live_village", "live_soul_merchant",
+                    "live_arenas", "live_relics", "live_missions", "live_global_events", "live_endgame"
+                ):
                     if top_key in pushed_db and pushed_db[top_key]:
                         db[top_key] = pushed_db[top_key]
+
+                # Attach Last Fully Equipped Gear Cache (9/9, 8/8, 7/7, 6/6) per champion
+                gear_cache = db.setdefault("champion_full_gear_cache", {})
+                def _attach_gear_cache(ch_obj):
+                    cid = str(ch_obj.get("champ_id") or "").strip()
+                    cname = str(ch_obj.get("name") or "").strip().lower()
+                    ckey = f"id:{cid}" if cid else cname
+                    if ch_obj.get("is_fully_equipped") and isinstance(ch_obj.get("current_stats"), dict):
+                        gear_cache[ckey] = dict(ch_obj["current_stats"])
+                        ch_obj["last_full_stats"] = dict(ch_obj["current_stats"])
+                    elif ckey in gear_cache:
+                        ch_obj["last_full_stats"] = dict(gear_cache[ckey])
+                    elif cname in gear_cache:
+                        ch_obj["last_full_stats"] = dict(gear_cache[cname])
+                for bc in db.get("build_candidates") or []:
+                    if isinstance(bc, dict):
+                        _attach_gear_cache(bc)
 
                 # Sync optional strategy overrides from Windows if sent and present
                 for strat_key in ("build_priority_overrides", "account_roadmap", "book_roi_queue", "locked_teams", "speed_locks", "mission_holds"):
@@ -675,6 +703,7 @@ class RaidHandler(BaseHTTPRequestHandler):
                                 c["role_tags"] = tags
                             if "has_bloodshield" in ov:
                                 c["has_bloodshield"] = bool(ov["has_bloodshield"])
+                        _attach_gear_cache(c)
                         merged_roster.append(c)
                     db["roster_champions"] = merged_roster
 

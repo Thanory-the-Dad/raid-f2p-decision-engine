@@ -212,6 +212,97 @@ public sealed class RaidMetadataOffsets
     public ulong UserDoomTowerData_SeenSecretChambers { get; init; }
     public ulong UserDoomTowerData_BattleResultsByStageId { get; init; }
 
+    // Village (Gem Mine, Sparring Pit, Great Hall, Live Arena Area Bonuses)
+    public ulong UserWrapper_Village { get; init; }
+    public ulong VillageWrapper_VillageData { get; init; }
+    public ulong UserVillageData_BuildingByTypeId { get; init; }
+    public ulong UserVillageData_ProducedGemsCount { get; init; }
+    public ulong UserVillageData_ExcessGemMineHours { get; init; }
+    public ulong UserVillageData_CapitolBonus { get; init; }
+    public ulong UserVillageData_ObservatoryBonus { get; init; }
+    public ulong Building_Level { get; init; }
+
+    // Arenas (Classic, Tag 3v3, Live Arena)
+    public ulong UserWrapper_Arena { get; init; }
+    public ulong ArenaWrapper_ArenaData { get; init; }
+    public ulong ArenaWrapper_LeagueId { get; init; }
+    public ulong UserArenaData_ArenaPoints { get; init; }
+    public ulong UserArenaData_VictoriesThisWeek { get; init; }
+    public ulong UserArenaData_LossesThisWeek { get; init; }
+    public ulong UserArenaData_AvailableWeeklyRewards { get; init; }
+    public ulong UserWrapper_Arena3x3 { get; init; }
+    public ulong Arena3x3Wrapper_Data { get; init; }
+    public ulong UserArena3x3Data_LeagueId { get; init; }
+    public ulong UserWrapper_LiveArena { get; init; }
+    public ulong LiveArenaWrapper_LiveArenaData { get; init; }
+    public ulong UserLiveArenaData_Points { get; init; }
+    public ulong UserLiveArenaData_Victories { get; init; }
+    public ulong UserLiveArenaData_Defeats { get; init; }
+
+    // Altar of Souls (Soul Merchant & Wishlist)
+    public ulong UserWrapper_DoubleAscend { get; init; }
+    public ulong DoubleAscendWrapper_DoubleAscendData { get; init; }
+    public ulong UserDoubleAscendData_WishedHeroesByRarity { get; init; }
+    public ulong UserDoubleAscendData_SoulMarketItems { get; init; }
+    public ulong SoulMarketItem_Bought { get; init; }
+    public ulong SoulMarketItem_SoulType { get; init; }
+    public ulong SoulMarketItem_Price { get; init; }
+    public ulong HeroSoulType_Grade { get; init; }
+    public ulong HeroSoulType_Rarity { get; init; }
+    public ulong HeroSoulType_PerfectState { get; init; }
+    public ulong HeroSoulType_BaseHeroTypeId { get; init; }
+
+    // Relics & Relic Pity
+    public ulong UserWrapper_Relics { get; init; }
+    public ulong RelicsWrapper_RelicsData { get; init; }
+    public ulong UserRelicData_Relics { get; init; }
+    public ulong UserRelicData_RelicDataByHeroId { get; init; }
+    public ulong UserRelicData_RarityPityCounter { get; init; }
+    public ulong Relic_Id { get; init; }
+    public ulong Relic_TypeId { get; init; }
+    public ulong Relic_Rank { get; init; }
+    public ulong Relic_Level { get; init; }
+    public ulong Relic_Type { get; init; }
+    public ulong RelicType_Name { get; init; }
+    public ulong RelicType_Rarity { get; init; }
+    public ulong HeroRelicData_RelicIds { get; init; }
+
+    // Cursed City, Grim Forest & Abyss Devourer (LiveBoss)
+    public ulong UserStageData_CursedCityData { get; init; }
+    public ulong UserCursedCityData_BattleResultsByStageId { get; init; }
+    public ulong UserStageData_FoggyForestData { get; init; }
+    public ulong UserFoggyForestData_DifficultyDatas { get; init; }
+    public ulong UserFoggyForestDifficultyData_DifficultyId { get; init; }
+    public ulong UserFoggyForestDifficultyData_ProgressionData { get; init; }
+    public ulong UserFoggyForestProgressionData_Level { get; init; }
+    public ulong UserFoggyForestProgressionData_Experience { get; init; }
+    public ulong UserWrapper_LiveBoss { get; init; }
+    public ulong LiveBossWrapper_LiveBossData { get; init; }
+    public ulong UserLiveBossData_LockedChampionIds { get; init; }
+    public ulong UserLiveBossData_HighestUnlockedDifficulty { get; init; }
+
+    // Champion Base Stats & Equipped Artifact Stat Bonuses
+    public ulong HeroForm_BaseStats { get; init; }
+    public ulong BattleStats_Speed { get; init; }
+    public ulong BattleStats_Resistance { get; init; }
+    public ulong BattleStats_Accuracy { get; init; }
+    public ulong BattleStats_CriticalChance { get; init; }
+    public ulong BattleStats_CriticalDamage { get; init; }
+    public ulong Artifact_Id { get; init; }
+    public ulong Artifact_PrimaryBonus { get; init; }
+    public ulong Artifact_SecondaryBonuses { get; init; }
+    public ulong Artifact_AscendBonus { get; init; }
+    public ulong ArtifactBonus_KindId { get; init; }
+    public ulong ArtifactBonus_Value { get; init; }
+    public ulong ArtifactBonus_PowerUpValue { get; init; }
+    public ulong BonusValue_IsAbsolute { get; init; }
+    public ulong BonusValue_Value { get; init; }
+
+    // Global Event Dates
+    public ulong GlobalEvent_DateCondition { get; init; }
+    public ulong GlobalRatingDateCondition_Start { get; init; }
+    public ulong GlobalRatingDateCondition_End { get; init; }
+
     public static RaidMetadataOffsets Resolve(string gameAssemblyPath, string metadataPath)
     {
         var loader = new Il2CppToolkit.Model.Loader();
@@ -466,6 +557,90 @@ public sealed class RaidMetadataOffsets
             UserDoomTowerData_StageIndicator = FieldOffset("SharedModel.Meta.Stages.UserDoomTowerData", "StageIndicator"),
             UserDoomTowerData_SeenSecretChambers = FieldOffset("SharedModel.Meta.Stages.UserDoomTowerData", "SeenSecretChambers"),
             UserDoomTowerData_BattleResultsByStageId = TryFieldOffset("SharedModel.Meta.Stages.UserDoomTowerData", "BattleResultsByStageId"),
+
+            UserWrapper_Village = TryFieldOffset("Client.Model.Guard.UserWrapper", "Village"),
+            VillageWrapper_VillageData = TryFieldOffset("Client.Model.Gameplay.Village.VillageWrapper", "VillageData"),
+            UserVillageData_BuildingByTypeId = TryFieldOffset("SharedModel.Meta.Village.UserVillageData", "BuildingByTypeId"),
+            UserVillageData_ProducedGemsCount = TryFieldOffset("SharedModel.Meta.Village.UserVillageData", "ProducedGemsCount"),
+            UserVillageData_ExcessGemMineHours = TryFieldOffset("SharedModel.Meta.Village.UserVillageData", "ExcessGemMineHours"),
+            UserVillageData_CapitolBonus = TryFieldOffset("SharedModel.Meta.Village.UserVillageData", "CapitolBonusLevelByStatByElement"),
+            UserVillageData_ObservatoryBonus = TryFieldOffset("SharedModel.Meta.Village.UserVillageData", "ObservatoryBonusLevelByStatByLocation"),
+            Building_Level = TryFieldOffset("SharedModel.Meta.Village.Building", "Level"),
+
+            UserWrapper_Arena = TryFieldOffset("Client.Model.Guard.UserWrapper", "Arena"),
+            ArenaWrapper_ArenaData = TryFieldOffset("Client.Model.Gameplay.Battle.ArenaWrapper", "ArenaData"),
+            ArenaWrapper_LeagueId = TryFieldOffset("Client.Model.Gameplay.Battle.ArenaWrapper", "LeagueId"),
+            UserArenaData_ArenaPoints = TryFieldOffset("SharedModel.Meta.Battle.Arena.UserArenaData", "ArenaPoints"),
+            UserArenaData_VictoriesThisWeek = TryFieldOffset("SharedModel.Meta.Battle.Arena.UserArenaData", "VictoriesThisWeek"),
+            UserArenaData_LossesThisWeek = TryFieldOffset("SharedModel.Meta.Battle.Arena.UserArenaData", "LossesThisWeek"),
+            UserArenaData_AvailableWeeklyRewards = TryFieldOffset("SharedModel.Meta.Battle.Arena.UserArenaData", "AvailableWeeklyRewards"),
+            UserWrapper_Arena3x3 = TryFieldOffset("Client.Model.Guard.UserWrapper", "Arena3x3"),
+            Arena3x3Wrapper_Data = TryFieldOffset("Client.Model.Gameplay.Arena3x3.Arena3x3Wrapper", "Data"),
+            UserArena3x3Data_LeagueId = TryFieldOffset("SharedModel.Meta.Battle.Arena3x3.UserArena3X3Data", "LeagueId"),
+            UserWrapper_LiveArena = TryFieldOffset("Client.Model.Guard.UserWrapper", "LiveArena"),
+            LiveArenaWrapper_LiveArenaData = TryFieldOffset("Client.Model.Gameplay.LiveArena.LiveArenaWrapper", "LiveArenaData"),
+            UserLiveArenaData_Points = TryFieldOffset("SharedModel.Meta.LiveArena.UserLiveArenaData", "Points"),
+            UserLiveArenaData_Victories = TryFieldOffset("SharedModel.Meta.LiveArena.UserLiveArenaData", "Victories"),
+            UserLiveArenaData_Defeats = TryFieldOffset("SharedModel.Meta.LiveArena.UserLiveArenaData", "Defeats"),
+
+            UserWrapper_DoubleAscend = TryFieldOffset("Client.Model.Guard.UserWrapper", "DoubleAscend"),
+            DoubleAscendWrapper_DoubleAscendData = TryFieldOffset("Client.Model.Gameplay.DoubleAscend.DoubleAscendWrapper", "DoubleAscendData"),
+            UserDoubleAscendData_WishedHeroesByRarity = TryFieldOffset("SharedModel.Meta.DoubleAscend.User.UserDoubleAscendData", "WishedHeroesByRarity"),
+            UserDoubleAscendData_SoulMarketItems = TryFieldOffset("SharedModel.Meta.DoubleAscend.User.UserDoubleAscendData", "SoulMarketItems"),
+            SoulMarketItem_Bought = TryFieldOffset("SharedModel.Meta.DoubleAscend.User.SoulMarketItem", "Bought"),
+            SoulMarketItem_SoulType = TryFieldOffset("SharedModel.Meta.DoubleAscend.User.SoulMarketItem", "_soulType"),
+            SoulMarketItem_Price = TryFieldOffset("SharedModel.Meta.DoubleAscend.User.SoulMarketItem", "_price"),
+            HeroSoulType_Grade = TryFieldOffset("SharedModel.Meta.DoubleAscend.Static.HeroSoulType", "Grade"),
+            HeroSoulType_Rarity = TryFieldOffset("SharedModel.Meta.DoubleAscend.Static.HeroSoulType", "Rarity"),
+            HeroSoulType_PerfectState = TryFieldOffset("SharedModel.Meta.DoubleAscend.Static.HeroSoulType", "PerfectState"),
+            HeroSoulType_BaseHeroTypeId = TryFieldOffset("SharedModel.Meta.DoubleAscend.Static.HeroSoulType", "BaseHeroTypeId"),
+
+            UserWrapper_Relics = TryFieldOffset("Client.Model.Guard.UserWrapper", "Relics"),
+            RelicsWrapper_RelicsData = TryFieldOffset("Client.Model.Gameplay.Relics.RelicsWrapper", "RelicsData"),
+            UserRelicData_Relics = TryFieldOffset("SharedModel.Meta.Relics.UserData.UserRelicData", "Relics"),
+            UserRelicData_RelicDataByHeroId = TryFieldOffset("SharedModel.Meta.Relics.UserData.UserRelicData", "RelicDataByHeroId"),
+            UserRelicData_RarityPityCounter = TryFieldOffset("SharedModel.Meta.Relics.UserData.UserRelicData", "RarityPityCounter"),
+            Relic_Id = TryFieldOffset("SharedModel.Meta.Relics.UserData.Relic", "Id"),
+            Relic_TypeId = TryFieldOffset("SharedModel.Meta.Relics.UserData.Relic", "TypeId"),
+            Relic_Rank = TryFieldOffset("SharedModel.Meta.Relics.UserData.Relic", "Rank"),
+            Relic_Level = TryFieldOffset("SharedModel.Meta.Relics.UserData.Relic", "Level"),
+            Relic_Type = TryFieldOffset("SharedModel.Meta.Relics.UserData.Relic", "_type"),
+            RelicType_Name = TryFieldOffset("SharedModel.Meta.Relics.StaticData.RelicType", "Name"),
+            RelicType_Rarity = TryFieldOffset("SharedModel.Meta.Relics.StaticData.RelicType", "Rarity"),
+            HeroRelicData_RelicIds = TryFieldOffset("SharedModel.Meta.Relics.UserData.HeroRelicData", "RelicIds"),
+
+            UserStageData_CursedCityData = TryFieldOffset("SharedModel.Meta.Stages.UserStageData", "CursedCityData"),
+            UserCursedCityData_BattleResultsByStageId = TryFieldOffset("SharedModel.Meta.CursedCity.User.UserCursedCityData", "BattleResultsByStageId"),
+            UserStageData_FoggyForestData = TryFieldOffset("SharedModel.Meta.Stages.UserStageData", "FoggyForestData"),
+            UserFoggyForestData_DifficultyDatas = TryFieldOffset("SharedModel.Meta.FoggyForest.UserData.UserFoggyForestData", "DifficultyDatas"),
+            UserFoggyForestDifficultyData_DifficultyId = TryFieldOffset("SharedModel.Meta.FoggyForest.UserData.UserFoggyForestDifficultyData", "DifficultyId"),
+            UserFoggyForestDifficultyData_ProgressionData = TryFieldOffset("SharedModel.Meta.FoggyForest.UserData.UserFoggyForestDifficultyData", "ProgressionData"),
+            UserFoggyForestProgressionData_Level = TryFieldOffset("SharedModel.Meta.FoggyForest.UserData.UserFoggyForestProgressionData", "Level"),
+            UserFoggyForestProgressionData_Experience = TryFieldOffset("SharedModel.Meta.FoggyForest.UserData.UserFoggyForestProgressionData", "Experience"),
+            UserWrapper_LiveBoss = TryFieldOffset("Client.Model.Guard.UserWrapper", "LiveBoss"),
+            LiveBossWrapper_LiveBossData = TryFieldOffset("Client.Model.Gameplay.LiveBoss.Wrappers.LiveBossWrapper", "LiveBossData"),
+            UserLiveBossData_LockedChampionIds = TryFieldOffset("SharedModel.Meta.LiveBoss.UserLiveBossData", "LockedChampionIds"),
+            UserLiveBossData_HighestUnlockedDifficulty = TryFieldOffset("SharedModel.Meta.LiveBoss.UserLiveBossData", "HighestUnlockedDifficulty"),
+
+            HeroForm_BaseStats = TryFieldOffset("SharedModel.Meta.Heroes.HeroForm", "BaseStats"),
+            BattleStats_Speed = TryFieldOffset("SharedModel.Meta.Heroes.BattleStats", "Speed"),
+            BattleStats_Resistance = TryFieldOffset("SharedModel.Meta.Heroes.BattleStats", "Resistance"),
+            BattleStats_Accuracy = TryFieldOffset("SharedModel.Meta.Heroes.BattleStats", "Accuracy"),
+            BattleStats_CriticalChance = TryFieldOffset("SharedModel.Meta.Heroes.BattleStats", "CriticalChance"),
+            BattleStats_CriticalDamage = TryFieldOffset("SharedModel.Meta.Heroes.BattleStats", "CriticalDamage"),
+            Artifact_Id = TryFieldOffset("SharedModel.Meta.Artifacts.Artifact", "_id"),
+            Artifact_PrimaryBonus = TryFieldOffset("SharedModel.Meta.Artifacts.Artifact", "_primaryBonus"),
+            Artifact_SecondaryBonuses = TryFieldOffset("SharedModel.Meta.Artifacts.Artifact", "_secondaryBonuses"),
+            Artifact_AscendBonus = TryFieldOffset("SharedModel.Meta.Artifacts.Artifact", "_ascendBonus"),
+            ArtifactBonus_KindId = TryFieldOffset("SharedModel.Meta.Artifacts.Bonuses.ArtifactBonus", "_kindId"),
+            ArtifactBonus_Value = TryFieldOffset("SharedModel.Meta.Artifacts.Bonuses.ArtifactBonus", "_value"),
+            ArtifactBonus_PowerUpValue = TryFieldOffset("SharedModel.Meta.Artifacts.Bonuses.ArtifactBonus", "_powerUpValue"),
+            BonusValue_IsAbsolute = TryFieldOffset("SharedModel.Meta.Artifacts.BonusValue", "_isAbsolute"),
+            BonusValue_Value = TryFieldOffset("SharedModel.Meta.Artifacts.BonusValue", "_value"),
+
+            GlobalEvent_DateCondition = TryFieldOffset("SharedModel.Meta.GlobalEvents.Entities.GlobalEvent", "DateCondition"),
+            GlobalRatingDateCondition_Start = TryFieldOffset("Plarium.GS.Model.Modules.GlobalRatings.Entities.GlobalRatingDateCondition", "Start"),
+            GlobalRatingDateCondition_End = TryFieldOffset("Plarium.GS.Model.Modules.GlobalRatings.Entities.GlobalRatingDateCondition", "End"),
         };
     }
 }
@@ -500,6 +675,15 @@ public sealed class LiveHeroEntry
     public bool InBathhouse { get; set; }
     public int MasteryCount { get; set; }
     public int EquippedGearCount { get; set; }
+    public int MaxGearSlots { get; set; } = 9;
+    public bool HasBloodshield { get; set; }
+    public List<string> EquippedSets { get; set; } = new();
+    public double BaseSpeed { get; set; }
+    public double EquippedSpeed { get; set; }
+    public int EquippedAcc { get; set; }
+    public int EquippedRes { get; set; }
+    public int EquippedCritRate { get; set; }
+    public int EquippedCritDmg { get; set; }
     public int BooksInvested { get; set; }
     public int BooksTotal { get; set; }
     public int CooldownBooksLeft { get; set; }
@@ -589,6 +773,95 @@ public sealed class LiveStageProgressData
     public List<string> DoomTowerHardSrCleared { get; set; } = new();
 }
 
+public sealed class LiveFragmentEntry
+{
+    public int HeroTypeId { get; set; }
+    public string Name { get; set; } = "";
+    public int Rarity { get; set; }
+    public int Element { get; set; }
+    public int Count { get; set; }
+    public bool Ready { get; set; }
+}
+
+public sealed class LiveVillageData
+{
+    public int GemMineLevel { get; set; }
+    public int ProducedGems { get; set; }
+    public double ExcessGemMineHours { get; set; }
+    public int SparringPitLevel { get; set; }
+    public int GreatHallTotal { get; set; }
+    public int GreatHallMaxStat { get; set; }
+    public Dictionary<string, Dictionary<string, int>> GreatHall { get; set; } = new();
+    public Dictionary<string, Dictionary<string, int>> AreaBonuses { get; set; } = new();
+}
+
+public sealed class LiveSoulMerchantOffer
+{
+    public int HeroTypeId { get; set; }
+    public string Name { get; set; } = "";
+    public int Grade { get; set; }
+    public int Rarity { get; set; }
+    public bool Perfect { get; set; }
+    public bool Bought { get; set; }
+    public string Currency { get; set; } = "immortal_essence";
+    public int Price { get; set; }
+    public bool OnWishlist { get; set; }
+}
+
+public sealed class LiveArenaOverview
+{
+    public string ClassicLeague { get; set; } = "";
+    public long ClassicPoints { get; set; }
+    public int ClassicWins { get; set; }
+    public int ClassicLosses { get; set; }
+    public bool ClassicUnclaimedChest { get; set; }
+    public string TagLeague { get; set; } = "";
+    public long TagPoints { get; set; }
+    public string LiveTier { get; set; } = "";
+    public long LivePoints { get; set; }
+    public int LiveWins { get; set; }
+    public int LiveLosses { get; set; }
+}
+
+public sealed class LiveRelicEntry
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public int Rarity { get; set; }
+    public int Rank { get; set; }
+    public int Level { get; set; }
+    public int EquippedHeroId { get; set; }
+    public string EquippedHeroName { get; set; } = "";
+}
+
+public sealed class LiveMissionEntry
+{
+    public int QuestId { get; set; }
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+    public int Collected { get; set; }
+    public int Required { get; set; }
+    public bool Completed { get; set; }
+    public bool ReadyToClaim { get; set; }
+}
+
+public sealed class LiveGlobalEventEntry
+{
+    public string Name { get; set; } = "";
+    public string Category { get; set; } = "EVENT";
+    public DateTime? StartUtc { get; set; }
+    public DateTime? EndUtc { get; set; }
+}
+
+public sealed class LiveEndgameProgress
+{
+    public int CursedCityStagesCleared { get; set; }
+    public int GrimForestNormalLevel { get; set; }
+    public int GrimForestHardLevel { get; set; }
+    public int AbyssHighestDifficulty { get; set; }
+    public List<string> AbyssLockedChampions { get; set; } = new();
+}
+
 public sealed class LiveRaidSnapshot
 {
     public string AccountName { get; set; } = "";
@@ -604,6 +877,16 @@ public sealed class LiveRaidSnapshot
     public List<LiveInboxEntry> InboxItems { get; set; } = new();
     public List<LiveHeroEntry> Heroes { get; set; } = new();
     public int FragmentsReadyCount { get; set; }
+    public List<LiveFragmentEntry> FragmentBank { get; set; } = new();
+    public LiveVillageData? Village { get; set; }
+    public List<string> SoulWishlist { get; set; } = new();
+    public List<LiveSoulMerchantOffer> SoulMerchantOffers { get; set; } = new();
+    public LiveArenaOverview? Arenas { get; set; }
+    public List<LiveRelicEntry> Relics { get; set; } = new();
+    public int RelicPityCounter { get; set; }
+    public List<LiveMissionEntry> ActiveMissions { get; set; } = new();
+    public List<LiveGlobalEventEntry> LiveGlobalEvents { get; set; } = new();
+    public LiveEndgameProgress? EndgameProgress { get; set; }
     public int BloodshieldAccessoriesOwned { get; set; }
     public int GearBacklog12To15 { get; set; }
     public bool GearBacklogScanned { get; set; }
@@ -810,17 +1093,55 @@ public static class RaidLiveExtractor
                 ulong heroData = mem.ReadUInt64(heroesWrapper + off.HeroesWrapper_HeroData);
                 if (heroData >= 0x10000)
                 {
-                    // Fragments ready to summon (>= 100 parts)
+                    // Fragments ready to summon (>= 100 parts) + full Fragment Bank with champion names
                     try
                     {
                         var parts = mem.ReadDictionaryIntInt(mem.ReadUInt64(heroData + off.UserHeroData_HeroParts));
                         snap.FragmentsReadyCount = parts.Values.Count(v => v >= 100);
+                        foreach (var (htId, cnt) in parts)
+                        {
+                            if (cnt <= 0) continue;
+                            string fName = $"Champ#{htId}";
+                            int fRarity = 0, fElem = 0;
+                            ulong htPtr = 0;
+                            if (!staticHeroTypes.TryGetValue(htId, out htPtr))
+                                staticHeroTypes.TryGetValue((htId / 10) * 10, out htPtr);
+                            if (htPtr >= 0x10000)
+                            {
+                                ulong ltp = mem.ReadUInt64(htPtr + off.HeroType_Name);
+                                if (ltp >= 0x10000)
+                                {
+                                    string nm = mem.ReadManagedString(mem.ReadUInt64(ltp + off.SharedLTextKey_DefaultValue));
+                                    if (!string.IsNullOrWhiteSpace(nm)) fName = nm;
+                                }
+                                fRarity = mem.ReadInt32(htPtr + off.HeroType_Rarity);
+                                if (off.HeroType_Forms > 0 && off.HeroForm_Element > 0)
+                                {
+                                    var fps = mem.ReadArrayPointers(mem.ReadUInt64(htPtr + off.HeroType_Forms), 2);
+                                    if (fps.Count > 0) fElem = mem.ReadInt32(fps[0] + off.HeroForm_Element);
+                                }
+                            }
+                            snap.FragmentBank.Add(new LiveFragmentEntry
+                            {
+                                HeroTypeId = htId,
+                                Name = fName,
+                                Rarity = fRarity,
+                                Element = fElem,
+                                Count = cnt,
+                                Ready = cnt >= 100,
+                            });
+                        }
+                        snap.FragmentBank = snap.FragmentBank
+                            .OrderByDescending(f => f.Ready)
+                            .ThenByDescending(f => f.Count)
+                            .ThenBy(f => f.Name)
+                            .ToList();
                     }
                     catch { }
 
-                    // All champions in Inventory, Master Vault & Reserve Vault (with cached live kit & multipliers per HeroType!)
+                    // All champions in Inventory, Master Vault & Reserve Vault (with cached live kit, base stats & multipliers per HeroType!)
                     var heroMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(heroData + off.UserHeroData_HeroById), 3000);
-                    var typeCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction, int Element, int Role, bool HasAura, List<string> KitTags, List<string> Multipliers, List<string> RawEffects)>();
+                    var typeCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction, int Element, int Role, bool HasAura, double BaseSpd, int BaseAcc, int BaseRes, int BaseCr, int BaseCd, List<string> KitTags, List<string> Multipliers, List<string> RawEffects)>();
 
                     static bool IsStrongAoeNukeFormula(string mf, int heroRole)
                     {
@@ -1147,6 +1468,8 @@ public static class RaidLiveExtractor
                             string hName = $"Champ#{typeId}";
                             int rarity = 0, fraction = 0, element = 0, role = 0;
                             bool hasAura = false;
+                            double baseSpd = 0;
+                            int baseAcc = 0, baseRes = 30, baseCr = 15, baseCd = 50;
                             List<string> kitTags = new();
                             List<string> multipliers = new();
                             List<string> rawEffects = new();
@@ -1161,6 +1484,8 @@ public static class RaidLiveExtractor
                                     int r = mem.ReadInt32(heroTypePtr + off.HeroType_Rarity);
                                     int fr = mem.ReadInt32(heroTypePtr + off.HeroType_Fraction);
                                     int el = 0, rl = 0;
+                                    double bSpd = 0;
+                                    int bAcc = 0, bRes = 30, bCr = 15, bCd = 50;
                                     var formPtrs = off.HeroType_Forms > 0
                                         ? mem.ReadArrayPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_Forms), 4)
                                         : new List<ulong>();
@@ -1168,6 +1493,18 @@ public static class RaidLiveExtractor
                                     {
                                         if (off.HeroForm_Element > 0) el = mem.ReadInt32(formPtrs[0] + off.HeroForm_Element);
                                         if (off.HeroForm_Role > 0) rl = mem.ReadInt32(formPtrs[0] + off.HeroForm_Role);
+                                        if (off.HeroForm_BaseStats > 0 && off.BattleStats_Speed > 0)
+                                        {
+                                            ulong bsPtr = mem.ReadUInt64(formPtrs[0] + off.HeroForm_BaseStats);
+                                            if (bsPtr >= 0x10000)
+                                            {
+                                                bSpd = Math.Round(mem.ReadInt64(bsPtr + off.BattleStats_Speed) / 4294967296.0, 1);
+                                                if (off.BattleStats_Accuracy > 0) bAcc = (int)Math.Round(mem.ReadInt64(bsPtr + off.BattleStats_Accuracy) / 4294967296.0);
+                                                if (off.BattleStats_Resistance > 0) bRes = (int)Math.Round(mem.ReadInt64(bsPtr + off.BattleStats_Resistance) / 4294967296.0);
+                                                if (off.BattleStats_CriticalChance > 0) bCr = (int)Math.Round((mem.ReadInt64(bsPtr + off.BattleStats_CriticalChance) / 4294967296.0) * 100.0);
+                                                if (off.BattleStats_CriticalDamage > 0) bCd = (int)Math.Round((mem.ReadInt64(bsPtr + off.BattleStats_CriticalDamage) / 4294967296.0) * 100.0);
+                                            }
+                                        }
                                     }
                                     if (el == 0 && off.HeroType_AllElements > 0)
                                     {
@@ -1182,10 +1519,10 @@ public static class RaidLiveExtractor
                                     bool aura = off.HeroType_LeaderSkills > 0 && mem.ReadListPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_LeaderSkills), 4).Count > 0;
                                     // Scan full kit & multipliers for Rare+ champions (skip 1*/2* food for speed)
                                     var (kTags, mList, rEffs) = r >= 3 ? ReadHeroTypeKit(heroTypePtr, formPtrs, rl) : (new List<string>(), new List<string>(), new List<string>());
-                                    cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr, el, rl, aura, kTags, mList, rEffs);
+                                    cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr, el, rl, aura, bSpd, bAcc, bRes, bCr, bCd, kTags, mList, rEffs);
                                     typeCache[heroTypePtr] = cached;
                                 }
-                                (hName, rarity, fraction, element, role, hasAura, kitTags, multipliers, rawEffects) = cached;
+                                (hName, rarity, fraction, element, role, hasAura, baseSpd, baseAcc, baseRes, baseCr, baseCd, kitTags, multipliers, rawEffects) = cached;
                             }
 
                             int masteryCount = 0;
@@ -1244,6 +1581,8 @@ public static class RaidLiveExtractor
                                 }
                             }
 
+                            int asc = Math.Abs(typeId % 10);
+                            int maxSlots = asc >= 6 ? 9 : asc >= 5 ? 8 : grade >= 4 ? 7 : 6;
                             snap.Heroes.Add(new LiveHeroEntry
                             {
                                 Id = id,
@@ -1255,7 +1594,14 @@ public static class RaidLiveExtractor
                                 Role = role,
                                 Grade = grade,
                                 Level = level,
-                                Ascension = Math.Abs(typeId % 10),
+                                Ascension = asc,
+                                MaxGearSlots = maxSlots,
+                                BaseSpeed = baseSpd,
+                                EquippedSpeed = baseSpd,
+                                EquippedAcc = baseAcc,
+                                EquippedRes = baseRes,
+                                EquippedCritRate = baseCr,
+                                EquippedCritDmg = baseCd,
                                 Awakening = awakening,
                                 EmpowerLevel = empower,
                                 Locked = locked,
@@ -1287,16 +1633,57 @@ public static class RaidLiveExtractor
                         int bsCount = 0;
                         int backlogCount = 0;
                         bool canScanBacklog = off.Artifact_Level > 0 && off.Artifact_RankId > 0;
+                        bool canScanStats = off.Artifact_Id > 0 && off.Artifact_PrimaryBonus > 0 && off.ArtifactBonus_KindId > 0 && off.ArtifactBonus_Value > 0 && off.BonusValue_Value > 0;
+                        var artIndex = new Dictionary<int, (int SetKindId, double Spd, double Acc, double Res, double Cr, double Cd)>();
+
+                        void AccumulateBonus(ulong bonusPtr, ref double spd, ref double acc, ref double res, ref double cr, ref double cd)
+                        {
+                            if (bonusPtr < 0x10000) return;
+                            int kind = mem.ReadInt32(bonusPtr + off.ArtifactBonus_KindId);
+                            if (kind is not (4 or 5 or 6 or 7 or 8)) return;
+                            ulong bvPtr = mem.ReadUInt64(bonusPtr + off.ArtifactBonus_Value);
+                            if (bvPtr < 0x10000) return;
+                            bool isAbs = off.BonusValue_IsAbsolute == 0 || mem.ReadBool(bvPtr + off.BonusValue_IsAbsolute);
+                            double val = mem.ReadInt64(bvPtr + off.BonusValue_Value) / 4294967296.0;
+                            double glyph = off.ArtifactBonus_PowerUpValue > 0 ? (mem.ReadInt64(bonusPtr + off.ArtifactBonus_PowerUpValue) / 4294967296.0) : 0.0;
+                            double total = val + glyph;
+                            switch (kind)
+                            {
+                                case 4: if (isAbs) spd += total; break;
+                                case 5: if (isAbs) res += total; break;
+                                case 6: if (isAbs) acc += total; break;
+                                case 7: cr += isAbs ? total : total * 100.0; break;
+                                case 8: cd += isAbs ? total : total * 100.0; break;
+                            }
+                        }
+
                         foreach (ulong artPtr in mem.ReadListPointers(mem.ReadUInt64(artData + off.UserArtifactData_Artifacts), 4000))
                         {
-                            if (mem.ReadInt32(artPtr + off.Artifact_SetKindId) == 1002)
-                                bsCount++;
+                            int setKind = mem.ReadInt32(artPtr + off.Artifact_SetKindId);
+                            if (setKind == 1002) bsCount++;
                             if (canScanBacklog)
                             {
                                 int lvl = mem.ReadInt32(artPtr + off.Artifact_Level);
                                 int rank = mem.ReadInt32(artPtr + off.Artifact_RankId);
                                 if (rank >= 5 && lvl >= 12 && lvl <= 15)
                                     backlogCount++;
+                            }
+                            if (canScanStats)
+                            {
+                                int aid = mem.ReadInt32(artPtr + off.Artifact_Id);
+                                if (aid > 0)
+                                {
+                                    double spd = 0, acc = 0, res = 0, cr = 0, cd = 0;
+                                    AccumulateBonus(mem.ReadUInt64(artPtr + off.Artifact_PrimaryBonus), ref spd, ref acc, ref res, ref cr, ref cd);
+                                    if (off.Artifact_SecondaryBonuses > 0)
+                                    {
+                                        foreach (ulong sbPtr in mem.ReadListPointers(mem.ReadUInt64(artPtr + off.Artifact_SecondaryBonuses), 8))
+                                            AccumulateBonus(sbPtr, ref spd, ref acc, ref res, ref cr, ref cd);
+                                    }
+                                    if (off.Artifact_AscendBonus > 0)
+                                        AccumulateBonus(mem.ReadUInt64(artPtr + off.Artifact_AscendBonus), ref spd, ref acc, ref res, ref cr, ref cd);
+                                    artIndex[aid] = (setKind, spd, acc, res, cr, cd);
+                                }
                             }
                         }
                         snap.BloodshieldAccessoriesOwned = bsCount;
@@ -1306,7 +1693,7 @@ public static class RaidLiveExtractor
                             snap.GearBacklogScanned = true;
                         }
 
-                        // Equipped gear slots per champion (0..9) for "Gear Already Owned" build-priority factor
+                        // Equipped gear slots, completed artifact sets, Bloodshield & live SPD/ACC/RES/CR/CD per champion
                         if (off.UserArtifactData_ArtifactDataByHeroId > 0 && off.HeroArtifactData_ArtifactIdByKind > 0 && snap.Heroes.Count > 0)
                         {
                             try
@@ -1319,7 +1706,73 @@ public static class RaidLiveExtractor
                                     {
                                         if (!heroLookup.TryGetValue(hId, out var hero)) continue;
                                         var kindMap = mem.ReadDictionaryIntInt(mem.ReadUInt64(hadPtr + off.HeroArtifactData_ArtifactIdByKind), 16);
-                                        hero.EquippedGearCount = kindMap.Values.Count(v => v > 0);
+                                        var eqIds = kindMap.Values.Where(v => v > 0).ToList();
+                                        hero.EquippedGearCount = eqIds.Count;
+                                        if (eqIds.Count == 0 || artIndex.Count == 0) continue;
+
+                                        double flatSpd = 0, flatAcc = 0, flatRes = 0, flatCr = 0, flatCd = 0;
+                                        var setCounts = new Dictionary<int, int>();
+                                        foreach (int aid in eqIds)
+                                        {
+                                            if (!artIndex.TryGetValue(aid, out var ai)) continue;
+                                            flatSpd += ai.Spd;
+                                            flatAcc += ai.Acc;
+                                            flatRes += ai.Res;
+                                            flatCr += ai.Cr;
+                                            flatCd += ai.Cd;
+                                            if (ai.SetKindId == 1002) hero.HasBloodshield = true;
+                                            if (ai.SetKindId > 0) setCounts[ai.SetKindId] = setCounts.GetValueOrDefault(ai.SetKindId, 0) + 1;
+                                        }
+
+                                        // Apply standard Raid set bonuses (SPD %, ACC, RES, CR, CD) + human-readable set list
+                                        double setSpdPct = 0;
+                                        var setsOut = new List<string>();
+                                        void CheckSet(int id, int req, string name, double spdPct = 0, double accAdd = 0, double resAdd = 0, double crAdd = 0, double cdAdd = 0)
+                                        {
+                                            int c = setCounts.GetValueOrDefault(id, 0);
+                                            int mult = c / req;
+                                            if (mult <= 0) return;
+                                            setsOut.Add(mult > 1 ? $"{name} x{mult}" : name);
+                                            setSpdPct += spdPct * mult;
+                                            flatAcc += accAdd * mult;
+                                            flatRes += resAdd * mult;
+                                            flatCr += crAdd * mult;
+                                            flatCd += cdAdd * mult;
+                                        }
+                                        CheckSet(4, 2, "Speed", spdPct: 0.12);
+                                        CheckSet(34, 2, "Divine Speed", spdPct: 0.12);
+                                        CheckSet(38, 2, "Perception", spdPct: 0.05, accAdd: 40);
+                                        CheckSet(53, 2, "Impulse", spdPct: 0.12);
+                                        CheckSet(57, 2, "Righteous", spdPct: 0.10, resAdd: 40);
+                                        CheckSet(7, 2, "Accuracy", accAdd: 40);
+                                        CheckSet(8, 2, "Resistance", resAdd: 40);
+                                        CheckSet(5, 2, "Crit Rate", crAdd: 12);
+                                        CheckSet(6, 2, "Crit Damage", cdAdd: 20);
+                                        CheckSet(9, 4, "Lifesteal");
+                                        CheckSet(15, 4, "Regeneration");
+                                        CheckSet(17, 4, "Shield");
+                                        CheckSet(18, 4, "Relentless");
+                                        CheckSet(19, 4, "Savage");
+                                        CheckSet(20, 4, "Destroy");
+                                        CheckSet(21, 4, "Stun");
+                                        CheckSet(27, 4, "Reflex");
+                                        CheckSet(29, 2, "Cruel");
+                                        CheckSet(30, 2, "Immortal");
+                                        CheckSet(47, 4, "Protection", spdPct: 0.12, resAdd: 20);
+                                        CheckSet(48, 4, "Stoneskin", resAdd: 40);
+                                        CheckSet(50, 4, "Lethal", crAdd: 10);
+                                        CheckSet(56, 4, "Merciless", spdPct: 0.05, cdAdd: 15);
+                                        CheckSet(58, 4, "Supersonic", spdPct: 0.10, resAdd: 20);
+                                        CheckSet(61, 4, "Feral", accAdd: 40, spdPct: 0.05);
+                                        CheckSet(62, 2, "Pinpoint", accAdd: 20, spdPct: 0.10);
+                                        if (hero.HasBloodshield) setsOut.Add("Bloodshield");
+
+                                        hero.EquippedSets = setsOut;
+                                        hero.EquippedSpeed = Math.Round(hero.BaseSpeed + flatSpd + hero.BaseSpeed * setSpdPct, 1);
+                                        hero.EquippedAcc = (int)Math.Round(hero.EquippedAcc + flatAcc);
+                                        hero.EquippedRes = (int)Math.Round(hero.EquippedRes + flatRes);
+                                        hero.EquippedCritRate = (int)Math.Round(hero.EquippedCritRate + flatCr);
+                                        hero.EquippedCritDmg = (int)Math.Round(hero.EquippedCritDmg + flatCd);
                                     }
                                 }
                             }
@@ -1698,6 +2151,23 @@ public static class RaidLiveExtractor
                                 Rewards = ReadQuestRewards(qId, stPtr),
                             });
                         }
+                        else if (catId == 7) // Progress Missions (Arbiter / Ramantu / Marius)
+                        {
+                            bool completed = stateId >= 30;
+                            if (!prizeGiven && !string.IsNullOrWhiteSpace(qName))
+                            {
+                                snap.ActiveMissions.Add(new LiveMissionEntry
+                                {
+                                    QuestId = qId,
+                                    Name = qName,
+                                    Description = qDesc,
+                                    Collected = col,
+                                    Required = req,
+                                    Completed = completed,
+                                    ReadyToClaim = completed && !prizeGiven,
+                                });
+                            }
+                        }
                         else if (catId == 3) // Fallback Periodic quest if not already captured by PeriodicData
                         {
                             string grpName = "daily";
@@ -1771,8 +2241,7 @@ public static class RaidLiveExtractor
                 if (!string.IsNullOrWhiteSpace(rawJson))
                     snap.GlobalEventsDataJson = rawJson;
 
-                if (!snap.LiveCvcIsPr.HasValue
-                    && off.GlobalEventsWrapper_EventsData > 0
+                if (off.GlobalEventsWrapper_EventsData > 0
                     && off.GlobalEventsData_Events > 0
                     && off.GlobalEvent_QuestData > 0
                     && off.GlobalEventQuestData_Quest > 0)
@@ -1780,17 +2249,61 @@ public static class RaidLiveExtractor
                     ulong eventsData = mem.ReadUInt64(geWrapper + off.GlobalEventsWrapper_EventsData);
                     if (eventsData >= 0x10000)
                     {
+                        DateTime? ReadNullableDate(ulong addr)
+                        {
+                            if (addr < 0x10000 || !mem.ReadBool(addr)) return null;
+                            long raw = mem.ReadInt64(addr + 8);
+                            long ticks = raw & 0x3FFFFFFFFFFFFFFFL;
+                            if (ticks <= 0 || ticks > DateTime.MaxValue.Ticks) return null;
+                            try { return new DateTime(ticks, DateTimeKind.Utc); } catch { return null; }
+                        }
+
                         var evPtrs = mem.ReadListPointers(mem.ReadUInt64(eventsData + off.GlobalEventsData_Events), 128);
                         foreach (ulong evPtr in evPtrs)
                         {
                             ulong qDataPtr = mem.ReadUInt64(evPtr + off.GlobalEvent_QuestData);
                             if (qDataPtr < 0x10000) continue;
                             ulong qPtr = mem.ReadUInt64(qDataPtr + off.GlobalEventQuestData_Quest);
+                            if (qPtr < 0x10000) continue;
+
                             var isPr = InspectQuestCvcPr(qPtr);
-                            if (isPr.HasValue)
-                            {
+                            if (isPr.HasValue && !snap.LiveCvcIsPr.HasValue)
                                 snap.LiveCvcIsPr = isPr.Value;
-                                break;
+
+                            // Read event name & Start/End UTC for live Double-Dip Overlap Radar
+                            ulong nameLt = mem.ReadUInt64(qPtr + off.Quest_Name);
+                            string evName = nameLt >= 0x10000
+                                ? mem.ReadManagedString(mem.ReadUInt64(nameLt + off.SharedLTextKey_DefaultValue)).Trim()
+                                : "";
+                            DateTime? stUtc = null, enUtc = null;
+                            if (off.GlobalEvent_DateCondition > 0)
+                            {
+                                ulong dcPtr = mem.ReadUInt64(evPtr + off.GlobalEvent_DateCondition);
+                                if (dcPtr >= 0x10000)
+                                {
+                                    if (off.GlobalRatingDateCondition_Start > 0) stUtc = ReadNullableDate(dcPtr + off.GlobalRatingDateCondition_Start);
+                                    if (off.GlobalRatingDateCondition_End > 0) enUtc = ReadNullableDate(dcPtr + off.GlobalRatingDateCondition_End);
+                                }
+                            }
+                            if (!string.IsNullOrWhiteSpace(evName) && stUtc.HasValue && enUtc.HasValue)
+                            {
+                                string low = evName.ToLowerInvariant();
+                                string cat = isPr.HasValue ? (isPr.Value ? "CVC_PR" : "CVC_NONPR")
+                                    : (low.Contains("dungeon divers") || low.Contains("gear hunters")) ? "GEAR_HUNTERS"
+                                    : (low.Contains("dragon") || low.Contains("spider") || low.Contains("fire knight") || low.Contains("ice golem")) && low.Contains("tournament") ? "DT_TOURNEY"
+                                    : (low.Contains("champion training")) ? "CHAMP_TRAIN"
+                                    : (low.Contains("artifact") || low.Contains("gear enhancement")) ? "GEAR_ENHANCE"
+                                    : (low.Contains("summon rush")) ? "SUMMON_RUSH"
+                                    : (low.Contains("champion chase")) ? "CHAMP_CHASE"
+                                    : (low.Contains("soul")) ? "SOUL_EVENT"
+                                    : "EVENT";
+                                snap.LiveGlobalEvents.Add(new LiveGlobalEventEntry
+                                {
+                                    Name = evName,
+                                    Category = cat,
+                                    StartUtc = stUtc,
+                                    EndUtc = enUtc,
+                                });
                             }
                         }
                     }
@@ -2238,9 +2751,360 @@ public static class RaidLiveExtractor
                         snap.StageProgress = sp;
                     }
                 }
+
+                // 12. Cursed City & Grim Forest Stage Progress (from already-loaded UserStageData)
+                var eg = new LiveEndgameProgress();
+                try
+                {
+                    if (userStageData >= 0x10000 && off.UserStageData_CursedCityData > 0 && off.UserCursedCityData_BattleResultsByStageId > 0)
+                    {
+                        ulong ccData = mem.ReadUInt64(userStageData + off.UserStageData_CursedCityData);
+                        if (ccData >= 0x10000)
+                        {
+                            var ccRes = mem.ReadDictionaryIntPointer(mem.ReadUInt64(ccData + off.UserCursedCityData_BattleResultsByStageId), 512);
+                            eg.CursedCityStagesCleared = ccRes.Count;
+                        }
+                    }
+                    if (userStageData >= 0x10000 && off.UserStageData_FoggyForestData > 0 && off.UserFoggyForestData_DifficultyDatas > 0)
+                    {
+                        ulong ffData = mem.ReadUInt64(userStageData + off.UserStageData_FoggyForestData);
+                        if (ffData >= 0x10000)
+                        {
+                            foreach (ulong ddPtr in mem.ReadListPointers(mem.ReadUInt64(ffData + off.UserFoggyForestData_DifficultyDatas), 8))
+                            {
+                                int dId = off.UserFoggyForestDifficultyData_DifficultyId > 0 ? mem.ReadInt32(ddPtr + off.UserFoggyForestDifficultyData_DifficultyId) : 0;
+                                ulong pPtr = off.UserFoggyForestDifficultyData_ProgressionData > 0 ? mem.ReadUInt64(ddPtr + off.UserFoggyForestDifficultyData_ProgressionData) : 0;
+                                if (pPtr >= 0x10000 && off.UserFoggyForestProgressionData_Level > 0)
+                                {
+                                    int lvl = mem.ReadInt32(pPtr + off.UserFoggyForestProgressionData_Level);
+                                    if (dId == 2) eg.GrimForestHardLevel = Math.Max(eg.GrimForestHardLevel, lvl);
+                                    else eg.GrimForestNormalLevel = Math.Max(eg.GrimForestNormalLevel, lvl);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                // 12b. Abyss Devourer 28-Day Locked Champions (UserWrapper.LiveBoss)
+                try
+                {
+                    if (off.UserWrapper_LiveBoss > 0 && off.LiveBossWrapper_LiveBossData > 0)
+                    {
+                        ulong lbWrap = mem.ReadUInt64(userWrapper + off.UserWrapper_LiveBoss);
+                        ulong lbData = lbWrap >= 0x10000 ? mem.ReadUInt64(lbWrap + off.LiveBossWrapper_LiveBossData) : 0;
+                        if (lbData >= 0x10000)
+                        {
+                            if (off.UserLiveBossData_HighestUnlockedDifficulty > 0)
+                                eg.AbyssHighestDifficulty = mem.ReadInt32(lbData + off.UserLiveBossData_HighestUnlockedDifficulty);
+                            if (off.UserLiveBossData_LockedChampionIds > 0)
+                            {
+                                var heroById = snap.Heroes.ToDictionary(h => h.Id, h => h.Name);
+                                var lockedIds = mem.ReadListInts(mem.ReadUInt64(lbData + off.UserLiveBossData_LockedChampionIds), 64);
+                                foreach (int cid in lockedIds)
+                                {
+                                    if (heroById.TryGetValue(cid, out string? nm) && !string.IsNullOrWhiteSpace(nm))
+                                        eg.AbyssLockedChampions.Add(nm);
+                                }
+                                eg.AbyssLockedChampions = eg.AbyssLockedChampions.Distinct().ToList();
+                            }
+                        }
+                    }
+                }
+                catch { }
+                snap.EndgameProgress = eg;
             }
         }
         catch (Exception ex) { snap.Warnings.Add($"Stages: {ex.Message}"); }
+
+        // 13. Village: Gem Mine, Sparring Pit, Great Hall & Live Arena Area Bonuses
+        try
+        {
+            if (off.UserWrapper_Village > 0 && off.VillageWrapper_VillageData > 0)
+            {
+                ulong vWrap = mem.ReadUInt64(userWrapper + off.UserWrapper_Village);
+                ulong vData = vWrap >= 0x10000 ? mem.ReadUInt64(vWrap + off.VillageWrapper_VillageData) : 0;
+                if (vData >= 0x10000)
+                {
+                    var vil = new LiveVillageData();
+                    if (off.UserVillageData_ProducedGemsCount > 0)
+                        vil.ProducedGems = mem.ReadInt32(vData + off.UserVillageData_ProducedGemsCount);
+                    if (off.UserVillageData_ExcessGemMineHours > 0)
+                        vil.ExcessGemMineHours = Math.Round(mem.ReadDouble(vData + off.UserVillageData_ExcessGemMineHours), 1);
+
+                    if (off.UserVillageData_BuildingByTypeId > 0 && off.Building_Level > 0)
+                    {
+                        var bldMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(vData + off.UserVillageData_BuildingByTypeId), 32);
+                        if (bldMap.TryGetValue(7, out ulong gmPtr) && gmPtr >= 0x10000)
+                            vil.GemMineLevel = mem.ReadInt32(gmPtr + off.Building_Level);
+                        if (bldMap.TryGetValue(6, out ulong spPtr) && spPtr >= 0x10000)
+                            vil.SparringPitLevel = mem.ReadInt32(spPtr + off.Building_Level);
+                    }
+
+                    static string StatLabel(int s) => s switch { 1 => "HP", 2 => "ATK", 3 => "DEF", 4 => "SPD", 5 => "RES", 6 => "ACC", 7 => "CR", 8 => "CDMG", 10 => "IgnDEF", _ => $"Stat#{s}" };
+                    static string AffLabel(int e) => e switch { 1 => "Magic", 2 => "Force", 3 => "Spirit", 4 => "Void", _ => $"Aff#{e}" };
+                    static string LocLabel(int l) => l switch
+                    {
+                        1 => "Potion Keeps", 2 => "Ice Golem", 3 => "Fire Knight", 4 => "Dragon", 5 => "Spider",
+                        6 => "Hydra", 7 => "Demon Lord", 8 => "Faction Wars", 9 => "Doom Tower",
+                        10 => "Iron Twins", 11 => "Sand Devil", 12 => "Phantom Shogun", 13 => "Cursed City", 14 => "Siege",
+                        _ => $"Area#{l}"
+                    };
+
+                    if (off.UserVillageData_CapitolBonus > 0)
+                    {
+                        var ghOuter = mem.ReadDictionaryIntPointer(mem.ReadUInt64(vData + off.UserVillageData_CapitolBonus), 16);
+                        foreach (var (elId, innerPtr) in ghOuter)
+                        {
+                            var stats = mem.ReadDictionaryIntInt(innerPtr, 16);
+                            var named = new Dictionary<string, int>();
+                            foreach (var (stId, lvl) in stats)
+                            {
+                                if (lvl <= 0) continue;
+                                named[StatLabel(stId)] = lvl;
+                                vil.GreatHallTotal += lvl;
+                                if (lvl > vil.GreatHallMaxStat) vil.GreatHallMaxStat = lvl;
+                            }
+                            if (named.Count > 0) vil.GreatHall[AffLabel(elId)] = named;
+                        }
+                    }
+
+                    if (off.UserVillageData_ObservatoryBonus > 0)
+                    {
+                        var obOuter = mem.ReadDictionaryIntPointer(mem.ReadUInt64(vData + off.UserVillageData_ObservatoryBonus), 32);
+                        foreach (var (locId, innerPtr) in obOuter)
+                        {
+                            var stats = mem.ReadDictionaryIntInt(innerPtr, 16);
+                            var named = new Dictionary<string, int>();
+                            foreach (var (stId, lvl) in stats)
+                            {
+                                if (lvl > 0) named[StatLabel(stId)] = lvl;
+                            }
+                            if (named.Count > 0) vil.AreaBonuses[LocLabel(locId)] = named;
+                        }
+                    }
+
+                    snap.Village = vil;
+                }
+            }
+        }
+        catch (Exception ex) { snap.Warnings.Add($"Village: {ex.Message}"); }
+
+        // 14. Arenas (Classic, Tag Team 3v3 & Live Arena)
+        try
+        {
+            static string LeagueName(int id) => id switch
+            {
+                1 => "Bronze I", 2 => "Bronze II", 3 => "Bronze III", 4 => "Bronze IV",
+                11 => "Silver I", 12 => "Silver II", 13 => "Silver III", 14 => "Silver IV",
+                21 => "Gold I", 22 => "Gold II", 23 => "Gold III", 24 => "Gold IV", 25 => "Gold V",
+                30 => "Platinum", _ => ""
+            };
+            static string LiveTierFromPts(long pts) => pts >= 4000 ? "Gold IV" : pts >= 3200 ? "Gold III" : pts >= 2800 ? "Gold II" : pts >= 2400 ? "Gold I"
+                : pts >= 2100 ? "Silver IV" : pts >= 1800 ? "Silver III" : pts >= 1500 ? "Silver II" : pts >= 1200 ? "Silver I"
+                : pts >= 900 ? "Bronze IV" : pts >= 600 ? "Bronze III" : pts >= 300 ? "Bronze II" : "Bronze I";
+
+            var arenas = new LiveArenaOverview();
+            if (off.UserWrapper_Arena > 0)
+            {
+                ulong aWrap = mem.ReadUInt64(userWrapper + off.UserWrapper_Arena);
+                if (aWrap >= 0x10000)
+                {
+                    if (off.ArenaWrapper_LeagueId > 0 && mem.ReadBool(aWrap + off.ArenaWrapper_LeagueId))
+                        arenas.ClassicLeague = LeagueName(mem.ReadInt32(aWrap + off.ArenaWrapper_LeagueId + 4));
+                    ulong aData = off.ArenaWrapper_ArenaData > 0 ? mem.ReadUInt64(aWrap + off.ArenaWrapper_ArenaData) : 0;
+                    if (aData >= 0x10000)
+                    {
+                        if (off.UserArenaData_ArenaPoints > 0) arenas.ClassicPoints = mem.ReadInt64(aData + off.UserArenaData_ArenaPoints);
+                        if (off.UserArenaData_VictoriesThisWeek > 0) arenas.ClassicWins = mem.ReadInt32(aData + off.UserArenaData_VictoriesThisWeek);
+                        if (off.UserArenaData_LossesThisWeek > 0) arenas.ClassicLosses = mem.ReadInt32(aData + off.UserArenaData_LossesThisWeek);
+                        if (off.UserArenaData_AvailableWeeklyRewards > 0)
+                            arenas.ClassicUnclaimedChest = mem.ReadListPointers(mem.ReadUInt64(aData + off.UserArenaData_AvailableWeeklyRewards), 8).Count > 0;
+                    }
+                }
+            }
+            if (off.UserWrapper_Arena3x3 > 0 && off.Arena3x3Wrapper_Data > 0)
+            {
+                ulong tWrap = mem.ReadUInt64(userWrapper + off.UserWrapper_Arena3x3);
+                ulong tData = tWrap >= 0x10000 ? mem.ReadUInt64(tWrap + off.Arena3x3Wrapper_Data) : 0;
+                if (tData >= 0x10000)
+                {
+                    if (off.UserArena3x3Data_LeagueId > 0) arenas.TagLeague = LeagueName(mem.ReadInt32(tData + off.UserArena3x3Data_LeagueId));
+                    if (off.UserArenaData_ArenaPoints > 0) arenas.TagPoints = mem.ReadInt64(tData + off.UserArenaData_ArenaPoints);
+                }
+            }
+            if (off.UserWrapper_LiveArena > 0 && off.LiveArenaWrapper_LiveArenaData > 0)
+            {
+                ulong lWrap = mem.ReadUInt64(userWrapper + off.UserWrapper_LiveArena);
+                ulong lData = lWrap >= 0x10000 ? mem.ReadUInt64(lWrap + off.LiveArenaWrapper_LiveArenaData) : 0;
+                if (lData >= 0x10000)
+                {
+                    if (off.UserLiveArenaData_Points > 0) arenas.LivePoints = mem.ReadInt64(lData + off.UserLiveArenaData_Points);
+                    if (off.UserLiveArenaData_Victories > 0) arenas.LiveWins = mem.ReadInt32(lData + off.UserLiveArenaData_Victories);
+                    if (off.UserLiveArenaData_Defeats > 0) arenas.LiveLosses = mem.ReadInt32(lData + off.UserLiveArenaData_Defeats);
+                    if (arenas.LivePoints > 0 || arenas.LiveWins > 0) arenas.LiveTier = LiveTierFromPts(arenas.LivePoints);
+                }
+            }
+            if (!string.IsNullOrEmpty(arenas.ClassicLeague) || !string.IsNullOrEmpty(arenas.TagLeague) || !string.IsNullOrEmpty(arenas.LiveTier))
+                snap.Arenas = arenas;
+        }
+        catch (Exception ex) { snap.Warnings.Add($"Arenas: {ex.Message}"); }
+
+        // 15. Altar of Souls — Live Soul Merchant Offers & Wishlist
+        try
+        {
+            if (off.UserWrapper_DoubleAscend > 0 && off.DoubleAscendWrapper_DoubleAscendData > 0)
+            {
+                ulong daWrap = mem.ReadUInt64(userWrapper + off.UserWrapper_DoubleAscend);
+                ulong daData = daWrap >= 0x10000 ? mem.ReadUInt64(daWrap + off.DoubleAscendWrapper_DoubleAscendData) : 0;
+                if (daData >= 0x10000)
+                {
+                    string ResolveHeroName(int htId)
+                    {
+                        ulong ptr = 0;
+                        if (!staticHeroTypes.TryGetValue(htId, out ptr))
+                            staticHeroTypes.TryGetValue((htId / 10) * 10, out ptr);
+                        if (ptr >= 0x10000)
+                        {
+                            ulong ltp = mem.ReadUInt64(ptr + off.HeroType_Name);
+                            if (ltp >= 0x10000)
+                            {
+                                string nm = mem.ReadManagedString(mem.ReadUInt64(ltp + off.SharedLTextKey_DefaultValue));
+                                if (!string.IsNullOrWhiteSpace(nm)) return nm;
+                            }
+                        }
+                        return $"Champ#{htId}";
+                    }
+
+                    var wishIds = new HashSet<int>();
+                    if (off.UserDoubleAscendData_WishedHeroesByRarity > 0)
+                    {
+                        var byRar = mem.ReadDictionaryIntPointer(mem.ReadUInt64(daData + off.UserDoubleAscendData_WishedHeroesByRarity), 16);
+                        foreach (var (_, listPtr) in byRar)
+                        {
+                            foreach (int htid in mem.ReadListInts(listPtr, 32))
+                            {
+                                if (htid <= 0) continue;
+                                wishIds.Add(htid);
+                                wishIds.Add((htid / 10) * 10);
+                                snap.SoulWishlist.Add(ResolveHeroName(htid));
+                            }
+                        }
+                        snap.SoulWishlist = snap.SoulWishlist.Distinct().ToList();
+                    }
+
+                    if (off.UserDoubleAscendData_SoulMarketItems > 0 && off.SoulMarketItem_SoulType > 0)
+                    {
+                        foreach (ulong smPtr in mem.ReadListPointers(mem.ReadUInt64(daData + off.UserDoubleAscendData_SoulMarketItems), 32))
+                        {
+                            bool bought = off.SoulMarketItem_Bought > 0 && mem.ReadBool(smPtr + off.SoulMarketItem_Bought) && mem.ReadBool(smPtr + off.SoulMarketItem_Bought + 1);
+                            ulong stPtr = mem.ReadUInt64(smPtr + off.SoulMarketItem_SoulType);
+                            if (stPtr < 0x10000) continue;
+                            int grade = off.HeroSoulType_Grade > 0 ? mem.ReadInt32(stPtr + off.HeroSoulType_Grade) : 0;
+                            int rar = off.HeroSoulType_Rarity > 0 ? mem.ReadInt32(stPtr + off.HeroSoulType_Rarity) : 0;
+                            bool perf = off.HeroSoulType_PerfectState > 0 && mem.ReadBool(stPtr + off.HeroSoulType_PerfectState);
+                            int baseHtId = off.HeroSoulType_BaseHeroTypeId > 0 ? mem.ReadInt32(stPtr + off.HeroSoulType_BaseHeroTypeId) : 0;
+                            string currency = "immortal_essence";
+                            int price = 0;
+                            if (off.SoulMarketItem_Price > 0)
+                            {
+                                ulong pricePtr = mem.ReadUInt64(smPtr + off.SoulMarketItem_Price);
+                                if (pricePtr >= 0x10000)
+                                {
+                                    var pv = mem.ReadDictionaryIntDouble(mem.ReadUInt64(pricePtr + off.Resources_RawValues));
+                                    if (pv.TryGetValue(1122, out double et) && et > 0) { currency = "eternal_essence"; price = (int)Math.Round(et); }
+                                    else if (pv.TryGetValue(1121, out double im) && im > 0) { currency = "immortal_essence"; price = (int)Math.Round(im); }
+                                }
+                            }
+                            if (baseHtId > 0 && grade > 0)
+                            {
+                                snap.SoulMerchantOffers.Add(new LiveSoulMerchantOffer
+                                {
+                                    HeroTypeId = baseHtId,
+                                    Name = ResolveHeroName(baseHtId),
+                                    Grade = grade,
+                                    Rarity = rar,
+                                    Perfect = perf,
+                                    Bought = bought,
+                                    Currency = currency,
+                                    Price = price,
+                                    OnWishlist = wishIds.Contains(baseHtId) || wishIds.Contains((baseHtId / 10) * 10),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex) { snap.Warnings.Add($"SoulMerchant: {ex.Message}"); }
+
+        // 16. Relics & Relic Pity Counter (detects Golden Elixir, Lifedrain/Thunderbolt Spear, Cat's Gaze & equipped holder!)
+        try
+        {
+            if (off.UserWrapper_Relics > 0 && off.RelicsWrapper_RelicsData > 0)
+            {
+                ulong rWrap = mem.ReadUInt64(userWrapper + off.UserWrapper_Relics);
+                ulong rData = rWrap >= 0x10000 ? mem.ReadUInt64(rWrap + off.RelicsWrapper_RelicsData) : 0;
+                if (rData >= 0x10000)
+                {
+                    if (off.UserRelicData_RarityPityCounter > 0)
+                        snap.RelicPityCounter = mem.ReadInt32(rData + off.UserRelicData_RarityPityCounter);
+
+                    var relicToHero = new Dictionary<int, int>();
+                    if (off.UserRelicData_RelicDataByHeroId > 0 && off.HeroRelicData_RelicIds > 0)
+                    {
+                        var byH = mem.ReadDictionaryIntPointer(mem.ReadUInt64(rData + off.UserRelicData_RelicDataByHeroId), 1000);
+                        foreach (var (hid, hrdPtr) in byH)
+                        {
+                            foreach (int rid in mem.ReadListInts(mem.ReadUInt64(hrdPtr + off.HeroRelicData_RelicIds), 8))
+                                if (rid > 0) relicToHero[rid] = hid;
+                        }
+                    }
+                    var heroNames = snap.Heroes.ToDictionary(h => h.Id, h => h.Name);
+
+                    if (off.UserRelicData_Relics > 0 && off.Relic_Id > 0)
+                    {
+                        foreach (ulong relPtr in mem.ReadListPointers(mem.ReadUInt64(rData + off.UserRelicData_Relics), 500))
+                        {
+                            int rid = mem.ReadInt32(relPtr + off.Relic_Id);
+                            int rRank = off.Relic_Rank > 0 ? mem.ReadInt32(relPtr + off.Relic_Rank) : 0;
+                            int rLvl = off.Relic_Level > 0 ? mem.ReadInt32(relPtr + off.Relic_Level) : 0;
+                            string rName = $"Relic#{rid}";
+                            int rRar = 0;
+                            if (off.Relic_Type > 0)
+                            {
+                                ulong rtPtr = mem.ReadUInt64(relPtr + off.Relic_Type);
+                                if (rtPtr >= 0x10000)
+                                {
+                                    if (off.RelicType_Name > 0)
+                                    {
+                                        ulong ltp = mem.ReadUInt64(rtPtr + off.RelicType_Name);
+                                        if (ltp >= 0x10000)
+                                        {
+                                            string nm = mem.ReadManagedString(mem.ReadUInt64(ltp + off.SharedLTextKey_DefaultValue));
+                                            if (!string.IsNullOrWhiteSpace(nm)) rName = nm;
+                                        }
+                                    }
+                                    if (off.RelicType_Rarity > 0) rRar = mem.ReadInt32(rtPtr + off.RelicType_Rarity);
+                                }
+                            }
+                            int eqHid = relicToHero.GetValueOrDefault(rid, 0);
+                            snap.Relics.Add(new LiveRelicEntry
+                            {
+                                Id = rid,
+                                Name = rName,
+                                Rarity = rRar,
+                                Rank = rRank,
+                                Level = rLvl,
+                                EquippedHeroId = eqHid,
+                                EquippedHeroName = eqHid > 0 ? heroNames.GetValueOrDefault(eqHid, "") : "",
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex) { snap.Warnings.Add($"Relics: {ex.Message}"); }
 
         return snap;
     }

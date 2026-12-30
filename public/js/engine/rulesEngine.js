@@ -1030,6 +1030,296 @@ export function computeDoomTowerSummary(account, roster = []) {
   };
 }
 
+export function evaluateSoulEconomy(db, account, utc) {
+  const mortalStones = Number(account.soulstone_mortal || 0);
+  const immortalStones = Number(account.soulstone_immortal || 0);
+  const eternalStones = Number(account.soulstone_eternal || 0);
+  const mortalCoins = Number(account.soul_coins_mortal || 0);
+  const immortalCoins = Number(account.soul_coins_immortal || 0);
+  const eternalCoins = Number(account.soul_coins_eternal || 0);
+  const immortalEssence = Number(account.essence_immortal || 0);
+  const eternalEssence = Number(account.essence_eternal || 0);
+
+  // Exact in-game Soul Merchant conversion rates
+  const mortalBuyableStones = Math.floor(mortalCoins / 1000);
+  const mortalCoinsRemainder = mortalCoins % 1000;
+  const effectiveMortalStones = mortalStones + mortalBuyableStones;
+
+  const immortalConvertibleEssence = Math.floor(immortalCoins / 50);
+  const immortalBuyableStones = Math.floor(immortalCoins / 1000);
+  const reachableImmortalEssence = immortalEssence + immortalConvertibleEssence;
+
+  const eternalConvertibleEssence = Math.floor(eternalCoins / 250);
+  const eternalBuyableStones = Math.floor(eternalCoins / 1000);
+  const reachableEternalEssence = eternalEssence + eternalConvertibleEssence;
+
+  // Map owned champions & Wishlist to score live Soul Merchant offers
+  const norm = (s) => String(s || "").trim().toLowerCase();
+  const ownedMap = new Map();
+  for (const c of [...(db.roster_champions || []), ...(db.build_candidates || [])]) {
+    const k = norm(c.name);
+    if (!k) continue;
+    const prev = ownedMap.get(k);
+    if (!prev || Number(c.rank || 0) > Number(prev.rank || 0)) ownedMap.set(k, c);
+  }
+  const wishlist = new Set((db.live_soul_merchant?.wishlist || []).map(norm));
+
+  const offers = (db.live_soul_merchant?.offers || []).map(o => {
+    const k = norm(o.name);
+    const owned = ownedMap.get(k) || null;
+    const isCore = Boolean(owned && Number(owned.rank || 0) >= 6);
+    const onWishlist = Boolean(o.on_wishlist || wishlist.has(k));
+    const isEternal = o.currency === "eternal_essence";
+    const curEss = isEternal ? eternalEssence : immortalEssence;
+    const reachEss = isEternal ? reachableEternalEssence : reachableImmortalEssence;
+    const coinRate = isEternal ? 250 : 50;
+    const curCoins = isEternal ? eternalCoins : immortalCoins;
+    const currencyLabel = isEternal ? "Eternal Essence" : "Immortal Essence";
+    const price = Number(o.price || 0);
+    const shortfall = Math.max(0, price - reachEss);
+    const extraEssNeeded = Math.max(0, price - curEss);
+    const coinsToConvert = extraEssNeeded * coinRate;
+
+    let action = "SKIP";
+    let badgeClass = "muted";
+    let advice = "Not a built core or wishlist target — save Essence & Coins.";
+
+    if (o.bought) {
+      action = "BOUGHT ✓";
+      badgeClass = "pass";
+      advice = "Already purchased in this 6-hour Soul Merchant refresh.";
+    } else if (isCore || onWishlist || (owned && Number(owned.rank || 0) >= 5)) {
+      if (price > 0 && curEss >= price) {
+        action = "BUY SOUL NOW ✓";
+        badgeClass = "pass";
+        advice = `You already have ${curEss}/${price} ${currencyLabel}! Buying a guaranteed ${o.grade}★ Blessing for ${o.name} ALWAYS beats random Soulstone RNG.`;
+      } else if (price > 0 && reachEss >= price) {
+        action = "CONVERT COINS & BUY!";
+        badgeClass = "pass";
+        advice = `Convert ${coinsToConvert.toLocaleString()} ${isEternal ? "Eternal" : "Immortal"} Coins → +${extraEssNeeded} ${currencyLabel} and buy ${o.name} (${o.grade}★) NOW! Targeted Essence for a core carry beats holding for a random Soulstone.`;
+      } else {
+        action = `HOLD (SHORT ${shortfall} ESSENCE)`;
+        badgeClass = "warn";
+        advice = `Even converting all ${curCoins.toLocaleString()} ${isEternal ? "Eternal" : "Immortal"} Coins (+${Math.floor(curCoins / coinRate)} Essence) only reaches ${reachEss}/${price} ${currencyLabel} (short ${shortfall}). DO NOT pre-convert coins — hold them liquid until a wishlist soul is actually reachable!`;
+      }
+    }
+
+    return {
+      ...o,
+      ownedRank: owned ? Number(owned.rank || 0) : 0,
+      isCore,
+      onWishlist,
+      currencyLabel,
+      shortfall,
+      coinsToConvert,
+      canBuyNow: !o.bought && (isCore || onWishlist) && price > 0 && reachEss >= price,
+      action,
+      badgeClass,
+      advice
+    };
+  });
+
+  const buyNowOffers = offers.filter(o => o.canBuyNow);
+  const shortOffers = offers.filter(o => !o.bought && (o.isCore || o.onWishlist) && o.shortfall > 0);
+
+  // Where to earn more Soul Coins right now
+  const itKeys = Number(account.iron_twins_keys ?? 0);
+  const earnSources = [];
+  if (itKeys > 0) {
+    earnSources.push(utc?.isSundayVoid
+      ? `Iron Twins VOID SUNDAY (${itKeys}/6 keys — DOUBLE Soul Coins & Essence right now!)`
+      : `Iron Twins (${itKeys}/6 free keys today — ${utc?.todayAffinity?.affinity || "Daily"} Keep)`);
+  }
+  if (Number(account.hydra_keys_remaining ?? 0) > 0) earnSources.push("Hydra Clash chests (Mortal/Immortal Soulstones & Coins)");
+  earnSources.push("Soul Chase / Deck of Fate / Tournament milestone rewards");
+
+  const mortalVerdict = mortalBuyableStones > 0
+    ? {
+        badge: `+${mortalBuyableStones} BUYABLE NOW`,
+        badgeClass: "pass",
+        text: `Mortal Soul Coins are ONLY for Mortal Soulstones (1,000 each). Your ${mortalCoins.toLocaleString()} coins = +${mortalBuyableStones} Mortal Soulstone${mortalBuyableStones === 1 ? "" : "s"} (${effectiveMortalStones} total available, ${mortalCoinsRemainder} coins left). Safe to convert anytime — hold the Soulstones for 2× Soul / Deck of Fate!`
+      }
+    : {
+        badge: `${1000 - mortalCoinsRemainder} TO NEXT STONE`,
+        badgeClass: "muted",
+        text: `Mortal Soul Coins are strictly for Mortal Soulstones (1,000 each). Need ${1000 - mortalCoinsRemainder} more coins for +1 Mortal Soulstone.`
+      };
+
+  const immortalVerdict = buyNowOffers.some(o => o.currency === "immortal_essence")
+    ? {
+        badge: "CONVERT FOR MERCHANT SOUL!",
+        badgeClass: "pass",
+        text: `A Wishlist/Core soul is IN REACH right now! Targeted Immortal Essence (50 coins each) for a core carry beats holding for a random 1,000-coin Immortal Soulstone.`
+      }
+    : shortOffers.some(o => o.currency === "immortal_essence")
+      ? {
+          badge: "HOLD COINS (SHORT OF TARGET)",
+          badgeClass: "warn",
+          text: `${shortOffers.find(o => o.currency === "immortal_essence").name} is in the Merchant, but ${immortalEssence} owned + ${immortalConvertibleEssence} convertible (${immortalCoins} coins ÷ 50) = ${reachableImmortalEssence} Essence — still short! Hold coins liquid; never pre-convert when short.`
+        }
+      : {
+          badge: "HOLD FOR ESSENCE PRIORITY",
+          badgeClass: "info",
+          text: `You have ${immortalCoins.toLocaleString()} Immortal Coins (= up to +${immortalConvertibleEssence} Essence at 50/ea, or ${immortalBuyableStones} Soulstone at 1,000/ea). Rule: keep coins liquid so you can grab a Core/Wishlist 1★–4★ Soul the instant it hits the Merchant (guaranteed carry Blessing > random Soulstone!).`
+        };
+
+  return {
+    mortalStones,
+    immortalStones,
+    eternalStones,
+    mortalCoins,
+    immortalCoins,
+    eternalCoins,
+    immortalEssence,
+    eternalEssence,
+    mortalBuyableStones,
+    mortalCoinsRemainder,
+    effectiveMortalStones,
+    immortalConvertibleEssence,
+    immortalBuyableStones,
+    reachableImmortalEssence,
+    eternalConvertibleEssence,
+    eternalBuyableStones,
+    reachableEternalEssence,
+    wishlist: db.live_soul_merchant?.wishlist || [],
+    offers,
+    buyNowOffers,
+    shortOffers,
+    earnSources,
+    mortalVerdict,
+    immortalVerdict,
+    syncedMerchant: Boolean(db.live_soul_merchant)
+  };
+}
+
+export function evaluateGrimForestDecks(db, account) {
+  const norm = (s) => String(s || "").trim().toLowerCase();
+  const abyssLocked = new Set((db.live_endgame?.abyss_locked_champions || []).map(norm));
+
+  const poolMap = new Map();
+  for (const c of [...(db.roster_champions || []), ...(db.build_candidates || [])]) {
+    const k = norm(c.name);
+    if (!k) continue;
+    const prev = poolMap.get(k);
+    if (!prev || Number(c.rank || 0) > Number(prev.rank || 0) || (Number(c.rank || 0) === Number(prev.rank || 0) && Number(c.level || 0) > Number(prev.level || 0))) {
+      poolMap.set(k, c);
+    }
+  }
+  const pool = [...poolMap.values()];
+  const getTags = (c) => new Set([
+    ...(Array.isArray(c.kit_tags) ? c.kit_tags : []),
+    ...(Array.isArray(c.role_tags) ? c.role_tags : [])
+  ].map(t => String(t || "").toLowerCase()));
+
+  const buildFlags = (c) => {
+    const flags = [];
+    const rank = Number(c.rank || 0);
+    const maxSlots = Number(c.max_gear_slots || (Number(c.ascension || 0) >= 6 ? 9 : Number(c.ascension || 0) >= 5 ? 8 : rank >= 4 ? 7 : 6));
+    const eq = Number(c.equipped_gear_count || 0);
+    const cdLeft = Number(c.cooldown_books_left ?? 0);
+    if (rank < 6) flags.push({ label: `Needs 6★ (${rank}★)`, cls: "warn", kind: "rank" });
+    if (rank >= 6 && !c.masteries_done) flags.push({ label: "Needs Mino 15", cls: "info", kind: "mino" });
+    if (cdLeft > 0) flags.push({ label: `Needs Books (${cdLeft} CD)`, cls: "gold", kind: "books" });
+    if (eq > 0 && eq < maxSlots) flags.push({ label: `Swapped (${eq}/${maxSlots})`, cls: "muted", kind: "gear" });
+    else if (eq === 0 && c.in_vault) flags.push({ label: "Needs Gear (Vault)", cls: "muted", kind: "gear" });
+    if (abyssLocked.has(norm(c.name))) flags.push({ label: "Abyss Locked", cls: "void", kind: "abyss" });
+    if (flags.filter(f => f.kind !== "abyss").length === 0) flags.push({ label: "READY ✓", cls: "pass", kind: "ready" });
+    return flags;
+  };
+
+  const draftDeck = (slots, preferBuiltWeight) => {
+    const used = new Set();
+    const members = [];
+    for (const sl of slots) {
+      let best = null, bestScore = -1e9;
+      for (const c of pool) {
+        const k = norm(c.name);
+        if (used.has(k)) continue;
+        const tg = getTags(c);
+        const rank = Number(c.rank || 0);
+        const role = String(c.role || "").toLowerCase();
+        const meta = CHAMPION_META_BOOSTS[k]?.boost || 0;
+        let s = (rank >= 6 ? preferBuiltWeight : rank === 5 ? Math.round(preferBuiltWeight * 0.45) : 4);
+        if (c.masteries_done) s += 7;
+        if (c.is_fully_equipped || Number(c.equipped_gear_count || 0) >= 6) s += 6;
+        if (Number(c.awakening || 0) > 0) s += Math.min(8, Number(c.awakening) * 2);
+        s += Math.round(meta * 0.35);
+        let matched = 0;
+        for (const t of (sl.tags || [])) {
+          if (tg.has(t)) { s += 20; matched++; }
+        }
+        if (sl.dpsOnly && (role === "attack" || tg.has("aoe_nuke") || tg.has("hp_burn") || tg.has("poison") || tg.has("enemy_max_hp"))) s += 8;
+        if (matched === 0) s -= 15;
+        if (s > bestScore) { bestScore = s; best = c; }
+      }
+      if (best) {
+        used.add(norm(best.name));
+        members.push({
+          name: best.name,
+          rank: Number(best.rank || 0),
+          level: Number(best.level || 0),
+          rarity: best.rarity || "Epic",
+          inVault: Boolean(best.in_vault),
+          roleLabel: sl.role,
+          flags: buildFlags(best)
+        });
+      }
+    }
+    const readyCount = members.filter(m => m.flags.some(f => f.kind === "ready")).length;
+    return { members, readyCount, total: members.length };
+  };
+
+  const normalSlots = [
+    { role: "Speed Lead / TM Booster", tags: ["tm_boost", "inc_spd", "dec_spd"] },
+    { role: "AoE Decrease DEF", tags: ["aoe_dec_def", "dec_def", "weaken"] },
+    { role: "Primary Wave Nuker #1", tags: ["aoe_nuke"], dpsOnly: true },
+    { role: "Primary Wave Nuker #2", tags: ["aoe_nuke", "enemy_max_hp"], dpsOnly: true },
+    { role: "Boss Killer (HP Burn)", tags: ["hp_burn", "aoe_hp_burn", "weaken"], dpsOnly: true },
+    { role: "Boss Killer (Poison / Max HP)", tags: ["poison", "enemy_max_hp", "dec_atk"], dpsOnly: true },
+    { role: "Primary Reviver / Healer", tags: ["revive", "heal", "veil"] },
+    { role: "AoE Cleanser / Block Debuffs", tags: ["cleanse", "block_debuffs", "heal"] },
+    { role: "Block Buffs / Strip", tags: ["block_buffs", "buff_strip", "hex"] },
+    { role: "Shield / Ally Protect Sustain", tags: ["shield", "ally_prot", "heal"] },
+    { role: "Crowd Control (Stun/Provoke)", tags: ["crowd_control", "provoke", "fear"] },
+    { role: "Flex DPS / Leech / Utility", tags: ["leech", "ally_attack", "dec_atk", "aoe_nuke"] }
+  ];
+
+  const hardSlots = [
+    { role: "Hard Speed Lead / TM Control", tags: ["tm_boost", "inc_spd", "tm_control"] },
+    { role: "Hard Reviver #1 (Anchor)", tags: ["revive", "veil", "heal"] },
+    { role: "Hard Reviver #2 / Backup", tags: ["revive", "heal", "shield"] },
+    { role: "AoE Cleanse + Block Debuffs", tags: ["cleanse", "block_debuffs", "heal"] },
+    { role: "Block Damage / Unkillable", tags: ["block_damage", "unkillable", "buff_extend"] },
+    { role: "Hard Crowd Control #1 (Stun/Freeze)", tags: ["crowd_control", "provoke", "fear"] },
+    { role: "Hard Crowd Control #2 (Provoke/Hex)", tags: ["provoke", "hex", "crowd_control"] },
+    { role: "AoE Block Buffs / Strip", tags: ["block_buffs", "buff_strip", "dec_atk"] },
+    { role: "Decrease ATK + Ally Protect", tags: ["dec_atk", "ally_prot", "shield"] },
+    { role: "AoE Dec DEF + Weaken", tags: ["aoe_dec_def", "dec_def", "weaken"] },
+    { role: "Hard Boss HP Burn Carry", tags: ["hp_burn", "aoe_hp_burn"], dpsOnly: true },
+    { role: "Hard Boss Enemy MAX HP / Poison", tags: ["enemy_max_hp", "poison"], dpsOnly: true },
+    { role: "Hard Wave Nuker #1", tags: ["aoe_nuke"], dpsOnly: true },
+    { role: "Hard Wave Nuker #2 / Detonator", tags: ["aoe_nuke", "detonate", "ally_attack"], dpsOnly: true },
+    { role: "Leech / Heal / Sustain Flex", tags: ["leech", "heal", "shield", "cleanse"] }
+  ];
+
+  return {
+    distortedEnergy: Number(account.distorted_energy ?? 0),
+    normalLevel: Number(db.live_endgame?.grim_forest_normal_level || 0),
+    hardLevel: Number(db.live_endgame?.grim_forest_hard_level || 0),
+    abyssLocked: db.live_endgame?.abyss_locked_champions || [],
+    normalDeck: {
+      title: "Grim Forest — Normal Deck (12 Champions)",
+      subtitle: "Fast-clear deck balancing AoE nukes, Dec DEF, Boss Burn/Poison & clean sustain for daily 30 Distorted Energy runs.",
+      ...draftDeck(normalSlots, 26)
+    },
+    hardDeck: {
+      title: "Grim Forest — Hard Deck (15 Champions)",
+      subtitle: "Endgame control + double-revive + Block Buffs/Cleanse deck built to survive Hard waves & high-RES bosses.",
+      ...draftDeck(hardSlots, 18)
+    }
+  };
+}
+
 export function evaluateDoomTowerNextBosses(db, account, dt) {
   const rot = Number(dt?.rotation || account?.dt_rotation || 1);
   const schedule = DOOM_TOWER_BOSS_SCHEDULE[rot] || DOOM_TOWER_BOSS_SCHEDULE[1];
@@ -4234,7 +4524,16 @@ export function buildDailyPlan(db, nowInput = null) {
   const unlocked = accountStage.unlockedModes;
   const ccFusions = evaluateRepeatableCcFusions(account, db.live_cc_fusions);
   const readiness = evaluateFusionReadiness(account, settings, db.live_cc_fusions);
-  const overlaps = detectEventOverlaps(db.calendar_events, now, utc);
+  const mergedEvents = (() => {
+    const base = Array.isArray(db.calendar_events) ? [...db.calendar_events] : [];
+    const seen = new Set(base.map(e => `${String(e.category || "").toUpperCase()}::${String(e.name || "").toLowerCase()}`));
+    for (const le of (db.live_global_events || [])) {
+      const k = `${String(le.category || "").toUpperCase()}::${String(le.name || "").toLowerCase()}`;
+      if (!seen.has(k)) { base.push(le); seen.add(k); }
+    }
+    return base;
+  })();
+  const overlaps = detectEventOverlaps(mergedEvents, now, utc);
   const availMinutes = Number(settings.available_minutes || 90);
 
   // Determine Operating Mode (Stage 2)
@@ -4293,13 +4592,59 @@ export function buildDailyPlan(db, nowInput = null) {
   const teamComposer = evaluateMasterGatesAndBestTeams(db, account, accountStage, liveDynamics);
   const activityTop3 = evaluateActivityTop3Teams(db, account, teamComposer);
   const dtBossSuggestions = evaluateDoomTowerNextBosses(db, account, doomTower);
+  const soulEconomy = evaluateSoulEconomy(db, account, utc);
+  const grimForestDecks = evaluateGrimForestDecks(db, account);
   const buildPriorities = evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower, teamComposer);
   const bookRoi = evaluateLiveBookRoi(db, account, buildPriorities, teamComposer);
   const rosterBreadth = evaluateRosterBreadth(db, teamComposer);
   const tagAudit = evaluateTagAudit(db);
 
-  // Critical Alerts (Stage 1 Time-Decay + Trap Guards + Speed-Tune Drift + Arbiter Mission Holds + Live Boss & Quest Reward Dynamics)
+  // Critical Alerts (Stage 1 Time-Decay + Trap Guards + Speed-Tune Drift + Arbiter Mission Holds + Live Boss, Village, Soul Merchant & Quest Dynamics)
   const criticalAlerts = [...speedGuard.alerts, ...liveDynamics.dynamicAlerts];
+
+  // Live Gem Mine Full alert (15/15 max on Lv3, 10 on Lv2, 5 on Lv1)
+  if (db.live_village && Number(db.live_village.gem_mine_level || 0) > 0) {
+    const gmCap = db.live_village.gem_mine_level >= 3 ? 15 : db.live_village.gem_mine_level === 2 ? 10 : 5;
+    const gmProd = Number(db.live_village.produced_gems || 0);
+    if (gmProd >= gmCap) {
+      criticalAlerts.push({
+        severity: "warn",
+        title: `COLLECT GEM MINE (${gmProd}/${gmCap} GEMS FULL — PRODUCTION PAUSED!)`,
+        detail: "Your Gem Mine is completely full and not generating new Gems. Tap the Gem Mine in Bastion to collect immediately!"
+      });
+    }
+  }
+
+  // Live Classic Arena weekly chest ready
+  if (db.live_arenas?.classic_unclaimed_chest) {
+    criticalAlerts.push({
+      severity: "gold",
+      title: "CLAIM WEEKLY CLASSIC ARENA CHEST",
+      detail: `Your weekly ${db.live_arenas.classic_league || "Arena"} chest is waiting to be collected in the Arena screen.`
+    });
+  }
+
+  // Live Soul Merchant — Wishlist/Core Soul Buyable NOW!
+  for (const offer of (soulEconomy.buyNowOffers || []).slice(0, 2)) {
+    criticalAlerts.push({
+      severity: "pass",
+      title: `SOUL MERCHANT: BUY ${offer.name} (${offer.grade}★) — ${offer.price} ${offer.currencyLabel}!`,
+      detail: offer.advice
+    });
+  }
+
+  // Auto-detected Progress Mission Holds (Arbiter / Ramantu / Marius non-retroactive traps)
+  for (const m of (db.live_missions || [])) {
+    if (m.completed) continue;
+    const txt = `${m.name || ""} ${m.description || ""}`;
+    if (/ascend.*(?:6|six)|great hall.*(?:level|lvl)\s*(?:7|8|9|10)|fuse\s+(?:relickeeper|justiciar|rhazin)/i.test(txt)) {
+      criticalAlerts.push({
+        severity: "info",
+        title: `LIVE PROGRESS MISSION HOLD: ${m.name}`,
+        detail: `${m.description || m.name} (${m.collected}/${m.required}) — avoid wasting this non-retroactive upgrade until this mission is active/complete!`
+      });
+    }
+  }
 
   for (const mh of (db.mission_holds || [])) {
     if (!mh.active) continue;
@@ -4942,6 +5287,8 @@ export function buildDailyPlan(db, nowInput = null) {
     liveCbKeys,
     doomTower,
     dtBossSuggestions,
+    soulEconomy,
+    grimForestDecks,
     blockerReports,
     borgothPlan,
     speedGuard,
