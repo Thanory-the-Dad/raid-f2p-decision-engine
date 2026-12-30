@@ -2936,6 +2936,519 @@ export function simulateWhatIfBuild(db, nameA, nameB, account, accountStage, liv
   return { baseline, simA, simB, verdict };
 }
 
+export function evaluateActivityTop3Teams(db, account, teamComposer) {
+  // Unified full-box candidate pool (built 6*s + vault 5*/4*/3* Rare+ specialists, deduplicated by best copy)
+  const poolMap = new Map();
+  for (const c of [...(db.roster_champions || []), ...(db.build_candidates || [])]) {
+    if (!c || !c.name) continue;
+    if (!["Rare", "Epic", "Legendary", "Mythical"].includes(c.rarity)) continue;
+    const key = String(c.name).trim().toLowerCase();
+    const prev = poolMap.get(key);
+    const scoreCopy = (x) => Number(x.rank || 0) * 100 + Number(x.level || 0) + (x.kit_tags?.length || 0) * 2;
+    if (!prev || scoreCopy(c) > scoreCopy(prev)) poolMap.set(key, c);
+  }
+  const fullPool = [...poolMap.values()];
+
+  const getTags = (c) => new Set((c.kit_tags || []).map(t => String(t).toLowerCase()));
+  const norm = (s) => String(s || "").trim().toLowerCase();
+  const isDps = (c) => {
+    const tg = getTags(c);
+    return tg.has("aoe_nuke") || tg.has("hp_burn") || tg.has("poison") || tg.has("enemy_max_hp") || String(c.role || "").toLowerCase() === "attack";
+  };
+
+  const buildMemberCard = (c, roleLabel, matchedTags = []) => {
+    const rank = Number(c.rank || 0);
+    const level = Number(c.level || 1);
+    const awk = Number(c.awakening || 0);
+    const cdLeft = Number(c.cooldown_books_left || 0);
+    const booksLeft = Number(c.books_left || 0);
+    const gear = Number(c.equipped_gear_count || 0);
+    const masteriesDone = Boolean(c.masteries_done);
+    const skillDetails = Array.isArray(c.skill_cd_details) ? c.skill_cd_details : [];
+
+    const flags = [];
+    if (rank < 6) flags.push({ label: `Needs 6★ (${rank}★ L${level})`, cls: "gold", kind: "rank" });
+    else if (!masteriesDone) flags.push({ label: "Needs Mino 15", cls: "info", kind: "mino" });
+
+    if (cdLeft > 0) {
+      const cdTxt = skillDetails.length > 0 ? skillDetails.join(", ") : `${cdLeft} CD`;
+      flags.push({ label: `Needs Books (${cdTxt})`, cls: "warn", kind: "books" });
+    } else if (booksLeft > 0 && rank < 6) {
+      flags.push({ label: `${booksLeft} Books Left`, cls: "muted", kind: "books_opt" });
+    }
+
+    if (gear === 0) flags.push({ label: "Ungeared (0/9)", cls: "muted", kind: "gear" });
+    else if (gear < 6) flags.push({ label: `Needs Gear (${gear}/9)`, cls: "muted", kind: "gear" });
+
+    if (flags.length === 0) flags.push({ label: "READY ✓", cls: "pass", kind: "ready" });
+
+    return {
+      name: c.name,
+      rarity: c.rarity || "Epic",
+      affinity: c.affinity || "",
+      role: c.role || "",
+      roleLabel,
+      rank,
+      level,
+      awakening: awk,
+      equippedGear: gear,
+      masteriesDone,
+      cdBooksLeft: cdLeft,
+      matchedTags: matchedTags.slice(0, 3),
+      flags,
+      isReady: flags.length === 1 && flags[0].kind === "ready"
+    };
+  };
+
+  const summarizeTeam = (id, title, subtitle, strategyTag, members, notes = "") => {
+    let needs6 = 0, needsMino = 0, needsBooksChamps = 0, totalCdBooks = 0, needsGear = 0;
+    for (const m of members) {
+      if (m.flags.some(f => f.kind === "rank")) needs6++;
+      if (m.flags.some(f => f.kind === "mino")) needsMino++;
+      if (m.flags.some(f => f.kind === "books")) { needsBooksChamps++; totalCdBooks += m.cdBooksLeft; }
+      if (m.flags.some(f => f.kind === "gear")) needsGear++;
+    }
+    const gaps = [];
+    if (needs6 > 0) gaps.push(`${needs6}× Needs 6★`);
+    if (needsBooksChamps > 0) gaps.push(`${totalCdBooks} CD Books (${needsBooksChamps} champ${needsBooksChamps > 1 ? "s" : ""})`);
+    if (needsMino > 0) gaps.push(`${needsMino}× Mino 15`);
+    if (needsGear > 0) gaps.push(`${needsGear}× Gear`);
+    const readyNow = gaps.length === 0 && members.length >= 4;
+    return {
+      id,
+      title,
+      subtitle,
+      strategyTag,
+      readyNow,
+      readinessBadge: readyNow ? "READY NOW ✓" : gaps.join(" • "),
+      readinessClass: readyNow ? "pass" : (needs6 === 0 && needsBooksChamps === 0 ? "info" : "gold"),
+      members,
+      notes
+    };
+  };
+
+  // Generic greedy slot-matcher over fullPool (supports strict exclusions for Hydra 3-team & alternate-team diversity!)
+  const pickTeam = (slots, excludeNames = new Set(), opts = {}) => {
+    const used = new Set([...excludeNames]);
+    const picked = [];
+    const preferBuiltWeight = opts.preferBuiltWeight ?? 18;
+    const minBuiltBias = opts.allowVaultSpecialists !== false;
+    const preferHighAwakening = Boolean(opts.preferHighAwakening);
+    const softExclude = opts.softExclude || new Set();
+
+    for (const slot of slots) {
+      const wantTags = (slot.tags || []).map(t => t.toLowerCase());
+      const wantNames = new Set((slot.names || []).map(norm));
+      let best = null;
+      let bestScore = -9999;
+      let bestMatched = [];
+
+      for (const c of fullPool) {
+        const cn = norm(c.name);
+        if (used.has(cn)) continue;
+        const tg = getTags(c);
+        const matched = wantTags.filter(t => tg.has(t));
+        const nameHit = wantNames.has(cn);
+        if (slot.requireMatch && !nameHit && matched.length === 0) continue;
+
+        let sc = 0;
+        if (nameHit) sc += 55;
+        sc += matched.length * (slot.tagWeight || 22);
+        if (slot.bonusTags) {
+          for (const bt of slot.bonusTags) if (tg.has(bt)) sc += 8;
+        }
+        if (slot.avoidTags) {
+          for (const at of slot.avoidTags) if (tg.has(at)) sc -= 18;
+        }
+        if (slot.dpsOnly && !isDps(c)) sc -= 35;
+
+        const rank = Number(c.rank || 0);
+        if (rank >= 6) sc += preferBuiltWeight;
+        else if (rank === 5) sc += minBuiltBias ? Math.round(preferBuiltWeight * 0.55) : 4;
+        else if (rank === 4) sc += minBuiltBias ? Math.round(preferBuiltWeight * 0.25) : -4;
+        else sc -= 6;
+
+        if (c.masteries_done) sc += 5;
+        if (Number(c.equipped_gear_count || 0) >= 6) sc += 5;
+        if (Number(c.cooldown_books_left || 0) === 0 && Number(c.books_total || 0) > 0) sc += 4;
+        if (c.rarity === "Mythical") sc += 8;
+        else if (c.rarity === "Legendary") sc += 6;
+        else if (c.rarity === "Epic") sc += 3;
+        if (preferHighAwakening) sc += Number(c.awakening || 0) * 10;
+        else sc += Math.min(6, Number(c.awakening || 0) * 2);
+
+        if (softExclude.has(cn)) sc -= (opts.softPenalty || 26);
+
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = c;
+          bestMatched = matched;
+        }
+      }
+
+      if (best) {
+        used.add(norm(best.name));
+        picked.push(buildMemberCard(best, slot.role, bestMatched));
+      }
+    }
+    return picked;
+  };
+
+  const toNameSet = (members) => new Set(members.map(m => norm(m.name)));
+
+  // =========================================================================
+  // A. CLAN BOSSES (3)
+  // =========================================================================
+  // 1. Demon Lord (UNM / NM)
+  const dlTeams = [];
+  const ownedUnm = (teamComposer?.demonLord?.ownedTemplates || []).find(t => t.id !== "double-ally-protect");
+  if (ownedUnm && (ownedUnm.lineup || []).length > 0) {
+    const fixedNames = new Set();
+    const members = [];
+    for (const m of ownedUnm.lineup) {
+      const orig = fullPool.find(c => norm(c.name) === norm(m.name));
+      if (orig) {
+        fixedNames.add(norm(orig.name));
+        members.push(buildMemberCard(orig, m.role || "UNM Enabler", ["block_damage"]));
+      }
+    }
+    const dpsNeeded = Math.max(0, 5 - members.length);
+    if (dpsNeeded > 0) {
+      const extraSlots = Array.from({ length: dpsNeeded }, (_, i) => ({
+        role: i === 0 ? "Primary CB DPS / Debuffer" : "Secondary CB DPS",
+        tags: ["hp_burn", "poison", "weaken", "dec_def", "ally_atk", "aoe_nuke"],
+        dpsOnly: true
+      }));
+      members.push(...pickTeam(extraSlots, fixedNames));
+    }
+    dlTeams.push(summarizeTeam(
+      "dl-1",
+      `Team #1: ${ownedUnm.name} (1-Key UNM Ceiling)`,
+      ownedUnm.speedSummary || "Block Damage / Unkillable core — book key A3 cooldowns before locking speed tune.",
+      ownedUnm.tier || "1–2 Key UNM",
+      members,
+      ownedUnm.bookRule || ""
+    ));
+  } else {
+    const t1 = pickTeam([
+      { role: "Unkillable / Block Damage", tags: ["block_damage", "unkillable", "ally_prot"] },
+      { role: "Decrease ATK + Debuffs", tags: ["dec_atk", "dec_def", "weaken"] },
+      { role: "Poison / HP Burn Carry", tags: ["hp_burn", "poison", "ally_atk"], dpsOnly: true },
+      { role: "Primary DPS / Debuffer", tags: ["poison", "weaken", "dec_def", "aoe_nuke"], dpsOnly: true },
+      { role: "Cleanse / Block Debuffs / Heal", tags: ["cleanse", "block_debuffs", "heal", "leech", "revive"] }
+    ]);
+    dlTeams.push(summarizeTeam("dl-1", "Team #1: Best Overall UNM/NM Core", "Highest combined survival + poison/burn + debuff density from your box.", "Top UNM/NM", t1));
+  }
+
+  const dl2 = pickTeam([
+    { role: "Survival / Revive / Shield", tags: ["revive", "shield", "ally_prot", "heal"] },
+    { role: "Cleanse / Block Debuffs", tags: ["cleanse", "block_debuffs", "heal"] },
+    { role: "Ally Attack / Burn / Poison", tags: ["ally_atk", "hp_burn", "poison"], dpsOnly: true },
+    { role: "Dec DEF / Weaken / Poison", tags: ["dec_def", "weaken", "poison", "dec_atk"], dpsOnly: true },
+    { role: "Primary Nuker / Poisoner", tags: ["hp_burn", "poison", "aoe_nuke"], dpsOnly: true }
+  ], new Set(), { preferBuiltWeight: 26, softExclude: new Set(["demytha", "warcaster", "maneater", "helicath"]) });
+  dlTeams.push(summarizeTeam("dl-2", "Team #2: Proven Killable Core (No Speed-Tune Lock)", "Zero-book-gate traditional squad — maximizes immediate NM 1-key & UNM 2-key damage right now.", "Killable UNM/NM", dl2));
+
+  const dl3 = pickTeam([
+    { role: "Speed / TM / Leech Lead", tags: ["tm_boost", "leech", "inc_spd", "aoe_dec_def"] },
+    { role: "HP Burn Reflect / Carry", tags: ["hp_burn", "weaken"], names: ["geomancer"] },
+    { role: "Ally Protect / Shield", tags: ["ally_prot", "shield", "dec_atk"] },
+    { role: "Poison / Debuff Extender", tags: ["poison", "buff_extend", "dec_def"], dpsOnly: true },
+    { role: "Heal / Revive Anchor", tags: ["revive", "heal", "cleanse", "veil"] }
+  ], new Set(), { softExclude: toNameSet(dl2), softPenalty: 18 });
+  dlTeams.push(summarizeTeam("dl-3", "Team #3: Leech / Reflect / Speed Variant", "Alternative affinity-friendly lineup using Leech + HP Burn / Ally Protect.", "Affinity Alt", dl3));
+
+  // 2. Hydra — STRICTLY NON-OVERLAPPING 3 TEAMS (Respects Raid's 1-Use-Per-Week Lock!)
+  const hydraSlots = [
+    { role: "Primary Hydra DPS", tags: ["hp_burn", "aoe_nuke", "enemy_max_hp", "dec_spd"], dpsOnly: true },
+    { role: "Secondary Hydra DPS", tags: ["hp_burn", "aoe_nuke", "poison", "enemy_max_hp"], dpsOnly: true },
+    { role: "Decay Provoker", tags: ["provoke", "dec_atk"] },
+    { role: "Mischief: Block Buffs / Hex", tags: ["block_buffs", "hex"] },
+    { role: "Torment: Cleanse / Veil", tags: ["cleanse", "veil", "block_debuffs"] },
+    { role: "Reviver / Speed / Sustain", tags: ["revive", "heal", "inc_spd", "shield"] }
+  ];
+  const hy1 = pickTeam(hydraSlots, new Set(), { preferBuiltWeight: 26 });
+  const hyUsed1 = toNameSet(hy1);
+  const hy2 = pickTeam(hydraSlots, hyUsed1, { preferBuiltWeight: 14, allowVaultSpecialists: true });
+  const hyUsed12 = new Set([...hyUsed1, ...toNameSet(hy2)]);
+  const hy3 = pickTeam(hydraSlots, hyUsed12, { preferBuiltWeight: 12, allowVaultSpecialists: true });
+
+  const hydraTeams = [
+    summarizeTeam("hy-1", "Team #1 (Core 6 — Hard / Brutal Top Chest)", "Your strongest 6 champions funneled into Team 1 for top chest & Clash multiplier.", "Team 1 (Hard/Brutal)", hy1),
+    summarizeTeam("hy-2", "Team #2 (Zero Overlap — Normal Top Chest 6.66M+)", "Next-best 6 completely separate champions (including 5★/4★ vault upgrades!) to turn Key #2 into an easy Normal top chest.", "Team 2 (Normal Top)", hy2),
+    summarizeTeam("hy-3", "Team #3 (Zero Overlap — 18-Champ Depth Path)", "Third distinct 6-champ lineup showing your full 3-key weekly Hydra roster roadmap.", "Team 3 (Normal Bonus)", hy3)
+  ];
+
+  // 3. Chimera (3 Potential Teams)
+  const ch1 = pickTeam([
+    { role: "Primary DPS (Burn / Poison / Max HP)", tags: ["hp_burn", "poison", "enemy_max_hp", "aoe_nuke"], dpsOnly: true },
+    { role: "Dec DEF + Weaken + Dec ATK", tags: ["dec_def", "weaken", "dec_atk", "poison"], dpsOnly: true },
+    { role: "Ultimate: Block Buffs + Buffs", tags: ["block_buffs", "inc_spd", "shield"] },
+    { role: "Viper/Ram: Cleanse + Block Debuffs", tags: ["cleanse", "block_debuffs", "heal"] },
+    { role: "Lion: Revive / Sustain Anchor", tags: ["revive", "heal", "leech", "shield"] }
+  ], new Set(), { preferBuiltWeight: 24 });
+  const ch2 = pickTeam([
+    { role: "Trial Debuffer (Dec SPD / Fear / Hex)", tags: ["dec_spd", "fear", "hex", "aoe_nuke"] },
+    { role: "HP Burn / Poison Specialist", tags: ["hp_burn", "poison", "weaken"], dpsOnly: true },
+    { role: "Block Buffs / Strip", tags: ["block_buffs", "buff_strip", "dec_atk"] },
+    { role: "Cleanse / Block Debuffs", tags: ["cleanse", "block_debuffs", "veil"] },
+    { role: "Leech / Ally Protect / Heal", tags: ["leech", "ally_prot", "heal", "revive"] }
+  ], new Set(), { softExclude: toNameSet(ch1), softPenalty: 20 });
+  const ch3 = pickTeam([
+    { role: "Tanky Reviver #1", tags: ["revive", "veil", "heal"] },
+    { role: "Shield / Ally Protect Tank", tags: ["shield", "ally_prot", "heal"] },
+    { role: "Cleanse / Heal Support", tags: ["cleanse", "heal", "block_debuffs"] },
+    { role: "HP Burn Carry", tags: ["hp_burn", "weaken"], dpsOnly: true },
+    { role: "Poison / Dec ATK Carry", tags: ["poison", "dec_atk", "dec_def"], dpsOnly: true }
+  ], new Set(), { softExclude: toNameSet(ch1), softPenalty: 16 });
+  const chimeraTeams = [
+    summarizeTeam("ch-1", "Team #1: Brutal 36M Embrys Damage Push", "Balanced damage + all 4 Form counters for maximum weekly chest damage.", "Chest Push", ch1),
+    summarizeTeam("ch-2", "Team #2: Weekly Trial & Form-Mechanic Hunter", "Packs extra debuff coverage (Dec SPD, Hex, Block Buffs, Cleanse) for Mythical Ocular Mass trials.", "Trial Hunter", ch2),
+    summarizeTeam("ch-3", "Team #3: High-Sustain Safe Auto Core", "Double-sustain survival squad to push into the next difficulty tier safely.", "Safe Auto", ch3)
+  ];
+
+  // =========================================================================
+  // B. CORE DUNGEONS (7) — Top 3 Potential Teams Each
+  // =========================================================================
+  const build3Dungeon = (prefix, specs) => {
+    const out = [];
+    const seen1 = new Set();
+    specs.forEach((sp, idx) => {
+      const m = pickTeam(sp.slots, new Set(), {
+        preferBuiltWeight: idx === 0 ? 22 : 16,
+        preferHighAwakening: Boolean(sp.preferHighAwakening),
+        softExclude: idx === 0 ? new Set() : seen1,
+        softPenalty: idx === 1 ? 20 : 28
+      });
+      if (idx === 0) m.forEach(x => seen1.add(norm(x.name)));
+      out.push(summarizeTeam(`${prefix}-${idx + 1}`, sp.title, sp.subtitle, sp.tag, m));
+    });
+    return out;
+  };
+
+  const dungeonActivities = {
+    dragon: {
+      id: "dragon", category: "dungeon", label: "Dragon's Lair",
+      currentStage: account.progression_profile?.dungeons?.dragon || (account.stage20_dungeons?.dragon ? "Stage 20+" : "Not synced yet"),
+      teams: build3Dungeon("drg", [
+        { title: "Team #1: Fastest Stage 20 / Hard Wave + Poison Clear", subtitle: "AoE Decrease DEF + Wave Nuker + Poison/Burn shreds the Dragon cleanly.", tag: "Speed Farm",
+          slots: [
+            { role: "AoE Dec DEF / TM Boost", tags: ["aoe_dec_def", "tm_boost", "dec_def"] },
+            { role: "Primary Wave Nuker", tags: ["aoe_nuke", "dec_spd"], dpsOnly: true },
+            { role: "Dragon Poison / Burn Melter", tags: ["poison", "hp_burn"], dpsOnly: true },
+            { role: "Secondary DPS / Ally Attack", tags: ["ally_atk", "poison", "aoe_nuke", "weaken"], dpsOnly: true },
+            { role: "Reviver / Cleanse Safety Net", tags: ["revive", "cleanse", "heal", "shield"] }
+          ] },
+        { title: "Team #2: 100% Safe Auto / High-Sustain Core", subtitle: "Double sustain + Poisons for zero-wipe overnight Stage 20 / Hard runs.", tag: "100% Safe",
+          slots: [
+            { role: "Reviver / Veil / Heal", tags: ["revive", "veil", "heal"] },
+            { role: "Cleanse / Shield / Ally Prot", tags: ["cleanse", "shield", "ally_prot"] },
+            { role: "Poison Carry", tags: ["poison", "dec_atk"], dpsOnly: true },
+            { role: "HP Burn / Debuffer", tags: ["hp_burn", "dec_def", "weaken"], dpsOnly: true },
+            { role: "Wave Control / Speed", tags: ["inc_spd", "tm_boost", "provoke", "stun"] }
+          ] },
+        { title: "Team #3: Compact Carry Core (Food-Training Friendly)", subtitle: "Core 3-champ engine that can carry 1–2 food champions on Stage 20 during Champ Training.", tag: "Food Carry",
+          slots: [
+            { role: "Solo/Duo Poisoner Carry", tags: ["poison", "hp_burn", "heal"], dpsOnly: true },
+            { role: "Tanky Reviver / Healer", tags: ["revive", "heal", "shield"] },
+            { role: "Wave Nuker / Control", tags: ["aoe_nuke", "aoe_dec_def"], dpsOnly: true },
+            { role: "Optional Flex Support", tags: ["cleanse", "inc_spd", "tm_boost"] },
+            { role: "Optional Flex DPS", tags: ["hp_burn", "poison", "aoe_nuke"], dpsOnly: true }
+          ] }
+      ])
+    },
+    spider: {
+      id: "spider", category: "dungeon", label: "Spider's Den",
+      currentStage: account.progression_profile?.dungeons?.spider || (account.stage20_dungeons?.spider ? "Stage 20+" : "Not synced yet"),
+      teams: build3Dungeon("spd", [
+        { title: "Team #1: HP Burn + Turn Meter Control (Stage 20 / Hard)", subtitle: "HP Burn on spiderlings + Turn Meter drops prevent the Queen from ever healing.", tag: "HP Burn + TM",
+          slots: [
+            { role: "AoE HP Burn / Burn Carry", tags: ["hp_burn"] },
+            { role: "Turn Meter Controller #1", tags: ["tm_control", "enemy_max_hp"] },
+            { role: "Turn Meter / Dec SPD / Reset", tags: ["tm_control", "cd_reset", "dec_spd", "tm_boost"] },
+            { role: "AoE Shield / Spiderling Control", tags: ["shield", "stun", "freeze", "provoke"] },
+            { role: "Dec DEF / Weaken / Nuke", tags: ["aoe_dec_def", "weaken", "aoe_nuke"] }
+          ] },
+        { title: "Team #2: Fast Nuke / Enemy MAX HP Burst", subtitle: "AoE Dec DEF + Weaken + Enemy MAX HP / AoE Nukers for quick Spider 20 Silver farming.", tag: "Speed Silver",
+          slots: [
+            { role: "AoE Dec DEF + Weaken", tags: ["aoe_dec_def", "weaken", "dec_def"] },
+            { role: "MAX HP / Heavy Nuker #1", tags: ["enemy_max_hp", "aoe_nuke"], dpsOnly: true },
+            { role: "MAX HP / Heavy Nuker #2", tags: ["enemy_max_hp", "aoe_nuke", "hp_burn"], dpsOnly: true },
+            { role: "TM Drop / Reset", tags: ["tm_control", "cd_reset", "tm_boost"] },
+            { role: "Shield / Revive Safety", tags: ["shield", "revive", "heal"] }
+          ] },
+        { title: "Team #3: High-Sustain Shield + Burn Tank", subtitle: "Zero-wipe safe auto team when pushing higher Spider stages.", tag: "Safe Auto",
+          slots: [
+            { role: "AoE Shield Anchor", tags: ["shield", "ally_prot"] },
+            { role: "Reviver / Cleanse", tags: ["revive", "cleanse", "heal"] },
+            { role: "HP Burn / Reflect", tags: ["hp_burn", "weaken"], names: ["geomancer"] },
+            { role: "TM Control / Dec SPD", tags: ["tm_control", "dec_spd", "tm_boost"] },
+            { role: "Spiderling Nuke / Control", tags: ["aoe_nuke", "provoke", "freeze"] }
+          ] }
+      ])
+    },
+    fire_knight: {
+      id: "fire_knight", category: "dungeon", label: "Fire Knight's Castle",
+      currentStage: account.progression_profile?.dungeons?.fire_knight || (account.stage20_dungeons?.fire_knight ? "Stage 20+" : "Not synced yet"),
+      teams: build3Dungeon("fk", [
+        { title: "Team #1: Ally Attack + Turn Meter Lock (Stage 20 Standard)", subtitle: "Ally Attack cracks the 10-hit shield instantly; TM drop + Dec SPD locks Fire Knight at 0 TM.", tag: "Ally Atk + TM",
+          slots: [
+            { role: "Ally Attack Shield-Breaker", tags: ["ally_atk"] },
+            { role: "Turn Meter Controller #1", tags: ["tm_control", "enemy_max_hp"] },
+            { role: "Decrease SPD + Wave Clear", tags: ["dec_spd", "aoe_nuke"] },
+            { role: "AoE Dec DEF + TM Boost", tags: ["aoe_dec_def", "tm_boost", "leech"] },
+            { role: "Revive / Heal / Extra TM", tags: ["revive", "heal", "tm_control", "freeze"] }
+          ] },
+        { title: "Team #2: Multi-Hit + Freeze / Dec SPD Control (Hard-Ready Base)", subtitle: "Leans on Freeze, Dec SPD, and multi-hitters to break shields without relying solely on Ally Attack.", tag: "Freeze / Control",
+          slots: [
+            { role: "Freeze / Dec SPD Controller", tags: ["freeze", "dec_spd", "tm_control"] },
+            { role: "Multi-Hit / TM Dropper", tags: ["tm_control", "weaken", "dec_def"] },
+            { role: "Wave Clear Nuker", tags: ["aoe_nuke", "dec_spd"], dpsOnly: true },
+            { role: "Speed / TM Booster", tags: ["tm_boost", "inc_spd", "aoe_dec_def"] },
+            { role: "Revive / Shield Safety", tags: ["revive", "shield", "heal"] }
+          ] },
+        { title: "Team #3: Safe High-Sustain Shield-Breaker", subtitle: "Double sustain + Heal Reduction / Burn for reliable clears while building faster FK specialists.", tag: "Safe Auto",
+          slots: [
+            { role: "Reviver / Sustain #1", tags: ["revive", "heal", "veil"] },
+            { role: "Heal / Cleanse / Shield", tags: ["heal", "cleanse", "shield", "inc_spd"] },
+            { role: "Ally Attack / Multi-Hit", tags: ["ally_atk", "tm_control", "block_heal"] },
+            { role: "Dec DEF / Weaken", tags: ["dec_def", "weaken", "poison"] },
+            { role: "Boss DPS / Burn", tags: ["hp_burn", "enemy_max_hp", "aoe_nuke"], dpsOnly: true }
+          ] }
+      ])
+    },
+    ice_golem: {
+      id: "ice_golem", category: "dungeon", label: "Ice Golem's Peak",
+      currentStage: account.progression_profile?.dungeons?.ice_golem || (account.stage20_dungeons?.ice_golem ? "Stage 20+" : "Not synced yet"),
+      teams: build3Dungeon("ig", [
+        { title: "Team #1: Poison / HP Burn Safe Core (Skips Frigid Vengeance!)", subtitle: "Poisons & HP Burn tick the Ice Golem past HP thresholds WITHOUT triggering lethal counterattacks!", tag: "Zero-Wipe Burn/Poison",
+          slots: [
+            { role: "Poison Carry", tags: ["poison"] },
+            { role: "HP Burn Carry", tags: ["hp_burn"] },
+            { role: "Decrease ATK (Cuts Boss Nuke)", tags: ["dec_atk", "shield"] },
+            { role: "Reviver / Veil / Heal", tags: ["revive", "veil", "heal"] },
+            { role: "Cleanse / Block Debuffs", tags: ["cleanse", "block_debuffs", "shield"] }
+          ] },
+        { title: "Team #2: Double-Revive + Shield Wall (Hard Progression)", subtitle: "Maximum survival cushion to absorb Frigid Vengeance hits on higher Ice Golem stages.", tag: "Hard Wall",
+          slots: [
+            { role: "Primary Reviver", tags: ["revive", "heal"] },
+            { role: "Secondary Reviver / Shield", tags: ["revive", "shield", "ally_prot"] },
+            { role: "Decrease ATK + Debuffs", tags: ["dec_atk", "dec_def", "weaken"] },
+            { role: "Burn / Poison Melter", tags: ["hp_burn", "poison"], dpsOnly: true },
+            { role: "Wave Clearer", tags: ["aoe_nuke", "aoe_dec_def"], dpsOnly: true }
+          ] },
+        { title: "Team #3: Fast Wave Clear + Sustain Core", subtitle: "Speeds up Waves 1–2 with an AoE nuker while keeping a reviver ready for the boss.", tag: "Fast Stage 20",
+          slots: [
+            { role: "Fast Wave Nuker", tags: ["aoe_nuke"], dpsOnly: true },
+            { role: "AoE Dec DEF / TM Boost", tags: ["aoe_dec_def", "tm_boost"] },
+            { role: "Revive / Heal Safety", tags: ["revive", "heal", "cleanse"] },
+            { role: "Poison / Burn Boss Finisher", tags: ["poison", "hp_burn"], dpsOnly: true },
+            { role: "Shield / Dec ATK", tags: ["shield", "dec_atk", "ally_prot"] }
+          ] }
+      ])
+    },
+    iron_twins: {
+      id: "iron_twins", category: "dungeon", label: "Iron Twins Fortress",
+      currentStage: account.progression_profile?.dungeons?.iron_twins || "Not synced yet",
+      teams: build3Dungeon("it", [
+        { title: "Team #1: Block Damage Stage 15 Unlock (Ignores <40% Unkillable Bypass!)", subtitle: "Iron Twins ignores Unkillable under 40% HP — Block Damage (Demytha + Warcaster + CD Reset) + Geomancer + Dec SPD locks Stage 15 on all affinities!", tag: "Stage 15 Unlock",
+          slots: [
+            { role: "Block Damage Anchor #1", tags: ["block_damage"], names: ["demytha", "helicath", "roshcard the tower"] },
+            { role: "Block Damage Anchor #2", tags: ["block_damage", "buff_extend"], names: ["warcaster", "demytha", "alaz"] },
+            { role: "CD Reset / Speed Support", tags: ["cd_reset", "inc_spd", "tm_boost"], names: ["pain keeper", "renegade", "kymar", "yumeko"] },
+            { role: "HP Burn Reflect Boss Melter", tags: ["hp_burn", "weaken"], names: ["geomancer"] },
+            { role: "Decrease SPD (Stops Turn Stacking)", tags: ["dec_spd", "dec_atk", "cleanse"], names: ["kurzad deepheart", "stag knight", "thor faehammer"] }
+          ] },
+        { title: "Team #2: Traditional Geo + Dec SPD + High-Sustain", subtitle: "No speed-tune required — strong for Stages 11–14 while booking your Block Damage core.", tag: "Traditional Auto",
+          slots: [
+            { role: "Geomancer / HP Burn Carry", tags: ["hp_burn"], names: ["geomancer"] },
+            { role: "Decrease SPD", tags: ["dec_spd"] },
+            { role: "Cleanse / Block Debuffs", tags: ["cleanse", "block_debuffs", "heal"] },
+            { role: "Reviver / High-RES Sustain", tags: ["revive", "heal", "veil"] },
+            { role: "Shield / Dec ATK / Ally Prot", tags: ["shield", "dec_atk", "ally_prot"] }
+          ] },
+        { title: "Team #3: Double-Sustain + Burn/Poison Endurance", subtitle: "Slow-and-steady backup team for off-affinity days when Geo or Dec SPD struggles.", tag: "Endurance",
+          slots: [
+            { role: "Reviver #1", tags: ["revive", "heal"] },
+            { role: "Reviver / Shield #2", tags: ["revive", "shield", "inc_spd"] },
+            { role: "Decrease ATK + Debuffs", tags: ["dec_atk", "dec_spd"] },
+            { role: "HP Burn / Poison #1", tags: ["hp_burn", "poison"], dpsOnly: true },
+            { role: "Cleanse / Heal", tags: ["cleanse", "heal", "leech"] }
+          ] }
+      ])
+    },
+    sand_devil: {
+      id: "sand_devil", category: "dungeon", label: "Sand Devil's Necropolis",
+      currentStage: account.progression_profile?.dungeons?.sand_devil || "Not synced yet",
+      teams: build3Dungeon("sd", [
+        { title: "Team #1: Revive + HP Burn / Max HP Core (Post-Feast Recovery)", subtitle: "Survives Al-Naemeh's Feast of Souls nuke with Revive/Shield, then burns him while asleep.", tag: "Best Core",
+          slots: [
+            { role: "Tanky Reviver Anchor", tags: ["revive", "heal"], names: ["godseeker aniri", "dorothy gale", "rector drath", "tagoar"] },
+            { role: "HP Burn / Enemy MAX HP", tags: ["hp_burn", "enemy_max_hp"], dpsOnly: true },
+            { role: "Decrease SPD / Dec ATK", tags: ["dec_spd", "dec_atk"] },
+            { role: "Sleep / Cleanse / Block Debuffs", tags: ["sleep", "cleanse", "block_debuffs", "heal"] },
+            { role: "Shield / Secondary Sustain", tags: ["shield", "revive", "heal", "veil"] }
+          ] },
+        { title: "Team #2: Double-Revive + Poison/Burn Grind", subtitle: "Safer progression lineup for Stages 15–20 without Godseeker Aniri.", tag: "Safe Progression",
+          slots: [
+            { role: "Reviver #1", tags: ["revive", "heal"] },
+            { role: "Reviver #2 (Veil / Speed)", tags: ["revive", "veil", "inc_spd"] },
+            { role: "HP Burn / Poison #1", tags: ["hp_burn", "poison"], dpsOnly: true },
+            { role: "Decrease ATK + Weaken", tags: ["dec_atk", "weaken", "dec_def"] },
+            { role: "Shield / Heal Support", tags: ["shield", "heal", "cleanse"] }
+          ] },
+        { title: "Team #3: Speed-Burst / Block Damage Variant", subtitle: "Uses Block Damage + High DPS to bypass early Sand Devil nuke cycles.", tag: "BD Variant",
+          slots: [
+            { role: "Block Damage / Unkillable", tags: ["block_damage", "unkillable"] },
+            { role: "Cleanse / Heal", tags: ["cleanse", "heal"] },
+            { role: "HP Burn Carry", tags: ["hp_burn", "weaken"], dpsOnly: true },
+            { role: "Primary DPS / Max HP", tags: ["enemy_max_hp", "aoe_nuke", "poison"], dpsOnly: true },
+            { role: "Revive Backup", tags: ["revive", "shield"] }
+          ] }
+      ])
+    },
+    phantom_shogun: {
+      id: "phantom_shogun", category: "dungeon", label: "Phantom Shogun's Grove",
+      currentStage: account.progression_profile?.dungeons?.phantom_shogun || "Not synced yet",
+      teams: build3Dungeon("ps", [
+        { title: "Team #1: High-Awakening Soul + Cleanse Core", subtitle: "Higher total Awakening ★ keeps the Shade Counter low; Cleanse clears Enfeeble before nukes.", tag: "Soul + Cleanse", preferHighAwakening: true,
+          slots: [
+            { role: "Team Cleanse / Block Debuffs", tags: ["cleanse", "block_debuffs"] },
+            { role: "Reviver / Heal Support", tags: ["revive", "heal", "veil"] },
+            { role: "Enfeeble-Safe Burn / Poison", tags: ["hp_burn", "poison"] },
+            { role: "High-Soul DPS / Debuffer", tags: ["aoe_nuke", "dec_def", "weaken", "enemy_max_hp"], dpsOnly: true },
+            { role: "High-Soul Support / Shield", tags: ["shield", "inc_spd", "tm_boost", "heal"] }
+          ] },
+        { title: "Team #2: Max-Blessing ★ Shade-Lock Squad", subtitle: "Prioritizes your highest-awakened champions to suppress Shade Counter stacks effortlessly.", tag: "Max Souls ★", preferHighAwakening: true,
+          slots: [
+            { role: "High-Soul Anchor #1", tags: ["revive", "heal", "cleanse", "shield"] },
+            { role: "High-Soul Anchor #2", tags: ["cleanse", "heal", "dec_atk", "shield"] },
+            { role: "High-Soul Carry #1", tags: ["hp_burn", "poison", "aoe_nuke"], dpsOnly: true },
+            { role: "High-Soul Carry #2", tags: ["poison", "weaken", "dec_def", "aoe_nuke"], dpsOnly: true },
+            { role: "High-Soul Flex", tags: ["tm_boost", "inc_spd", "ally_atk", "dec_spd"] }
+          ] },
+        { title: "Team #3: Enfeeble-Proof Poison/Burn Sustain", subtitle: "Poisons & HP Burn still land damage reliably around Enfeeble while double-sustain holds the line.", tag: "Safe Auto",
+          slots: [
+            { role: "Cleanse / Heal #1", tags: ["cleanse", "heal"] },
+            { role: "Reviver #2", tags: ["revive", "veil", "heal"] },
+            { role: "HP Burn Carry", tags: ["hp_burn"], dpsOnly: true },
+            { role: "Poison Carry", tags: ["poison", "dec_atk"], dpsOnly: true },
+            { role: "Shield / Ally Protect", tags: ["shield", "ally_prot", "inc_spd"] }
+          ] }
+      ])
+    }
+  };
+
+  return {
+    activities: {
+      demon_lord: { id: "demon_lord", category: "clan_boss", label: "Demon Lord", currentStage: account.progression_profile?.cb_keys_per_day || "UNM / NM", teams: dlTeams },
+      hydra: { id: "hydra", category: "clan_boss", label: "Hydra (3 Non-Overlapping)", currentStage: account.progression_profile?.hydra_status || "Weekly 3-Team", teams: hydraTeams },
+      chimera: { id: "chimera", category: "clan_boss", label: "Chimera", currentStage: account.progression_profile?.chimera_status || "Weekly Trials", teams: chimeraTeams },
+      ...dungeonActivities
+    }
+  };
+}
+
 export function evaluateLiveBookRoi(db, account, buildPriorities, teamComposer) {
   const tomesByRarity = {
     Rare: Number(account.books_rare ?? 0),
@@ -3531,6 +4044,7 @@ export function buildDailyPlan(db, nowInput = null) {
   const journey = evaluateAccountJourney(account, db.roster_champions || [], utc, readiness, accountStage, settings);
   const liveDynamics = evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveCbKeys, unlocked);
   const teamComposer = evaluateMasterGatesAndBestTeams(db, account, accountStage, liveDynamics);
+  const activityTop3 = evaluateActivityTop3Teams(db, account, teamComposer);
   const buildPriorities = evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower, teamComposer);
   const bookRoi = evaluateLiveBookRoi(db, account, buildPriorities, teamComposer);
   const rosterBreadth = evaluateRosterBreadth(db, teamComposer);
@@ -4169,6 +4683,7 @@ export function buildDailyPlan(db, nowInput = null) {
     journey,
     liveDynamics,
     teamComposer,
+    activityTop3,
     buildPriorities,
     bookRoi,
     rosterBreadth,

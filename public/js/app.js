@@ -47,7 +47,8 @@ let tagAuditSearch = "";
 let tagAuditFilter = "all";
 let lastRenderedTab = "";
 let lastRenderedHud = false;
-let teamComposerTab = "unm"; // "unm" | "hydra" | "chimera" | "whatif" | "bookroi" | "breadth" | "bonuses" | "tagaudit"
+let teamComposerTab = "top3"; // "top3" | "unm" | "hydra" | "chimera" | "whatif" | "bookroi" | "breadth" | "bonuses" | "tagaudit"
+let top3ActivityKey = "hydra"; // "demon_lord" | "hydra" | "chimera" | "dragon" | "spider" | "fire_knight" | "ice_golem" | "iron_twins" | "sand_devil" | "phantom_shogun"
 let whatIfChampA = "";
 let whatIfChampB = "";
 let tuneCalcTemplate = "";
@@ -3000,7 +3001,68 @@ function renderRoster(plan) {
     const ch = tc.chimera;
 
     let bodyHtml = "";
-    if (teamComposerTab === "unm") {
+    if (teamComposerTab === "top3") {
+      const acts = plan.activityTop3?.activities || {};
+      const cbActs = Object.values(acts).filter(a => a.category === "clan_boss");
+      const dngActs = Object.values(acts).filter(a => a.category === "dungeon");
+      const activeAct = acts[top3ActivityKey] || acts.hydra || acts.demon_lord;
+      bodyHtml = `
+        <div style="margin-bottom:10px;padding:10px 12px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:7px;">
+            <span class="muted-text" style="font-size:11px;font-weight:700;text-transform:uppercase;min-width:86px;">Clan Bosses:</span>
+            ${cbActs.map(a => `
+              <button class="btn btn-xs ${top3ActivityKey === a.id ? "btn-primary" : ""}" data-top3-act="${esc(a.id)}">${esc(a.label)}</button>
+            `).join("")}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+            <span class="muted-text" style="font-size:11px;font-weight:700;text-transform:uppercase;min-width:86px;">Dungeons:</span>
+            ${dngActs.map(a => `
+              <button class="btn btn-xs ${top3ActivityKey === a.id ? "btn-primary" : ""}" data-top3-act="${esc(a.id)}">${esc(a.label)}</button>
+            `).join("")}
+          </div>
+        </div>
+
+        ${activeAct ? `
+          <div class="flex-between" style="margin-bottom:8px;">
+            <div>
+              <strong style="font-size:14px;">${esc(activeAct.label)} — Top 3 Potential Teams (Full Roster + Vaults)</strong>
+              <div class="muted-text" style="font-size:12px;">Current progress: <strong>${esc(activeAct.currentStage)}</strong> • Includes 5★/4★ vault upgrades with exact <strong>Needs 6★</strong>, <strong>Needs Books</strong>, <strong>Needs Mino 15</strong> &amp; <strong>Gear</strong> flags</div>
+            </div>
+            ${activeAct.id === "hydra" ? `<span class="badge pass">Zero Overlap Across All 3 Teams ✓</span>` : ""}
+          </div>
+
+          <div style="display:grid;gap:10px;">
+            ${(activeAct.teams || []).map(tm => `
+              <div class="blueprint-card ${tm.readyNow ? "recommended" : ""}" style="margin-bottom:0;padding:12px 14px;">
+                <div class="flex-between" style="gap:8px;margin-bottom:6px;">
+                  <div>
+                    <strong style="font-size:13.5px;">${esc(tm.title)}</strong>
+                    <span class="badge info" style="font-size:10px;margin-left:6px;">${esc(tm.strategyTag)}</span>
+                    <div class="muted-text" style="font-size:12px;margin-top:2px;">${esc(tm.subtitle)}</div>
+                  </div>
+                  <span class="badge ${tm.readinessClass}" style="font-size:10.5px;">${esc(tm.readinessBadge)}</span>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:7px;margin-top:8px;">
+                  ${(tm.members || []).map(m => `
+                    <div style="padding:8px 9px;background:var(--bg-elevated);border:1px solid ${m.isReady ? "rgba(52,211,153,0.4)" : "var(--border)"};border-radius:6px;">
+                      <div class="flex-between" style="gap:4px;">
+                        <strong style="font-size:12.5px;">${esc(m.name)}</strong>
+                        <span class="muted-text mono" style="font-size:10.5px;">${m.rank}★ L${m.level}${m.awakening > 0 ? ` • ${m.awakening}★S` : ""}</span>
+                      </div>
+                      <div style="font-size:11px;color:var(--accent-gold);font-weight:700;margin-top:2px;">${esc(m.roleLabel)}</div>
+                      <div class="flex-row" style="gap:4px;margin-top:5px;flex-wrap:wrap;">
+                        ${(m.flags || []).map(fl => `<span class="badge ${fl.cls}" style="font-size:9.5px;padding:1px 6px;">${esc(fl.label)}</span>`).join("")}
+                      </div>
+                    </div>
+                  `).join("")}
+                </div>
+                ${tm.notes ? `<div class="muted-text" style="font-size:11.5px;margin-top:7px;"><strong>Note:</strong> ${esc(tm.notes)}</div>` : ""}
+              </div>
+            `).join("")}
+          </div>
+        ` : ""}
+      `;
+    } else if (teamComposerTab === "unm") {
       const topTpl = dl.bestTemplate;
       bodyHtml = `
         <div class="alert ${dl.hasUnm1Key ? "pass" : dl.qbUnlockOpportunity ? "info" : "warn"}" style="margin-bottom:10px;">
@@ -3504,6 +3566,7 @@ function renderRoster(plan) {
             <p class="card-subtitle">Current Focus: <strong>${esc(tc.activeGate?.title || "")}</strong> — UNM, Hydra, Chimera, What-If, Book ROI, Breadth &amp; Tag Audit</p>
           </div>
           <div class="flex-row" style="gap:5px;flex-wrap:wrap;">
+            <button class="btn btn-sm ${teamComposerTab === "top3" ? "btn-primary" : ""}" data-team-tab="top3">Top 3 Teams (Bosses &amp; Dungeons)</button>
             <button class="btn btn-sm ${teamComposerTab === "unm" ? "btn-primary" : ""}" data-team-tab="unm">UNM &amp; Tune Calc</button>
             <button class="btn btn-sm ${teamComposerTab === "hydra" ? "btn-primary" : ""}" data-team-tab="hydra">Hydra (${hy.headsCoveredCount}/6)</button>
             <button class="btn btn-sm ${teamComposerTab === "chimera" ? "btn-primary" : ""}" data-team-tab="chimera">Chimera (${ch.formsCoveredCount}/4)</button>
@@ -4888,6 +4951,13 @@ function bindViewEvents(plan) {
   bindTuneInput("#inp-ts-perc", "percSets");
   bindTuneInput("#inp-ts-aura", "auraPct");
   bindTuneInput("#chk-ts-los", "los", true);
+
+  document.querySelectorAll("[data-top3-act]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      top3ActivityKey = btn.dataset.top3Act;
+      render();
+    });
+  });
 
   const inpTaSearch = $("#inp-ta-search");
   if (inpTaSearch) {

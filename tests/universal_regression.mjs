@@ -296,6 +296,23 @@ assert(!dtCeilPlan.criticalAlerts.some(a => a.title.includes("DAILY RESET") && a
 const dtAfterReset = buildDailyPlan(dtCeilDb, new Date("2027-01-06T12:00:00Z"));
 assert(dtAfterReset.doomTower.ceilingActive === false, "DT ceiling must auto-expire once Doom Tower resets!");
 
+// Top 3 Potential Teams across all 3 Clan Bosses & 7 Dungeons (with Needs 6* / Needs Mino 15 / Needs Books flags & non-overlapping Hydra!)
+const actTop3 = qaPlan.activityTop3.activities;
+assert(Object.keys(actTop3).length === 10, `Expected 10 activities (3 CB + 7 Dungeons), got ${Object.keys(actTop3).length}`);
+for (const [k, a] of Object.entries(actTop3)) {
+  assert(a.teams.length === 3, `Activity ${k} must have 3 potential teams`);
+}
+// Hydra 3 teams must have ZERO champion overlap across Teams 1, 2, and 3!
+const hyAllNames = actTop3.hydra.teams.flatMap(t => t.members.map(m => m.name));
+assert(new Set(hyAllNames).size === hyAllNames.length, "Hydra Top 3 teams must have ZERO overlapping champions!");
+// Iron Twins Team #1 must include Demytha/Warcaster with Needs Books flags!
+const itTeam1 = actTop3.iron_twins.teams[0];
+const itDemytha = itTeam1.members.find(m => m.name === "Demytha");
+assert(itDemytha && itDemytha.flags.some(f => f.kind === "books"), "Iron Twins Team #1 Demytha must carry Needs Books flag");
+// Unmastered 6*s (e.g. Valeria/Nagis/Blacktusk) carry Needs Mino 15 flag when selected
+const anyMinoFlag = Object.values(actTop3).flatMap(a => a.teams).flatMap(t => t.members).some(m => m.flags.some(f => f.kind === "mino"));
+assert(anyMinoFlag, "Unmastered 6* champions in Top 3 teams must display Needs Mino 15 flag");
+
 print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);
