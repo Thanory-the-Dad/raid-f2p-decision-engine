@@ -269,6 +269,16 @@ assert(cbWaitPlan.liveDynamics.clanBoss.dlMode === "waiting_key", `Expected dlMo
 assert(dlWaitTask && dlWaitTask.waiting === true && dlWaitTask.title.includes("UNM ✓") && dlWaitTask.title.includes("Nightmare"), `Expected UNM ✓ + Nightmare wait title, got ${dlWaitTask?.title}`);
 assert(!cbWaitPlan.nextBestAction.label.includes("Demon Lord"), `DO THIS RIGHT NOW must not show Demon Lord while waiting on key regen, got: ${cbWaitPlan.nextBestAction.label}`);
 
+// Hydra Hard top chest locked + <18 6*s: leftover keys become optional B-team (0m, not urgent Tuesday warn, not Do-Now!)
+cbWaitDb.account_snapshot.hydra_keys_remaining = 2;
+cbWaitDb.live_clan_progress.hydra = [
+  { difficulty_id: 1, difficulty: "Hard", damage: 23760000, damage_m: 23.76, top_threshold_m: 20.4, top_chest_unlocked: true, boss_downed: true }
+];
+const hydraDonePlan = buildDailyPlan(cbWaitDb, FIXED_NOW);
+const hydraTask = hydraDonePlan.allTasks.find(t => t.id === "task-hydra");
+assert(hydraTask && hydraTask.optional === true && hydraTask.estMinutes === 0 && hydraTask.title.includes("Hard ✓"), `Expected Hydra Hard ✓ optional leftover task, got ${hydraTask?.title}`);
+assert(!hydraDonePlan.criticalAlerts.some(a => a.severity === "warn" && a.title.includes("HYDRA FINAL SAFE DAY")), "Must not fire urgent Tuesday Hydra warning once Hard top chest is locked and <18 6*s built");
+
 print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);

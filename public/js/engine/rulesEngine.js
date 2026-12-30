@@ -3302,8 +3302,15 @@ export function evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveC
   // Hydra & Chimera weekly top chest counts
   const hydraTopChests = hyList.filter(h => h.top_chest_unlocked).length;
   const hydraActiveTiers = hyList.filter(h => h.damage > 0);
+  const hydraHighestTopChest = hyList
+    .filter(h => h.top_chest_unlocked)
+    .sort((a, b) => Number(b.difficulty_id || 0) - Number(a.difficulty_id || 0))[0] || null;
+  const hydraCoreLocked = Boolean(hydraHighestTopChest);
   const chimeraTopChests = chList.filter(c => c.top_chest_unlocked).length;
   const chimeraActiveTiers = chList.filter(c => c.damage > 0);
+  const chimeraHighestTopChest = chList
+    .filter(c => c.top_chest_unlocked)
+    .sort((a, b) => Number(b.difficulty_id || 0) - Number(a.difficulty_id || 0))[0] || null;
 
   // Quest-reward dynamic triggers
   const pendingEnergyEq = Number(pending.total_energy_eq || 0);
@@ -3423,8 +3430,11 @@ export function evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveC
       rescueShortfallM,
       gemKeyPositiveEv,
       hydraTopChests,
+      hydraCoreLocked,
+      hydraHighestTopChest,
       hydraActiveTiers,
       chimeraTopChests,
+      chimeraHighestTopChest,
       chimeraActiveTiers
     },
     questDynamics: {
@@ -3623,12 +3633,23 @@ export function buildDailyPlan(db, nowInput = null) {
       detail: `Any completions above ${aqCap} are PERMANENTLY ERASED when the Legendary Tome bar resets! Claim the final milestone immediately upon hitting ${aqCap} before turning in extra quests.`
     });
   }
+  const hydraSixStars = (db.roster_champions || []).filter(c => Number(c.rank || 0) >= 6).length;
+  const hydraRosterCeilingHit = Boolean(liveDynamics.clanBoss.hydraCoreLocked && hydraSixStars < 18);
   if (unlocked.hydra && utc.dow === 2 && (account.hydra_keys_remaining || 0) > 0) {
-    criticalAlerts.push({
-      severity: "warn",
-      title: `HYDRA FINAL SAFE DAY (${account.hydra_keys_remaining} keys left)`,
-      detail: "Hydra resets Wednesday 08:00–13:00 UTC. Spend remaining keys today."
-    });
+    if (hydraRosterCeilingHit) {
+      const topH = liveDynamics.clanBoss.hydraHighestTopChest;
+      criticalAlerts.push({
+        severity: "info",
+        title: `HYDRA ${String(topH?.difficulty || "CORE").toUpperCase()} TOP CHEST LOCKED ✓ (${account.hydra_keys_remaining} Optional Leftover Key${account.hydra_keys_remaining > 1 ? "s" : ""})`,
+        detail: `Your core 6 already cleared ${topH?.difficulty || "Hydra"} (${topH?.damage_m}M ✓${topH?.boss_downed ? " • Clan Downed 2×" : ""}) and are locked out for this week. With ${hydraSixStars}/18 6★s built, you can toss a quick auto B-team at Normal (1.66M+ grabs bonus Mithrala frags) or safely skip / hold 1 key for Advanced Quest.`
+      });
+    } else {
+      criticalAlerts.push({
+        severity: "warn",
+        title: `HYDRA FINAL SAFE DAY (${account.hydra_keys_remaining} keys left)`,
+        detail: "Hydra resets Wednesday 08:00–13:00 UTC. Spend remaining keys today."
+      });
+    }
   }
   if (unlocked.chimera && utc.chimera.urgent && (account.chimera_keys_remaining || 0) > 0) {
     criticalAlerts.push({
@@ -3874,44 +3895,66 @@ export function buildDailyPlan(db, nowInput = null) {
       resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
       reason: "30 Distorted Energy/day (Lvl 55+) prints Mercurial gear, Mythical Relic frags, Soulstones & Anaxia frags — far more accessible than Cursed City!"
     }] : []),
-    ...(unlocked.chimera && !unlocked.hydra ? [{
-      id: "task-chimera-early",
-      title: `Weekly Chimera Clan Boss (${account.chimera_keys_remaining || 0} keys — Unlocks Lvl 33!)`,
-      tier: "B_WEEKEND",
-      estMinutes: 5,
-      gemEqValue: 130,
-      resetLabel: utc.chimera.isOpen ? utc.chimera.countdownText : "Weekly",
-      reason: "Zero Energy cost! 1-key Easy/Normal early for Clan Gold, Ocular Masses (Relics) & Embrys Mythical fragments."
-    }] : []),
     ...(unlocked.abyssDevourer ? [{
       id: "task-abyss-devourer",
-      title: `Weekly Abyss Devourer Co-Op (${account.abyss_keys ?? 2}/3 keys — Update 12.00)`,
-      tier: "B_WEEKEND",
-      estMinutes: 5,
-      gemEqValue: 110,
+      title: (Number(account.abyss_keys ?? 2) === 0)
+        ? "Weekly Abyss Devourer Complete ✓ (0/3 keys left)"
+        : `Weekly Abyss Devourer Co-Op (${account.abyss_keys ?? 2}/3 keys — Update 12.00)`,
+      tier: Number(account.abyss_keys ?? 2) === 0 ? "C_FULL" : "B_WEEKEND",
+      estMinutes: Number(account.abyss_keys ?? 2) === 0 ? 0 : 5,
+      gemEqValue: Number(account.abyss_keys ?? 2) === 0 ? 10 : 110,
       resetLabel: "Weekly (28-day champ lock)",
-      reason: "Spend 3 free weekly keys (Lvl 37+) for Bitter Eyes (Faction Talent Pins) & Devourer Relics. Note: used champions lock for the 28-day cycle."
+      reason: Number(account.abyss_keys ?? 2) === 0
+        ? "All 3 weekly Abyss Devourer keys spent ✓"
+        : "Spend 3 free weekly keys (Lvl 37+) for Bitter Eyes (Faction Talent Pins) & Devourer Relics. Note: used champions lock for the 28-day cycle."
     }] : []),
     ...(unlocked.hydra ? [{
-      id: "task-hydra-chimera",
+      id: "task-hydra",
       title: (() => {
         const cb = liveDynamics.clanBoss;
         const hKeys = Number(account.hydra_keys_remaining || 0);
-        const cKeys = Number(account.chimera_keys_remaining || 0);
-        if (cb.synced) {
-          const hTxt = `Hydra (${hKeys}k${cb.hydraTopChests > 0 ? ` • ${cb.hydraTopChests} top ✓` : ""})`;
-          const cTxt = `Chimera (${cKeys}k${cb.chimeraTopChests > 0 ? ` • ${cb.chimeraTopChests} top ✓` : ""})`;
-          return `Weekly Bosses: ${hTxt} & ${cTxt}`;
+        const topH = cb.hydraHighestTopChest;
+        if (hKeys === 0) return `Hydra Weekly Complete ✓${topH ? ` (${topH.difficulty} ${topH.damage_m}M)` : " (0/3 keys left)"}`;
+        if (hydraRosterCeilingHit && topH) {
+          return `Hydra ${topH.difficulty} ✓ (${topH.damage_m}M${topH.boss_downed ? " • 2×" : ""}) — ${hKeys} Optional Leftover Key${hKeys > 1 ? "s" : ""}`;
         }
-        return `Weekly Clan Bosses: Hydra (${hKeys} keys) & Chimera Quick Battle (${cKeys} keys)`;
+        return `Hydra Weekly Clan Boss (${hKeys}/3 keys${cb.hydraTopChests > 0 ? ` • ${cb.hydraTopChests} top chest ✓` : ""})`;
       })(),
-      tier: (Number(account.hydra_keys_remaining || 0) === 0 && Number(account.chimera_keys_remaining || 0) === 0) ? "C_FULL" : "B_WEEKEND",
-      estMinutes: (Number(account.hydra_keys_remaining || 0) === 0 && Number(account.chimera_keys_remaining || 0) === 0) ? 1 : 8,
-      gemEqValue: (Number(account.hydra_keys_remaining || 0) === 0 && Number(account.chimera_keys_remaining || 0) === 0) ? 10 : 180,
-      resetLabel: utc.chimera.isOpen ? utc.chimera.countdownText : "Hydra open",
-      reason: (Number(account.hydra_keys_remaining || 0) === 0 && Number(account.chimera_keys_remaining || 0) === 0)
-        ? "All weekly Hydra & Chimera keys spent ✓"
-        : "Hold 1 key late-week if needed for Advanced Quest; secures Mithrala/Embrys/Relics/Stoneskin."
+      optional: hydraRosterCeilingHit,
+      tier: (Number(account.hydra_keys_remaining || 0) === 0 || hydraRosterCeilingHit) ? "C_FULL" : "B_WEEKEND",
+      estMinutes: (Number(account.hydra_keys_remaining || 0) === 0 || hydraRosterCeilingHit) ? 0 : 6,
+      gemEqValue: Number(account.hydra_keys_remaining || 0) === 0 ? 10 : (hydraRosterCeilingHit ? 25 : 165),
+      resetLabel: hydraRosterCeilingHit ? "Core chest locked ✓ (Wed 13:00 UTC)" : "Resets Wed 13:00 UTC",
+      reason: (() => {
+        const hKeys = Number(account.hydra_keys_remaining || 0);
+        const topH = liveDynamics.clanBoss.hydraHighestTopChest;
+        if (hKeys === 0) return "All 3 weekly Hydra keys spent ✓";
+        if (hydraRosterCeilingHit) {
+          return `Your core 6 already locked ${topH?.difficulty || "Hydra"} top chest (${topH?.damage_m}M ✓${topH?.boss_downed ? ", Clan Downed 2×" : ""}) and can't be reused this week. With ${hydraSixStars}/18 6★s built, throw a quick auto B-team at Normal (1.66M+ for bonus Mithrala frags), save 1 key for Advanced Quest, or safely skip.`;
+        }
+        return "Run Team 1 on your highest top-chest difficulty first; hold 1 key late-week if needed for Advanced Quest.";
+      })()
+    }] : []),
+    ...(unlocked.chimera ? [{
+      id: "task-chimera",
+      title: (() => {
+        const cb = liveDynamics.clanBoss;
+        const cKeys = Number(account.chimera_keys_remaining || 0);
+        const topC = cb.chimeraHighestTopChest;
+        if (cKeys === 0) return `Chimera Weekly Complete ✓${topC ? ` (${topC.difficulty} ${topC.damage_m}M)` : " (0/2 keys left)"}`;
+        if (!utc.chimera.isOpen) return `Chimera Closed (${cKeys}/2 keys • ${utc.chimera.countdownText})`;
+        return `Chimera Weekly Clan Boss (${cKeys}/2 keys${topC ? ` • ${topC.difficulty} ${topC.damage_m}M ✓` : " • Quick Battle"})`;
+      })(),
+      waiting: !utc.chimera.isOpen && Number(account.chimera_keys_remaining || 0) > 0,
+      tier: (Number(account.chimera_keys_remaining || 0) === 0 || !utc.chimera.isOpen) ? "C_FULL" : "B_WEEKEND",
+      estMinutes: (Number(account.chimera_keys_remaining || 0) === 0 || !utc.chimera.isOpen) ? 0 : 4,
+      gemEqValue: Number(account.chimera_keys_remaining || 0) === 0 ? 10 : (!utc.chimera.isOpen ? 15 : 155),
+      resetLabel: utc.chimera.countdownText,
+      reason: Number(account.chimera_keys_remaining || 0) === 0
+        ? "All weekly Chimera keys spent ✓"
+        : (!utc.chimera.isOpen
+            ? "Chimera is between weekly cycles — keys wait until Friday 11:30 UTC."
+            : "Zero-energy Quick Battle for Clan Gold, Relic mats & Embrys Mythical fragments (save 1 key late-week if needed for Adv Quest).")
     }] : []),
     {
       id: "task-adv-quests-fast",
@@ -4004,20 +4047,28 @@ export function buildDailyPlan(db, nowInput = null) {
       (t.id === "task-demon-lord" && liveDynamics.clanBoss.dlMode === "all_done") ||
       (t.id === "task-fw-super" && liveDynamics.questDynamics.fwKeysLive === 0 && liveDynamics.questDynamics.pendingFwKeys === 0 && liveDynamics.questDynamics.remainingFwKeys === 0) ||
       (t.id === "task-dt-silver-keys" && liveDynamics.questDynamics.dtSilverLive === 0 && liveDynamics.questDynamics.pendingDtSilver === 0 && liveDynamics.questDynamics.remainingDtSilver === 0) ||
-      (t.id === "task-hydra-chimera" && Number(account.hydra_keys_remaining || 0) === 0 && Number(account.chimera_keys_remaining || 0) === 0)
+      (t.id === "task-grim-forest" && account.distorted_energy === 0) ||
+      (t.id === "task-abyss-devourer" && account.abyss_keys === 0) ||
+      (t.id === "task-hydra" && Number(account.hydra_keys_remaining || 0) === 0) ||
+      (t.id === "task-chimera" && Number(account.chimera_keys_remaining || 0) === 0)
     );
 
     const isWaiting = Boolean(t.waiting);
+    const isOptional = Boolean(t.optional);
     if (isWaiting) {
       isUrgentPriority = false;
       badgeText = t.resetLabel ? t.resetLabel.toUpperCase() : "WAITING";
       badgeClass = "muted";
+    } else if (isOptional && !autoCompleted) {
+      isUrgentPriority = false;
+      badgeText = "CORE ✓ • OPTIONAL";
+      badgeClass = "pass";
     }
 
     return {
       ...t,
-      estMinutes: (autoCompleted || isWaiting) ? 0 : t.estMinutes,
-      isUrgentPriority: (autoCompleted || isWaiting) ? false : isUrgentPriority,
+      estMinutes: (autoCompleted || isWaiting || isOptional) ? 0 : t.estMinutes,
+      isUrgentPriority: (autoCompleted || isWaiting || isOptional) ? false : isUrgentPriority,
       badgeText: autoCompleted ? "DONE ✓" : badgeText,
       badgeClass: autoCompleted ? "pass" : badgeClass,
       gemEqPerMin: Number((t.gemEqValue / Math.max(1, t.estMinutes)).toFixed(1)),
@@ -4046,8 +4097,8 @@ export function buildDailyPlan(db, nowInput = null) {
     }
   }
 
-  // Determine single crisp "DO THIS RIGHT NOW" action for One-Screen Sidekick HUD (skip completed AND waiting-for-key tasks!)
-  const firstUnfinished = selectedTasks.find(t => !t.completed && !t.waiting);
+  // Determine single crisp "DO THIS RIGHT NOW" action for One-Screen Sidekick HUD (skip completed, waiting-for-key, and optional leftover-key tasks!)
+  const firstUnfinished = selectedTasks.find(t => !t.completed && !t.waiting && !t.optional);
   let nextBestAction = {
     label: "ALL DAILY PRIORITIES COMPLETE",
     detail: "Burn any spare natural energy below 130 cap in Minotaur 15 or Brutal 12-3 food prep.",
