@@ -213,19 +213,19 @@ export const POTION_TARGETS = {
 
 export const BANK_CATALOG = {
   currencies: [
-    { key: "gems", label: "Gems", source: "live_gestal", min: 1500, target: 2000, unit: "", why: "Fusion energy bank (avoid 40-gem refills until Lvl 60 / 130 cap)" },
-    { key: "silver_m", label: "Liquid Silver", source: "live_gestal", min: 25, target: 45, unit: "M", why: "Covers 3× Gear Enhancement events during a fusion" },
-    { key: "auto_battle_tickets", label: "Multi-Battle Attempts", source: "live_gestal", min: 50, target: 200, unit: "", why: "Background Minotaur 15 / Dungeon Tournament runs" },
-    { key: "inbox_refills", label: "Inbox Energy Refills", source: "manual", section: "inbox", min: 5, target: 15, unit: " pots", why: "Banked 130E refills in Inbox (syncs live via Direct Raid, or enter manually)" }
+    { key: "gems", label: "Gems", source: "live_direct", min: 1500, target: 2000, unit: "", why: "Fusion energy bank (avoid 40-gem refills until Lvl 60 / 130 cap)" },
+    { key: "silver_m", label: "Liquid Silver", source: "live_direct", min: 25, target: 45, unit: "M", why: "Covers 3× Gear Enhancement events during a fusion" },
+    { key: "auto_battle_tickets", label: "Multi-Battle Attempts", source: "live_direct", min: 50, target: 200, unit: "", why: "Background Minotaur 15 / Dungeon Tournament runs" },
+    { key: "inbox_refills", label: "Inbox Energy Refills", source: "manual", section: "inbox", min: 5, target: 15, unit: " pots", why: "Banked 130E refills in Inbox (syncs live from Raid, or enter manually)" }
   ],
   shards: [
-    { key: "shards_sacred", label: "Sacred Shards", source: "live_gestal", min: 6, target: 8, unit: "", why: "Core Summon Rush currency (500 SR pts each)" },
-    { key: "shards_void", label: "Void Shards", source: "live_gestal", min: 15, target: 30, unit: "", why: "Hold for 2× Void or Fusion Champ Chase (120 SR pts)" },
-    { key: "shards_ancient", label: "Ancient Shards", source: "live_gestal", min: 40, target: 80, unit: "", why: "Hold for 2× Ancient or 1+1 near mercy (20 SR pts)" },
-    { key: "shards_primal", label: "Primal Shards", source: "live_gestal", min: 5, target: 15, unit: "", why: "Hold strictly for 2× Mythical Primal weekends (200 SR pts)" },
+    { key: "shards_sacred", label: "Sacred Shards", source: "live_direct", min: 6, target: 8, unit: "", why: "Core Summon Rush currency (500 SR pts each)" },
+    { key: "shards_void", label: "Void Shards", source: "live_direct", min: 15, target: 30, unit: "", why: "Hold for 2× Void or Fusion Champ Chase (120 SR pts)" },
+    { key: "shards_ancient", label: "Ancient Shards", source: "live_direct", min: 40, target: 80, unit: "", why: "Hold for 2× Ancient or 1+1 near mercy (20 SR pts)" },
+    { key: "shards_primal", label: "Primal Shards", source: "live_direct", min: 5, target: 15, unit: "", why: "Hold strictly for 2× Mythical Primal weekends (200 SR pts)" },
     { key: "shards_mystery", label: "Mystery Shards", source: "hybrid_mysteries", section: "mysteries", min: 1000, target: 1500, unit: "", why: "Flex Summon Rush points (1 pt each) + food fuel" },
-    { key: "remnant_fragments", label: "Remnant Summon Fragments", source: "live_gestal_opt", min: 100, target: 100, unit: "/100", why: "100 fragments = 1 Cursed City Remnant Summon (save for Champ Chase!)" },
-    { key: "prism_crystals", label: "Prism Crystals (Summon Pool)", source: "live_gestal_opt", min: 0, target: 40, unit: "", why: "Summon Pool currency (~35–40 per pull; unused crystals auto-pull when pool ends)" }
+    { key: "remnant_fragments", label: "Remnant Summon Fragments", source: "live_direct_opt", min: 100, target: 100, unit: "/100", why: "100 fragments = 1 Cursed City Remnant Summon (save for Champ Chase!)" },
+    { key: "prism_crystals", label: "Prism Crystals (Summon Pool)", source: "live_direct_opt", min: 0, target: 40, unit: "", why: "Summon Pool currency (~35–40 per pull; unused crystals auto-pull when pool ends)" }
   ],
   upgradeVault: [
     { key: "books_myth", label: "Mythical Skill Tomes", source: "manual", section: "tomes", min: 2, target: 6, unit: "", why: "Hold for Personal Rewards CvC or core Mythicals" },
@@ -238,50 +238,50 @@ export const BANK_CATALOG = {
     { key: "brews_total", label: "XP Brews (All Affinities)", source: "manual", section: "brews_chickens", min: 250, target: 500, unit: "", why: "Food leveling fuel during Champion Training events" }
   ],
   foodPipeline: [
-    { key: "food_2_max", label: "Maxed 2★ Food (Lvl 20)", source: "hybrid_gestal", section: "food", min: 12, target: 24, unit: "", why: "Ready to rank up to 3★ food (needs 2× 2★ fodder each)" },
-    { key: "food_3_max", label: "Maxed 3★ Food (Lvl 30)", source: "hybrid_gestal", section: "food", min: 8, target: 15, unit: "", why: "Ready to rank up to 4★ food during Champion Training (needs 3× 3★ fodder)" },
-    { key: "food_4_max", label: "Maxed 4★ Food (Lvl 40)", source: "hybrid_gestal", section: "food", min: 5, target: 10, unit: "", why: "Ready to rank up to 5★ food — keep all 5 Sparring Pit slots running 4★s!" },
-    { key: "food_5_ready", label: "5★ Food Champs Ready", source: "hybrid_gestal", section: "food", min: 5, target: 10, unit: "", why: "Combine with 5★ Chickens (5 total = 1 instant 6★; level to 23–25 before feeding in CT)" }
+    { key: "food_2_max", label: "Maxed 2★ Food (Lvl 20)", source: "hybrid_direct", section: "food", min: 12, target: 24, unit: "", why: "Ready to rank up to 3★ food (needs 2× 2★ fodder each)" },
+    { key: "food_3_max", label: "Maxed 3★ Food (Lvl 30)", source: "hybrid_direct", section: "food", min: 8, target: 15, unit: "", why: "Ready to rank up to 4★ food during Champion Training (needs 3× 3★ fodder)" },
+    { key: "food_4_max", label: "Maxed 4★ Food (Lvl 40)", source: "hybrid_direct", section: "food", min: 5, target: 10, unit: "", why: "Ready to rank up to 5★ food — keep all 5 Sparring Pit slots running 4★s!" },
+    { key: "food_5_ready", label: "5★ Food Champs Ready", source: "hybrid_direct", section: "food", min: 5, target: 10, unit: "", why: "Combine with 5★ Chickens (5 total = 1 instant 6★; level to 23–25 before feeding in CT)" }
   ],
   keys: [
-    { key: "cb_keys_remaining", label: "Demon Lord CB Keys", source: "live_gestal", min: 0, target: 2, unit: "/2", why: "Regenerates 1 every 6h — spend daily for UNM+NM double chests" },
-    { key: "hydra_keys_remaining", label: "Hydra Keys (Weekly)", source: "live_gestal", min: 0, target: 3, unit: "/3", why: "Resets Wednesday 13:00 UTC — save 1 late-week for Adv Quest" },
-    { key: "chimera_keys_remaining", label: "Chimera Keys (Weekly)", source: "live_gestal", min: 0, target: 2, unit: "/2", why: "Opens Friday 11:30 UTC — supports Quick Battle" },
-    { key: "dt_gold_keys_today", label: "Doom Tower Gold Keys", source: "live_gestal", min: 0, target: 10, unit: "/10", why: "Strictly 10/day max (no rollover; vanish at 00:00 UTC)" },
-    { key: "dt_silver_keys_today", label: "Doom Tower Silver Keys", source: "live_gestal", min: 0, target: 10, unit: "/10", why: "Strictly 10/day max (farm cleared Hard Boss / Lethal mats)" },
-    { key: "fw_keys_total", label: "Faction Wars Crypt Keys (Today)", source: "live_gestal_opt", min: 0, target: 18, unit: "", why: "Live unspent keys across today's open crypts (includes +6 Adv Quest bonus)" },
-    { key: "iron_twins_keys", label: "Fortress (Iron Twins) Keys", source: "live_gestal_opt", min: 0, target: 6, unit: "/6", why: "6 free keys daily — NEVER miss Sunday Void 2× rewards!" },
-    { key: "cursed_city_keys", label: "Cursed City Keys", source: "live_gestal_opt", min: 0, target: 8, unit: "/8", why: "Daily Sintranos keys — park stage-clear Energy tiles for fusions!" },
-    { key: "distorted_energy", label: "Distorted Energy (Grim Forest)", source: "live_gestal_opt", min: 0, target: 30, unit: "/30", why: "Grim Forest exploration energy (safe Weekend Triage skip)" },
-    { key: "abyss_keys", label: "Abyss Keys (Grim Forest)", source: "live_gestal_opt", min: 0, target: 3, unit: "/3", why: "Grim Forest boss keys (3 max)" },
-    { key: "arena_tokens", label: "Classic Arena Tokens", source: "live_gestal_opt", min: 0, target: 10, unit: "/10", why: "Stay in Gold V for weekly chests & Great Hall medals" },
-    { key: "tta_tokens", label: "Tag Arena Tokens", source: "live_gestal_opt", min: 0, target: 10, unit: "/10", why: "Funds weekly 300 Energy & biweekly Void Shard in Bazaar" },
-    { key: "live_arena_tokens", label: "Live Arena Tokens", source: "live_gestal_opt", min: 0, target: 5, unit: "/5", why: "35 wins/chest = ~3–4 Primal Shards/month" }
+    { key: "cb_keys_remaining", label: "Demon Lord CB Keys", source: "live_direct", min: 0, target: 2, unit: "/2", why: "Regenerates 1 every 6h — spend daily for UNM+NM double chests" },
+    { key: "hydra_keys_remaining", label: "Hydra Keys (Weekly)", source: "live_direct", min: 0, target: 3, unit: "/3", why: "Resets Wednesday 13:00 UTC — save 1 late-week for Adv Quest" },
+    { key: "chimera_keys_remaining", label: "Chimera Keys (Weekly)", source: "live_direct", min: 0, target: 2, unit: "/2", why: "Opens Friday 11:30 UTC — supports Quick Battle" },
+    { key: "dt_gold_keys_today", label: "Doom Tower Gold Keys", source: "live_direct", min: 0, target: 10, unit: "/10", why: "Strictly 10/day max (no rollover; vanish at 00:00 UTC)" },
+    { key: "dt_silver_keys_today", label: "Doom Tower Silver Keys", source: "live_direct", min: 0, target: 10, unit: "/10", why: "Strictly 10/day max (farm cleared Hard Boss / Lethal mats)" },
+    { key: "fw_keys_total", label: "Faction Wars Crypt Keys (Today)", source: "live_direct_opt", min: 0, target: 18, unit: "", why: "Live unspent keys across today's open crypts (includes +6 Adv Quest bonus)" },
+    { key: "iron_twins_keys", label: "Fortress (Iron Twins) Keys", source: "live_direct_opt", min: 0, target: 6, unit: "/6", why: "6 free keys daily — NEVER miss Sunday Void 2× rewards!" },
+    { key: "cursed_city_keys", label: "Cursed City Keys", source: "live_direct_opt", min: 0, target: 8, unit: "/8", why: "Daily Sintranos keys — park stage-clear Energy tiles for fusions!" },
+    { key: "distorted_energy", label: "Distorted Energy (Grim Forest)", source: "live_direct_opt", min: 0, target: 30, unit: "/30", why: "Grim Forest exploration energy (safe Weekend Triage skip)" },
+    { key: "abyss_keys", label: "Abyss Keys (Grim Forest)", source: "live_direct_opt", min: 0, target: 3, unit: "/3", why: "Grim Forest boss keys (3 max)" },
+    { key: "arena_tokens", label: "Classic Arena Tokens", source: "live_direct_opt", min: 0, target: 10, unit: "/10", why: "Stay in Gold V for weekly chests & Great Hall medals" },
+    { key: "tta_tokens", label: "Tag Arena Tokens", source: "live_direct_opt", min: 0, target: 10, unit: "/10", why: "Funds weekly 300 Energy & biweekly Void Shard in Bazaar" },
+    { key: "live_arena_tokens", label: "Live Arena Tokens", source: "live_direct_opt", min: 0, target: 5, unit: "/5", why: "35 wins/chest = ~3–4 Primal Shards/month" }
   ],
   soulsAndAscension: [
-    { key: "soulstone_mortal", label: "Mortal Soulstones", source: "live_gestal_opt", min: 30, target: 80, unit: "", why: "Hold for 2× Soulstone or Soul Chase / Deck of Fate events" },
-    { key: "soulstone_immortal", label: "Immortal Soulstones", source: "live_gestal_opt", min: 5, target: 15, unit: "", why: "High Soul Chase & Deck of Fate point value — never pull off-event" },
-    { key: "soulstone_eternal", label: "Eternal Soulstones", source: "live_gestal_opt", min: 1, target: 3, unit: "", why: "Massive event currency (hold strictly for 2× / guaranteed Deck events)" },
-    { key: "prism_jewels", label: "Prism Jewels (Soul Pool)", source: "live_gestal_opt", min: 0, target: 40, unit: "", why: "Soul Summon Pool currency (Altar of Souls limited pool)" },
-    { key: "soul_coins_mortal", label: "Mortal Soul Coins", source: "live_gestal_opt", min: 1000, target: 5000, unit: "", why: "1,000 coins = 1 Mortal Soulstone in Soul Merchant" },
-    { key: "soul_coins_immortal", label: "Immortal Soul Coins", source: "live_gestal_opt", min: 1000, target: 3000, unit: "", why: "1,000 coins = 1 Immortal Soulstone or Soul Essence" },
-    { key: "soul_coins_eternal", label: "Eternal Soul Coins", source: "live_gestal_opt", min: 1000, target: 2000, unit: "", why: "Save for Eternal Soulstones or 5★–6★ Split Souls in Merchant" },
-    { key: "essence_immortal", label: "Immortal Soul Essence", source: "live_gestal_opt", min: 40, target: 100, unit: "", why: "Buy 1★–4★ Split Souls for key Clan Boss / Hydra / Arena champs" },
-    { key: "essence_eternal", label: "Eternal Soul Essence", source: "live_gestal_opt", min: 100, target: 300, unit: "", why: "Buy 5★–6★ Split Souls (huge Brimstone / Crushing Rend spike)" },
-    { key: "oil_lesser", label: "Sand Devil Lesser Oil", source: "live_gestal_opt", min: 200, target: 500, unit: "", why: "Gear Ascension (save for Gear Ascension Tournaments)" },
-    { key: "oil_greater", label: "Sand Devil Greater Oil", source: "live_gestal_opt", min: 50, target: 150, unit: "", why: "Mid-tier Artifact Ascension" },
-    { key: "oil_superior", label: "Sand Devil Superior Oil", source: "live_gestal_opt", min: 20, target: 60, unit: "", why: "Rank 6 Artifact Ascension" },
-    { key: "extract_lesser", label: "Shogun Lesser Extract", source: "live_gestal_opt", min: 200, target: 500, unit: "", why: "Accessory Ascension (Rings/Amulets/Banners)" },
-    { key: "extract_greater", label: "Shogun Greater Extract", source: "live_gestal_opt", min: 50, target: 150, unit: "", why: "Mid-tier Accessory Ascension" },
-    { key: "extract_superior", label: "Shogun Superior Extract", source: "live_gestal_opt", min: 20, target: 60, unit: "", why: "Max-tier Accessory Ascension" }
+    { key: "soulstone_mortal", label: "Mortal Soulstones", source: "live_direct_opt", min: 30, target: 80, unit: "", why: "Hold for 2× Soulstone or Soul Chase / Deck of Fate events" },
+    { key: "soulstone_immortal", label: "Immortal Soulstones", source: "live_direct_opt", min: 5, target: 15, unit: "", why: "High Soul Chase & Deck of Fate point value — never pull off-event" },
+    { key: "soulstone_eternal", label: "Eternal Soulstones", source: "live_direct_opt", min: 1, target: 3, unit: "", why: "Massive event currency (hold strictly for 2× / guaranteed Deck events)" },
+    { key: "prism_jewels", label: "Prism Jewels (Soul Pool)", source: "live_direct_opt", min: 0, target: 40, unit: "", why: "Soul Summon Pool currency (Altar of Souls limited pool)" },
+    { key: "soul_coins_mortal", label: "Mortal Soul Coins", source: "live_direct_opt", min: 1000, target: 5000, unit: "", why: "1,000 coins = 1 Mortal Soulstone in Soul Merchant" },
+    { key: "soul_coins_immortal", label: "Immortal Soul Coins", source: "live_direct_opt", min: 1000, target: 3000, unit: "", why: "1,000 coins = 1 Immortal Soulstone or Soul Essence" },
+    { key: "soul_coins_eternal", label: "Eternal Soul Coins", source: "live_direct_opt", min: 1000, target: 2000, unit: "", why: "Save for Eternal Soulstones or 5★–6★ Split Souls in Merchant" },
+    { key: "essence_immortal", label: "Immortal Soul Essence", source: "live_direct_opt", min: 40, target: 100, unit: "", why: "Buy 1★–4★ Split Souls for key Clan Boss / Hydra / Arena champs" },
+    { key: "essence_eternal", label: "Eternal Soul Essence", source: "live_direct_opt", min: 100, target: 300, unit: "", why: "Buy 5★–6★ Split Souls (huge Brimstone / Crushing Rend spike)" },
+    { key: "oil_lesser", label: "Sand Devil Lesser Oil", source: "live_direct_opt", min: 200, target: 500, unit: "", why: "Gear Ascension (save for Gear Ascension Tournaments)" },
+    { key: "oil_greater", label: "Sand Devil Greater Oil", source: "live_direct_opt", min: 50, target: 150, unit: "", why: "Mid-tier Artifact Ascension" },
+    { key: "oil_superior", label: "Sand Devil Superior Oil", source: "live_direct_opt", min: 20, target: 60, unit: "", why: "Rank 6 Artifact Ascension" },
+    { key: "extract_lesser", label: "Shogun Lesser Extract", source: "live_direct_opt", min: 200, target: 500, unit: "", why: "Accessory Ascension (Rings/Amulets/Banners)" },
+    { key: "extract_greater", label: "Shogun Greater Extract", source: "live_direct_opt", min: 50, target: 150, unit: "", why: "Mid-tier Accessory Ascension" },
+    { key: "extract_superior", label: "Shogun Superior Extract", source: "live_direct_opt", min: 20, target: 60, unit: "", why: "Max-tier Accessory Ascension" }
   ],
   forgeAndClan: [
-    { key: "magisteel", label: "Magisteel", source: "live_gestal_opt", min: 1000, target: 5000, unit: "", why: "Craft Perception/Resilience during PR CvC & silver crunches" },
-    { key: "mythical_dust", label: "Mythical Dust / Chaos Powder", source: "live_gestal_opt", min: 50, target: 200, unit: "", why: "Rerolling top-tier Ascended gear bonuses" },
-    { key: "alliance_coin", label: "Clan Gold", source: "live_gestal_opt", min: 1000, target: 3000, unit: "", why: "Buy weekly 1,000 Energy, Void Shards & Relic mats on Tuesday" },
-    { key: "tta_gold_bars", label: "Tag Arena Gold Bars", source: "live_gestal_opt", min: 1200, target: 4000, unit: "", why: "Buy weekly 300 Energy (1,000 bars) & biweekly Void Shard / Ancient" },
-    { key: "arena_medals_gold", label: "Classic Arena Gold Medals", source: "live_gestal_opt", min: 400, target: 1000, unit: "", why: "Upgrade Great Hall ACC / RES / C.DMG nodes (massive account-wide stats!)" },
-    { key: "corehammer", label: "Corehammers", source: "live_rsl_opt", min: 10, target: 30, unit: "", why: "High-tier Forge crafting & PR CvC points (syncs if RSLTools is open)" }
+    { key: "magisteel", label: "Magisteel", source: "live_direct_opt", min: 1000, target: 5000, unit: "", why: "Craft Perception/Resilience during PR CvC & silver crunches" },
+    { key: "mythical_dust", label: "Mythical Dust / Chaos Powder", source: "live_direct_opt", min: 50, target: 200, unit: "", why: "Rerolling top-tier Ascended gear bonuses" },
+    { key: "alliance_coin", label: "Clan Gold", source: "live_direct_opt", min: 1000, target: 3000, unit: "", why: "Buy weekly 1,000 Energy, Void Shards & Relic mats on Tuesday" },
+    { key: "tta_gold_bars", label: "Tag Arena Gold Bars", source: "live_direct_opt", min: 1200, target: 4000, unit: "", why: "Buy weekly 300 Energy (1,000 bars) & biweekly Void Shard / Ancient" },
+    { key: "arena_medals_gold", label: "Classic Arena Gold Medals", source: "live_direct_opt", min: 400, target: 1000, unit: "", why: "Upgrade Great Hall ACC / RES / C.DMG nodes (massive account-wide stats!)" },
+    { key: "corehammer", label: "Corehammers", source: "live_direct_opt", min: 10, target: 30, unit: "", why: "High-tier Forge crafting & PR CvC points (syncs live from Raid)" }
   ]
 };
 

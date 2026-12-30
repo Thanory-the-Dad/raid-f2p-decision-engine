@@ -483,8 +483,7 @@ class RaidHandler(BaseHTTPRequestHandler):
                 "ok": True,
                 "mode": "linux_remote_host",
                 "storage": "sqlite+json",
-                "rsltools_configured": "RSLTools" in last_src or "Push" in last_src,
-                "gestal_configured": "Gestal" in last_src or "Push" in last_src,
+                "direct_raid_configured": "Direct" in last_src or "Mirror" in last_src or "Push" in last_src,
                 "last_sync_source": last_src,
                 "last_updated_utc": last_upd,
             })
@@ -636,9 +635,9 @@ class RaidHandler(BaseHTTPRequestHandler):
                     if incoming_acc.get("inbox_synced_live"):
                         db["account_snapshot"].setdefault("manual_bank_verified", {})["inbox"] = True
 
-                source_label = payload.get("source_label") or "Windows Push Agent (Live MCP)"
+                source_label = payload.get("source_label") or "Direct Raid Live Mirror"
                 low_src = source_label.lower()
-                is_gestal_push = ("all" in low_src) or ("gestal" in low_src) or ("manual sync" in low_src) or ("direct" in low_src) or ("mirror" in low_src)
+                is_full_push = ("all" in low_src) or ("manual sync" in low_src) or ("direct" in low_src) or ("mirror" in low_src)
 
                 for top_key in ("calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions", "build_candidates", "mcp_schema_probe"):
                     if top_key in pushed_db and pushed_db[top_key]:
@@ -649,9 +648,9 @@ class RaidHandler(BaseHTTPRequestHandler):
                     if strat_key in pushed_db and pushed_db[strat_key] and not db.get(strat_key):
                         db[strat_key] = pushed_db[strat_key]
 
-                # Only refresh roster_champions when Gestal actually ran (or if roster is empty),
-                # and ALWAYS preserve user manual overrides (masteries_done / has_bloodshield).
-                if pushed_db.get("roster_champions") and (is_gestal_push or not db.get("roster_champions")):
+                # Refresh roster_champions on full Direct Raid push (or if empty),
+                # always preserving user manual overrides (masteries_done / has_bloodshield).
+                if pushed_db.get("roster_champions") and (is_full_push or not db.get("roster_champions")):
                     overrides = db.get("roster_overrides") or {}
                     merged_roster = []
                     for ch in pushed_db["roster_champions"]:
@@ -678,9 +677,9 @@ class RaidHandler(BaseHTTPRequestHandler):
                 save_db_atomic(db, history_source=source_label, record_history=True)
 
                 req_force_id = int(payload.get("force_sync_id") or 0)
-                if req_force_id > 0 or is_gestal_push:
+                if req_force_id > 0 or is_full_push:
                     with SYNC_COND:
-                        COMPLETED_SYNC_SEQ = max(COMPLETED_SYNC_SEQ, req_force_id, FORCE_SYNC_SEQ if is_gestal_push else 0)
+                        COMPLETED_SYNC_SEQ = max(COMPLETED_SYNC_SEQ, req_force_id, FORCE_SYNC_SEQ if is_full_push else 0)
                         SYNC_COND.notify_all()
 
                 self._send_json(200, {
@@ -705,13 +704,12 @@ class RaidHandler(BaseHTTPRequestHandler):
                     live_done = COMPLETED_SYNC_SEQ >= target_seq
 
                 db = load_db()
-                gestal_ts = (db.get("live_borgoth_assets") or {}).get("synced_utc", "")
                 if live_done:
-                    note = "Full live sync complete (RSLTools + Gestal gear, stats, shards & roster)!"
+                    note = "Full live Direct Raid sync complete!"
                 elif not agent_seen:
-                    note = "Windows Push Agent (v2) isn't running yet — run the 1-line PowerShell update and restart Start-Linux-PushAgent.bat."
+                    note = "Waiting for a fresh mirror push from the Windows Desktop App (Sync tab → Advanced Mirror)."
                 else:
-                    note = f"Windows Push Agent took >22s to finish Gestal sync (still running in background — check in a few seconds)."
+                    note = "Windows mirror sync is still running in the background — check again in a few seconds."
                 self._send_json(200, {
                     "ok": True,
                     "live_triggered": live_done,

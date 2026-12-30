@@ -1,26 +1,18 @@
-Raid F2P Daily Decision Engine — Standalone Windows App
-=======================================================
+Raid F2P Daily Decision Engine — Standalone Windows Desktop App
+===============================================================
 
-HOW TO RUN (ZERO SETUP):
-  1. Open Raid: Shadow Legends and enter the Bastion.
-  2. Double-click RaidF2PDecisionEngine.exe.
-  3. Your browser opens http://127.0.0.1:8765/ automatically.
-     Everything syncs directly from Raid memory (100% read-only, zero injection)
-     every 60 seconds — no Gestal, RSLTools, HellHades, Python, or .NET needed!
+1. Launch Raid: Shadow Legends (via Plarium Play)
+2. Launch Raid F2P Daily Decision Engine from your Desktop or Start Menu
 
-HUD / OVERLAY VIEW:
-  Open http://127.0.0.1:8765/?hud=1 in any browser window.
+That's it!
+  - Opens as a standalone dark-mode Windows app (no browser tabs or terminal window).
+  - Reads Energy, Silver, Gems, Shards, Potions, Brews, Chickens, Skill Tomes,
+    Keys, Quests, Boss Damage, Artifacts, Relics, Champions, and Inbox Refills
+    directly from live Raid: Shadow Legends (100% read-only).
+  - Closing the window tucks it cleanly into your Windows System Tray while
+    continuing background syncs (right-click the tray icon to open the Sidekick
+    HUD, toggle Always on Top, enable Start with Windows, or Quit).
+  - Your local data is stored safely in:
+      %LOCALAPPDATA%\RaidF2PDecisionEngine\
 
-WHERE YOUR DATA IS SAVED:
-  %LOCALAPPDATA%\RaidF2PDecisionEngine\db.json
-
-OPTIONAL — ALSO MIRROR LIVE DATA TO YOUR 24/7 LINUX MINT SCREEN:
-  Run from PowerShell:
-    .\RaidF2PDecisionEngine.exe --linux-push http://192.168.0.12:8765/api/sync/push --token YOUR_TOKEN
-
-  Or create %LOCALAPPDATA%\RaidF2PDecisionEngine\sync_config.json with:
-    {
-      "linux_push_url": "http://192.168.0.12:8765/api/sync/push",
-      "linux_push_token": "YOUR_TOKEN"
-    }
-  and double-clicking RaidF2PDecisionEngine.exe will mirror automatically every time!
+Source & Issues: https://github.com/Thanory-the-Dad/raid-f2p-decision-engine

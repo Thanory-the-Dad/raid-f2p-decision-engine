@@ -714,8 +714,6 @@ internal static class Program
                         ok = true,
                         mode = "windows-standalone",
                         direct_raid_configured = true,
-                        rsltools_configured = false,
-                        gestal_configured = false,
                         last_live_sync_utc = LastLiveSyncUtc?.ToString("o"),
                         last_sync_note = LastSyncNote,
                         last_mirror_utc = LastMirrorUtc?.ToString("o"),

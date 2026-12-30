@@ -1,5 +1,5 @@
 // Zero-Dependency Data Importers for Tier-0 & Local Read-Only Sync Pipelines
-// Supports: HellHades Tier-List CSV, Raid Toolkit JSON, RSL Helper / RSLTools CSV & JSON,
+// Supports: HellHades Tier-List CSV, Raid JSON exports, active_events.yaml, raid-calendar.com JSON
 //           active_events.yaml, and raid-calendar.com JSON
 
 function parseCsvLines(text) {
@@ -131,7 +131,7 @@ export function parseRosterCsv(text) {
   return champions;
 }
 
-// Parse Raid Toolkit JSON or RSLTools / RSL Helper JSON account dump
+// Parse local Raid JSON account dump
 export function parseAccountDumpJson(rawText) {
   const data = JSON.parse(rawText);
   const patch = {};
@@ -183,7 +183,7 @@ export function parseAccountDumpJson(rawText) {
     }
   }
 
-  // Mercy counters (if exported by RSLTools / RSL Helper)
+  // Mercy counters (if present in JSON dump)
   const mercyObj = data.mercy || data.Mercy || data.pity || data.Pity || {};
   const mapMercy = [
     ["mercy_anc_leg",  ["ancientLegendary", "ancient_leg", "AncientLegendary", "mercy_anc_leg"]],
@@ -199,7 +199,7 @@ export function parseAccountDumpJson(rawText) {
     }
   }
 
-  // Heroes / Champions array (Raid Toolkit / RSLTools / HH JSON)
+  // Heroes / Champions array (Raid JSON / HH JSON)
   const heroesRaw = data.heroes || data.Heroes || data.champions || data.Champions || (Array.isArray(data) ? data : null);
   if (heroesRaw) {
     const list = Array.isArray(heroesRaw) ? heroesRaw : Object.values(heroesRaw);

@@ -125,13 +125,13 @@ export class DataStore {
   }
 
   async getMcpStatus() {
-    if (this.mode !== "local_server") return { ok: false, rsltools_configured: false, gestal_configured: false };
+    if (this.mode !== "local_server") return { ok: false, direct_raid_configured: false };
     const res = await fetch("/api/sync/mcp-status", { cache: "no-store" });
-    if (!res.ok) return { ok: false, rsltools_configured: false, gestal_configured: false };
+    if (!res.ok) return { ok: false, direct_raid_configured: false };
     return res.json();
   }
 
-  async syncLiveMcp(source = "rsltools") {
+  async syncLiveMcp(source = "direct") {
     if (this.mode !== "local_server") return { ok: false, error: "Local server required" };
     const res = await fetch("/api/sync/mcp", {
       method: "POST",

@@ -734,7 +734,7 @@ export function computeEnergyWaterfall(account, utcState, mode, overlapState, ro
         : (todayKeepDeficit ? (utcState.isSundayVoid ? "URGENT — VOID KEEP ONLY OPENS SUNDAY" : "Top-Off Needed") : "Buffer Full"),
       energyCost: todayKeepDeficit ? "Until target met" : "0 E",
       reason: !potionsEntered
-        ? `Potions aren't synced by RSLTools/Gestal yet — open the Resource Bank tab to enter your real ${utcState.todayAffinity.affinity} & Arcane potion counts so this tracks accurately.`
+        ? `Potions haven't been synced yet — launch Raid & click Sync Now (or enter your ${utcState.todayAffinity.affinity} & Arcane potion counts in Bank) so this tracks accurately.`
         : (todayKeepDeficit
             ? `${utcState.todayAffinity.affinity} Keep: ${todayKeepHave.lesser}/${todayKeepTarget.lesser} Lesser, ${todayKeepHave.greater}/${todayKeepTarget.greater} Greater, ${todayKeepHave.superior}/${todayKeepTarget.superior} Superior.`
             : `${utcState.todayAffinity.affinity} potion buffer is fusion-ready.`)
@@ -781,7 +781,7 @@ export function computeEnergyWaterfall(account, utcState, mode, overlapState, ro
   const nearCapThreshold = Math.max(1, cap - 14);
   const isNearCap = curr >= nearCapThreshold;
 
-  const rslRunPlan = {
+  const runPlan = {
     priority: topActiveStep.priority,
     stage: stageMeta.stage,
     costPerRun: stageMeta.cost,
@@ -792,10 +792,10 @@ export function computeEnergyWaterfall(account, utcState, mode, overlapState, ro
     nearCapThreshold,
     isNearCap,
     summaryText: runsNow > 0
-      ? `Set RSLTools to ${runsNow}× ${stageMeta.stage} (${energyUsedNow} E, leaves ${leftoverNow} E)`
+      ? `Run ${runsNow}× ${stageMeta.stage} (${energyUsedNow} E, leaves ${leftoverNow} E)`
       : `Low energy (${curr}/${cap} E) — wait for ${stageMeta.cost - curr} E (${(stageMeta.cost - curr) * 3}m) for next ${stageMeta.stage} run (full bar = ${fullBarRuns}×)`,
     shortHudText: runsNow > 0
-      ? `RSLTools: ${runsNow}× ${stageMeta.stage} (${energyUsedNow}E)`
+      ? `Run ${runsNow}× ${stageMeta.stage} (${energyUsedNow}E)`
       : `Next run in ${(stageMeta.cost - curr) * 3}m (full bar: ${fullBarRuns}× ${stageMeta.stage})`,
     note: stageMeta.note
   };
@@ -815,7 +815,7 @@ export function computeEnergyWaterfall(account, utcState, mode, overlapState, ro
     voidDeficit,
     minoQueue,
     waterfall,
-    rslRunPlan
+    runPlan
   };
 }
 
@@ -1101,12 +1101,12 @@ export function buildBorgothRecommendations(roster = [], liveAssets = null, bloc
         title: "Blueprint A: Shield-Lock + DR-Bypass Squad (Best Immediate Tier-0 Clear)",
         badge: speedGapWarnings.length > 0 ? "SPEED GAP FLAGGED" : "RECOMMENDED FIRST",
         badgeClass: speedGapWarnings.length > 0 ? "warn" : "pass",
-        costTier: "Tier 0 (0 Silver via Free Gear Removal + Gestal Snapshot)",
+        costTier: "Tier 0 (0 Silver via Free Gear Removal + Saved Presets)",
         summary: "Keeps an active Shield up across every hit (stopping Borgoth's Provoke counterattacks) while HP Burn / Poisons / Lifedrain shred the boss through his 90% damage reduction.",
         members,
         speedGapWarnings,
         turnPlan: [
-          "Save a Gestal account snapshot before swapping any gear.",
+          "Save your current Clan Boss / Hydra / Arena in-game gear presets before swapping.",
           "Speed tune Lead -> AoE Shielder -> Buff Extender so every champion hits Borgoth while shielded (keep Extender within ~15 SPD of Shielder!).",
           "In Team AI Setup, prioritize AoE Shield + Buff Extension on Turn 1 of Boss (Wave 3) and save cooldowns at the end of Wave 2.",
           "If Geomancer is in the squad, place HP Burn right after Boss takes a turn or keep shields topped so passive reflect melts him."
@@ -1271,7 +1271,7 @@ export function evaluateProgressionBlocker(blocker, account, settings, overlapSt
   const tiers = [
     {
       id: "TIER_0",
-      name: "Tier 0: Permanent Free Gear Removal + Existing 60s + Relics/Bloodshield + Gestal Snapshots",
+      name: "Tier 0: Permanent Free Gear Removal + Existing 60s + Relics/Bloodshield + Saved Presets",
       directCost: 0,
       forgonePenalty: 0,
       silverSpendM: 0,
@@ -1393,7 +1393,7 @@ export function evaluateProgressionBlocker(blocker, account, settings, overlapSt
       gate: 1,
       name: "Zero-Cost Exhaustion Gate",
       passed: selected.id === "TIER_0" || Boolean(blocker.gates?.gate1_zero_cost_exhausted),
-      detail: "Free Gear Removal + Gestal Snapshot + Bloodshield / Golden Elixir / Lifedrain + HH Solo check tested first."
+      detail: "Free Gear Removal + Saved Presets + Bloodshield / Golden Elixir / Lifedrain + Solo check tested first."
     },
     {
       gate: 2,

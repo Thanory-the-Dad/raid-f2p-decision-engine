@@ -34,7 +34,7 @@ let activeBlockerIdx = 0;
 let hudMode = new URLSearchParams(window.location.search).get("hud") === "1";
 let hudSubTab = "queue"; // "queue" | "keys" | "sr" | "sync"
 let autoSyncState = { watchedCount: 0, lastMtimeUtc: "", lastFileName: "", enabled: true };
-let mcpStatus = { rsltools_configured: false, gestal_configured: false, lastLiveUtc: "", syncing: false };
+let mcpStatus = { direct_raid_configured: false, lastLiveUtc: "", syncing: false };
 let historyRange = "7d";
 let historyData = null;
 let selectedBorgothBp = 0;
@@ -257,10 +257,10 @@ function checkNearCapEnergyAlert(plan) {
   if (capAlertEnabled && en.isNearCap && !capAlertFired) {
     capAlertFired = true;
     playEnergyPingChime();
-    const msg = `⚡ Energy at ${en.curr}/${en.cap}! ${en.rslRunPlan?.summaryText || "Drain energy soon."}`;
+    const msg = `⚡ Energy at ${en.curr}/${en.cap}! ${en.runPlan?.summaryText || "Drain energy soon."}`;
     showToast(msg);
     if ("Notification" in window && Notification.permission === "granted") {
-      try { new Notification("Raid F2P — Energy Near Cap!", { body: en.rslRunPlan?.summaryText || msg }); } catch {}
+      try { new Notification("Raid F2P — Energy Near Cap!", { body: en.runPlan?.summaryText || msg }); } catch {}
     }
   }
 }
@@ -312,9 +312,7 @@ function render() {
     badge.className = "badge pass";
     badge.textContent = mcpStatus.direct_raid_configured
       ? "LIVE • Direct Raid"
-      : mcpStatus.rsltools_configured
-        ? "LIVE SQLITE + MCP SYNC"
-        : (autoSyncState.watchedCount > 0 ? `Auto-Sync Active (${autoSyncState.watchedCount} files)` : "Local Server (SQLite)");
+      : (autoSyncState.watchedCount > 0 ? `Auto-Sync Active (${autoSyncState.watchedCount} files)` : "Local Mirror Server");
   } else {
     badge.className = "badge warn";
     badge.textContent = "Browser LocalStorage";
@@ -561,19 +559,17 @@ function renderSidekickHud(plan) {
     subBody = `
       <div class="hud-card">
         <div class="flex-between" style="margin-bottom:6px;">
-          <strong style="font-size:12px;">Live MCP Bridge Auto-Sync</strong>
-          <span class="badge ${mcpStatus.rsltools_configured ? "pass" : "muted"}">
-            ${mcpStatus.rsltools_configured ? "RSLTools Live (60s)" : "Not Configured"}
+          <strong style="font-size:12px;">Direct Raid Live Sync</strong>
+          <span class="badge ${mcpStatus.direct_raid_configured ? "pass" : "muted"}">
+            ${mcpStatus.direct_raid_configured ? "Direct Raid Live (60s)" : "Standby"}
           </span>
         </div>
         <div class="muted-text" style="font-size:11px;margin-bottom:8px;">
-          RSLTools MCP auto-refreshes Energy, Silver, Gems, DT/CB/Hydra/Chimera Keys, Quests &amp; Events every 60s.
-          ${mcpStatus.gestal_configured ? "<br/>Gestal Headless MCP syncs Shards, Mercy, Roster &amp; Relics (no heavy UI)." : ""}
+          Reads Energy, Silver, Gems, Shards, Potions, Brews, Chickens, Tomes, Keys, Quests, Roster &amp; Relics directly from Raid (read-only) every 60s.
           ${mcpStatus.lastLiveUtc ? `<br/>Last live sync: <strong class="mono">${mcpStatus.lastLiveUtc.slice(11, 19)} UTC</strong>` : ""}
         </div>
         <div class="flex-row">
-          <button class="btn btn-sm btn-primary" id="btn-hud-mcp-all">Sync All Live</button>
-          <button class="btn btn-sm" id="btn-hud-mcp-rsl">RSLTools Only</button>
+          <button class="btn btn-sm btn-primary" id="btn-hud-mcp-all">Sync Raid Now</button>
           <button class="btn btn-sm" id="btn-hud-open-sync">Settings</button>
         </div>
       </div>
@@ -605,7 +601,7 @@ function renderSidekickHud(plan) {
   return `
     <div class="hud-header">
       <div class="flex-row" style="gap:6px;">
-        <span class="sync-dot ${mcpStatus.rsltools_configured || autoSyncState.watchedCount > 0 ? "" : "idle"}" title="Live MCP Auto-Sync Active"></span>
+        <span class="sync-dot ${mcpStatus.direct_raid_configured || autoSyncState.watchedCount > 0 ? "" : "idle"}" title="Direct Raid Live Sync Active"></span>
         <strong class="mono" id="hud-utc-clock" style="font-size:12px;color:var(--accent-gold);">${plan.utc.nowUtcIso.slice(11, 19)} UTC</strong>
       </div>
       <div class="flex-row" style="gap:4px;">
@@ -634,9 +630,9 @@ function renderSidekickHud(plan) {
         <span>${en.gainedSinceSnapshot > 0 ? `+${en.gainedSinceSnapshot} E auto-regened` : "Live estimate"}</span>
         <span>${en.isOvercapped ? "OVERCAPPED — DRAIN NOW!" : `Caps in ${en.timeToCapText}`}</span>
       </div>
-      ${en.rslRunPlan ? `
+      ${en.runPlan ? `
         <div style="margin-top:6px;padding:5px 7px;border-radius:5px;background:rgba(52,211,153,0.1);border:1px solid rgba(52,211,153,0.3);font-size:11px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
-          <strong style="color:var(--status-pass);">${esc(en.rslRunPlan.shortHudText)}</strong>
+          <strong style="color:var(--status-pass);">${esc(en.runPlan.shortHudText)}</strong>
           <button class="btn btn-xs" data-toggle-cap-alert title="Alert when energy nears cap (${en.nearCapThreshold}/${en.cap})">${capAlertEnabled ? "🔔 On" : "🔕 Off"}</button>
         </div>
       ` : ""}
@@ -1158,10 +1154,10 @@ function renderDashboard(plan) {
                   <span class="badge pass">DO THIS NOW</span>
                 </div>
                 <div class="muted-text" style="margin-top:3px;">${esc(topActiveWf.reason)}</div>
-                ${plan.energy.rslRunPlan ? `
+                ${plan.energy.runPlan ? `
                   <div style="margin-top:6px;padding:6px 9px;border-radius:6px;background:var(--bg-root);border:1px solid rgba(52,211,153,0.4);font-size:12px;">
-                    <strong style="color:var(--status-pass);">Suggested Run Plan:</strong> ${esc(plan.energy.rslRunPlan.summaryText)}
-                    <span class="muted-text"> • ${esc(plan.energy.rslRunPlan.note)}</span>
+                    <strong style="color:var(--status-pass);">Suggested Run Plan:</strong> ${esc(plan.energy.runPlan.summaryText)}
+                    <span class="muted-text"> • ${esc(plan.energy.runPlan.note)}</span>
                   </div>
                 ` : ""}
               </div>
@@ -1364,7 +1360,7 @@ function renderRepeatableCcFusionsCard(plan) {
               : "Pre-level &amp; ascend ingredients off-season, then click Fuse ONLY during Champion Chase! Update mcp-sync.ps1 to auto-scan all Rares in your vault."}
           </p>
         </div>
-        <span class="badge ${cf.synced ? (store.db.account_snapshot?.brews_synced_live ? "pass" : "void") : "muted"}">${cf.synced ? (store.db.account_snapshot?.brews_synced_live ? "LIVE • DIRECT RAID" : "LIVE • GESTAL RARES") : "AWAITING SYNC UPDATE"}</span>
+        <span class="badge ${cf.synced ? "pass" : "muted"}">${cf.synced ? "LIVE • DIRECT RAID" : "AWAITING SYNC UPDATE"}</span>
       </div>
 
       <div class="alert info" style="margin-bottom:12px;">
@@ -1427,29 +1423,23 @@ function renderBank(plan) {
 
   const renderSourceBadge = (item, rawVal) => {
     if (isItemLiveDirect(item)) return `<span class="badge pass" style="font-size:10px;">LIVE • Direct Raid</span>`;
-    if (item.source === "live_rsl") return `<span class="badge pass" style="font-size:10px;">${isDirectLive ? "LIVE • Direct Raid" : "LIVE • RSLTools"}</span>`;
-    if (item.source === "live_gestal") return `<span class="badge ${isDirectLive ? "pass" : "void"}" style="font-size:10px;">${isDirectLive ? "LIVE • Direct Raid" : "LIVE • Gestal"}</span>`;
-    if (item.source === "live_gestal_opt") {
+    if (item.source === "live_direct") return `<span class="badge pass" style="font-size:10px;">LIVE • Direct Raid</span>`;
+    if (item.source === "live_direct_opt") {
       return (rawVal !== undefined && rawVal !== null)
-        ? `<span class="badge ${isDirectLive ? "pass" : "void"}" style="font-size:10px;">${isDirectLive ? "LIVE • Direct Raid" : "LIVE • Gestal"}</span>`
+        ? `<span class="badge pass" style="font-size:10px;">LIVE • Direct Raid</span>`
         : `<span class="badge muted" style="font-size:10px;">SYNC OPTIONAL</span>`;
     }
-    if (item.source === "hybrid_gestal") {
-      if (acc.food_synced_live) return `<span class="badge ${isDirectLive ? "pass" : "void"}" style="font-size:10px;">${isDirectLive ? "LIVE • Direct Raid" : "LIVE • Gestal"}</span>`;
+    if (item.source === "hybrid_direct") {
+      if (acc.food_synced_live) return `<span class="badge pass" style="font-size:10px;">LIVE • Direct Raid</span>`;
       return verified[item.section]
         ? `<span class="badge info" style="font-size:10px;">MANUAL</span>`
         : `<span class="badge warn" style="font-size:10px;">ENTER / SYNC</span>`;
     }
     if (item.source === "hybrid_mysteries") {
-      if (acc.mysteries_synced_live) return `<span class="badge ${isDirectLive ? "pass" : "void"}" style="font-size:10px;">${isDirectLive ? "LIVE • Direct Raid" : "LIVE • Gestal"}</span>`;
+      if (acc.mysteries_synced_live) return `<span class="badge pass" style="font-size:10px;">LIVE • Direct Raid</span>`;
       return verified[item.section]
         ? `<span class="badge info" style="font-size:10px;">MANUAL</span>`
         : `<span class="badge warn" style="font-size:10px;">ENTER / SYNC</span>`;
-    }
-    if (item.source === "live_rsl_opt") {
-      return (rawVal !== undefined && rawVal !== null)
-        ? `<span class="badge pass" style="font-size:10px;">${isDirectLive ? "LIVE • Direct Raid" : "LIVE • RSLTools"}</span>`
-        : `<span class="badge muted" style="font-size:10px;">OPTIONAL</span>`;
     }
     const isVer = Boolean(verified[item.section] || (item.section === "brews_chickens" && verified.vault));
     return isVer
@@ -1460,9 +1450,9 @@ function renderBank(plan) {
   const renderBankSection = (title, subtitle, items) => {
     const visibleItems = items.filter(item => {
       const rawVal = acc[item.key];
-      const isLiveHybrid = isItemLiveDirect(item) || (item.source === "hybrid_gestal" && Boolean(acc.food_synced_live)) || (item.source === "hybrid_mysteries" && Boolean(acc.mysteries_synced_live));
-      const isManual = !isLiveHybrid && (item.source === "manual" || item.source === "hybrid_gestal" || item.source === "hybrid_mysteries");
-      const isUnsetOpt = (item.source === "live_rsl_opt" || item.source === "live_gestal_opt") && (rawVal === undefined || rawVal === null);
+      const isLiveHybrid = isItemLiveDirect(item) || (item.source === "hybrid_direct" && Boolean(acc.food_synced_live)) || (item.source === "hybrid_mysteries" && Boolean(acc.mysteries_synced_live));
+      const isManual = !isLiveHybrid && (item.source === "manual" || item.source === "hybrid_direct" || item.source === "hybrid_mysteries");
+      const isUnsetOpt = item.source === "live_direct_opt" && (rawVal === undefined || rawVal === null);
       const val = isUnsetOpt ? 0 : Number(rawVal ?? 0);
       const isUnverifiedManual = isManual && !(verified[item.section] || (item.section === "brews_chickens" && verified.vault));
       if (bankFilter === "manual") return isManual;
@@ -1496,9 +1486,9 @@ function renderBank(plan) {
           <tbody>
             ${visibleItems.map(item => {
               const rawVal = acc[item.key];
-              const isLiveHybrid = isItemLiveDirect(item) || (item.source === "hybrid_gestal" && Boolean(acc.food_synced_live)) || (item.source === "hybrid_mysteries" && Boolean(acc.mysteries_synced_live));
-              const isManual = !isLiveHybrid && (item.source === "manual" || item.source === "hybrid_gestal" || item.source === "hybrid_mysteries");
-              const isUnsetOpt = (item.source === "live_rsl_opt" || item.source === "live_gestal_opt") && (rawVal === undefined || rawVal === null);
+              const isLiveHybrid = isItemLiveDirect(item) || (item.source === "hybrid_direct" && Boolean(acc.food_synced_live)) || (item.source === "hybrid_mysteries" && Boolean(acc.mysteries_synced_live));
+              const isManual = !isLiveHybrid && (item.source === "manual" || item.source === "hybrid_direct" || item.source === "hybrid_mysteries");
+              const isUnsetOpt = item.source === "live_direct_opt" && (rawVal === undefined || rawVal === null);
               const val = isUnsetOpt ? 0 : (item.key === "cb_keys_remaining" && plan.liveCbKeys ? plan.liveCbKeys.keys : Number(rawVal ?? 0));
               const isUnverifiedManual = isManual && !(verified[item.section] || (item.section === "brews_chickens" && verified.vault));
               const pct = item.target > 0 ? Math.min(100, Math.round((val / item.target) * 100)) : 100;
@@ -1554,16 +1544,16 @@ function renderBank(plan) {
   ];
   const atGoalCount = allBankItems.filter(it => {
     if (it.source === "manual" && !isItemLiveDirect(it) && !(verified[it.section] || (it.section === "brews_chickens" && verified.vault))) return false;
-    if (it.source === "hybrid_gestal" && !acc.food_synced_live && !verified[it.section]) return false;
+    if (it.source === "hybrid_direct" && !acc.food_synced_live && !verified[it.section]) return false;
     if (it.source === "hybrid_mysteries" && !acc.mysteries_synced_live && !verified[it.section]) return false;
-    if ((it.source === "live_rsl_opt" || it.source === "live_gestal_opt") && acc[it.key] == null) return false;
+    if (it.source === "live_direct_opt" && acc[it.key] == null) return false;
     return Number(acc[it.key] ?? 0) >= it.target;
   }).length;
   const atFloorCount = allBankItems.filter(it => {
     if (it.source === "manual" && !isItemLiveDirect(it) && !(verified[it.section] || (it.section === "brews_chickens" && verified.vault))) return false;
-    if (it.source === "hybrid_gestal" && !acc.food_synced_live && !verified[it.section]) return false;
+    if (it.source === "hybrid_direct" && !acc.food_synced_live && !verified[it.section]) return false;
     if (it.source === "hybrid_mysteries" && !acc.mysteries_synced_live && !verified[it.section]) return false;
-    if ((it.source === "live_rsl_opt" || it.source === "live_gestal_opt") && acc[it.key] == null) return false;
+    if (it.source === "live_direct_opt" && acc[it.key] == null) return false;
     return it.min > 0 && Number(acc[it.key] ?? 0) >= it.min;
   }).length;
   const floorEligibleCount = allBankItems.filter(it => it.min > 0).length;
@@ -1589,9 +1579,7 @@ function renderBank(plan) {
       <div class="card-header">
         <div>
           <h2 class="card-title">Complete F2P Resource Bank &amp; Target Goals</h2>
-          <p class="card-subtitle">${isDirectLive
-            ? "Powered by <strong>Direct Raid 12.x Live Sync</strong> — Brews, Chickens, Skill Tomes, Inbox Refills, Potions, Shards, Food &amp; Keys all sync directly from live Raid!"
-            : "Powered by <strong>Gestal Live Sync</strong> — only Skill Tomes, Brews/Chickens, Inbox Refills &amp; Portal Bank are manual."}</p>
+          <p class="card-subtitle">Powered by <strong>Direct Raid Live Sync</strong> — Brews, Chickens, Skill Tomes, Inbox Refills, Potions, Shards, Food &amp; Keys sync directly from Raid (read-only)!</p>
         </div>
         <div class="flex-row" style="gap:6px;">
           ${formatSyncBadge(acc.snapshot_utc || store.db.meta?.last_updated_utc)}
@@ -1610,8 +1598,8 @@ function renderBank(plan) {
 
       ${unverifiedCount > 0 ? `
         <div class="alert info" style="margin-bottom:12px;">
-          <div class="alert-title">Only ${unverifiedCount} manual section(s) left to enter: ${esc(unverifiedSections.join(", "))}</div>
-          <div class="alert-body">Click <strong>Manual Items Only</strong> above to quickly fill in those few items Gestal doesn't save to disk, then click <strong>Save Manual Bank Counts</strong>. Everything else syncs live automatically!</div>
+          <div class="alert-title">Only ${unverifiedCount} section(s) not yet synced or entered: ${esc(unverifiedSections.join(", "))}</div>
+          <div class="alert-body">Launch Raid and click <strong>Sync Live Resources</strong> above, or click <strong>Manual Items Only</strong> to enter counts manually (such as Portal Bank).</div>
         </div>
       ` : ""}
 
@@ -1639,8 +1627,8 @@ function renderBank(plan) {
       </div>
     </div>
 
-    ${renderBankSection("Core Currencies & Energy", isDirectLive ? "Synced live directly from Raid 12.x (Gems, Silver, Multi-Battles & Inbox Energy Refills)" : "Live from Gestal (Gems, Silver, Multi-Battles) + Inbox Energy Refills (manual)", BANK_CATALOG.currencies)}
-    ${renderBankSection("Summoning Shards, Remnants & Prisms", isDirectLive ? "All 5 shard types + Remnant Summon Fragments (100/summon) + Prism Crystals synced live from Raid 12.x" : "All 5 shard types + Remnant Fragments + Prism Crystals", BANK_CATALOG.shards)}
+    ${renderBankSection("Core Currencies & Energy", "Synced live directly from Raid (Gems, Silver, Multi-Battles & Inbox Energy Refills)", BANK_CATALOG.currencies)}
+    ${renderBankSection("Summoning Shards, Remnants & Prisms", "All 5 shard types + Remnant Summon Fragments (100/summon) + Prism Crystals synced live from Raid", BANK_CATALOG.shards)}
 
     ${showPotionsCard ? `
     <div class="card section-gap">
@@ -1649,7 +1637,7 @@ function renderBank(plan) {
           <h2 class="card-title">Ascension Potions Bank (All 5 Keeps)</h2>
           <p class="card-subtitle">Fusion-ready buffer = enough potions to ascend 4 fusion Epics + 1 Legendary immediately (<strong>Void Keep ONLY opens Sundays</strong>)</p>
         </div>
-        <span class="badge ${acc.potions_synced_live ? (isDirectLive ? "pass" : "void") : potionsVerified ? "pass" : "warn"}">${acc.potions_synced_live ? (isDirectLive ? "LIVE • DIRECT RAID" : "LIVE • GESTAL") : potionsVerified ? "USER VERIFIED" : "NOT ENTERED YET"}</span>
+        <span class="badge ${acc.potions_synced_live ? "pass" : potionsVerified ? "pass" : "warn"}">${acc.potions_synced_live ? "LIVE • DIRECT RAID" : potionsVerified ? "USER VERIFIED" : "NOT ENTERED YET"}</span>
       </div>
       <div class="table-wrap">
         <table>
@@ -1742,9 +1730,9 @@ function renderBank(plan) {
     ${renderRepeatableCcFusionsCard(plan)}
     ` : ""}
 
-    ${renderBankSection("Daily & Weekly Keys", isDirectLive ? "All 12 keys & tokens synced live from Raid 12.x — Doom Tower keys strictly cap at 10/day with no rollover" : "All 12 keys & tokens synced live from Gestal — Doom Tower keys strictly cap at 10/day with no rollover", BANK_CATALOG.keys)}
-    ${renderBankSection("Soulstones, Soul Essence, Oils & Extracts", isDirectLive ? "Synced live from Raid 12.x — hold Soulstones, Prism Jewels & Oils for 2× / Soul Chase / Gear Ascension events" : "Live from Gestal — hold Soulstones & Oils for 2× / Soul Chase / Gear Ascension events", BANK_CATALOG.soulsAndAscension)}
-    ${renderBankSection("Forge, Clan & Arena Materials", isDirectLive ? "Synced live from Raid 12.x (Magisteel, Corehammers, Mythical Dust, Clan Gold, Tag Arena Gold Bars, Classic Arena Gold Medals)" : "Live from Gestal (Magisteel, Mythical Dust, Clan Gold, Tag Arena Gold Bars, Classic Arena Gold Medals)", BANK_CATALOG.forgeAndClan)}
+    ${renderBankSection("Daily & Weekly Keys", "All 13 keys & tokens synced live from Raid — Doom Tower keys strictly cap at 10/day with no rollover", BANK_CATALOG.keys)}
+    ${renderBankSection("Soulstones, Soul Essence, Oils & Extracts", "Synced live from Raid — hold Soulstones, Prism Jewels & Oils for 2× / Soul Chase / Gear Ascension events", BANK_CATALOG.soulsAndAscension)}
+    ${renderBankSection("Forge, Clan & Arena Materials", "Synced live from Raid (Magisteel, Corehammers, Mythical Dust, Clan Gold, Tag Arena Gold Bars, Classic Arena Gold Medals)", BANK_CATALOG.forgeAndClan)}
 
     <div class="flex-between section-gap">
       <span class="muted-text">Tip: Click <strong>Save Manual Bank Counts</strong> anytime after updating Tomes, Chickens, Brews, Inbox Refills, or Portal Bank.</span>
@@ -2005,7 +1993,7 @@ function renderReadiness(plan) {
       <div class="card-header">
         <div>
           <h2 class="card-title">Hidden Shard Mercy Tracker &amp; Progressive Chance Reality Check</h2>
-          <p class="card-subtitle">Raid hides mercy counters in-game — increment after every summoning session or import from RSLTools/Gestal.</p>
+          <p class="card-subtitle">Raid hides mercy counters in-game — synced live automatically when Raid is open, or adjust manually after summoning.</p>
         </div>
         <span class="badge warn">30x Progressive in ~300 Lego pool = only ~9–10% conditional (~1% / Sacred)</span>
       </div>
@@ -2273,7 +2261,7 @@ function renderBlockers(plan) {
   if (selectedBorgothBp >= bps.length) selectedBorgothBp = 0;
   const activeBp = bps[selectedBorgothBp];
 
-  const gestalSyncLocal = bpData?.assets?.synced_utc
+  const directSyncLocal = bpData?.assets?.synced_utc
     ? new Date(bpData.assets.synced_utc).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
     : "Unknown";
 
@@ -2282,7 +2270,7 @@ function renderBlockers(plan) {
       <div class="card-header">
         <div>
           <h2 class="card-title">Live Borgoth Hard F50 Team Recommender (${bpData.rosterCount} Synced Champs • ${bpData.level60Count}×6★)</h2>
-          <p class="card-subtitle">Gear &amp; stats last synced from Gestal at <strong>${esc(gestalSyncLocal)}</strong> (auto-refreshes every 5 min, or click <strong>Sync Now (All)</strong> anytime)</p>
+          <p class="card-subtitle">Gear &amp; stats last synced directly from Raid at <strong>${esc(directSyncLocal)}</strong> (auto-refreshes every 60s, or click <strong>Sync Now</strong> anytime)</p>
         </div>
         <div class="flex-row">
           <button class="btn btn-primary btn-sm" id="btn-borgoth-sync-now" ${mcpStatus.syncing ? "disabled" : ""}>${mcpStatus.syncing ? "Syncing..." : "Sync Gear & Stats Now"}</button>
@@ -2416,15 +2404,15 @@ function renderBlockers(plan) {
         <div class="card-header">
           <div>
             <h2 class="card-title">Step-by-Step Tier 0 Workflow (0 Silver — Gate 1)</h2>
-            <p class="card-subtitle">Complete all zero-cost checks using Permanent Free Gear Removal + Gestal Snapshots</p>
+            <p class="card-subtitle">Complete all zero-cost checks using Permanent Free Gear Removal + Saved Gear Presets</p>
           </div>
         </div>
 
         <div class="task-item">
-          <input type="checkbox" data-gate-chk="gestal_snapshot_saved" ${b.gates?.gestal_snapshot_saved ? "checked" : ""} />
+          <input type="checkbox" data-gate-chk="gear_preset_saved" ${b.gates?.gear_preset_saved ? "checked" : ""} />
           <div class="task-body">
-            <div class="task-title">1. Save Account-Wide Safety Snapshot in Gestal Desktop (Free)</div>
-            <div class="task-reason">Save "Pre-Borgoth-H50" so every artifact across Clan Boss, Hydra, and Arena restores in 1 click.</div>
+            <div class="task-title">1. Save Current Clan Boss / Hydra / Arena Gear Presets (Free)</div>
+            <div class="task-reason">Save in-game presets before swapping gear so every core team restores cleanly in 1 click.</div>
           </div>
         </div>
         <div class="task-item">
@@ -3933,41 +3921,18 @@ function renderSyncHub(plan) {
   const dng = prof.dungeons || {};
 
   return `
-    <div class="alert info" style="margin-bottom:16px;">
-      <div class="alert-title">Tier-0 Safe Architecture + Local Extractor Sync Connectors</div>
-      <div class="alert-body">
-        Per Plarium ToS Section 3, this engine never injects into <code>Raid.exe</code> memory or proxies your Plarium login. Instead, it syncs directly from local read-only files exported by companion extractors you already trust (<strong>Raid Toolkit</strong>, <strong>RSL Helper</strong>, <strong>RSLTools</strong>, or <strong>HellHades Tier-List CSV</strong>), plus the full Progression Profile &amp; 60-Second Check-In below.
-      </div>
-    </div>
-
     <div class="card" style="margin-bottom:16px;">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Live MCP Auto-Sync Bridges (Zero 60-Second Check-In!)</h2>
-          <p class="card-subtitle">Reads official local read-only MCP endpoints — RSLTools auto-syncs every 60s; Gestal Headless pulls Shards, Mercy, Roster &amp; Relics without launching its heavy UI.</p>
+          <h2 class="card-title">Direct Raid Live Sync (100% Standalone &amp; Read-Only)</h2>
+          <p class="card-subtitle">Reads your live Raid: Shadow Legends session directly — Energy, Silver, Gems, Shards, Potions, Brews, Chickens, Skill Tomes, Keys, Quests, Boss Damage, Artifacts, Relics &amp; Roster with zero third-party tools required.</p>
         </div>
         <div class="flex-row">
-          <button class="btn btn-primary" id="btn-sync-mcp-all">Sync All Live (RSLTools + Gestal)</button>
-          <button class="btn" id="btn-sync-mcp-rsl">Sync RSLTools Only</button>
-          <button class="btn" id="btn-sync-mcp-gestal">Sync Gestal Headless</button>
+          <span class="badge ${mcpStatus.direct_raid_configured ? "pass" : "muted"}">${mcpStatus.direct_raid_configured ? "DIRECT SYNC READY ✓" : "STANDBY"}</span>
+          <button class="btn btn-primary" id="btn-sync-mcp-all">Sync Raid Now</button>
         </div>
       </div>
-      <div class="grid-2">
-        <div class="gate-row">
-          <div>
-            <strong>RSLTools HTTP MCP (Live Daily Engine)</strong>
-            <div class="muted-text">Energy, Silver, Gems, DT/CB/Hydra/Chimera Keys, Live Quests &amp; Active Events</div>
-          </div>
-          <span class="badge ${mcpStatus.rsltools_configured ? "pass" : "muted"}">${mcpStatus.rsltools_configured ? "CONNECTED" : "UNCONFIGURED"}</span>
-        </div>
-        <div class="gate-row">
-          <div>
-            <strong>Gestal Headless MCP (No Heavy UI)</strong>
-            <div class="muted-text">Shards Owned, All Mercy Counters, Full Lvl 50–60 Roster, Bloodshield &amp; Relics</div>
-          </div>
-          <span class="badge ${mcpStatus.gestal_configured ? "pass" : "muted"}">${mcpStatus.gestal_configured ? "READY" : "NOT FOUND"}</span>
-        </div>
-      </div>
+      ${mcpStatus.last_sync_note ? `<div class="muted-text" style="font-size:12px;"><strong>Latest Status:</strong> ${esc(mcpStatus.last_sync_note)}</div>` : ""}
     </div>
 
     ${desktopState.desktop_app ? `
@@ -4127,59 +4092,12 @@ function renderSyncHub(plan) {
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Local Companion Sync (Raid Toolkit / RSL Helper / RSLTools)</h2>
-              <p class="card-subtitle">Reads local JSON/CSV export files directly from disk via local server</p>
-            </div>
-            <button class="btn btn-sm" id="btn-scan-local">Scan Local Exports</button>
-          </div>
-
-          <div class="flex-row" style="margin-bottom:10px;">
-            <input type="text" id="inp-rsl-folder" style="flex:1;" placeholder="Optional RSL Helper / RSLTools export folder path (e.g. C:\RSLHelper\Export)" value="${esc(syncPaths.rsl_export_dir || "")}" />
-            <button class="btn btn-sm" id="btn-list-folder">Browse Folder</button>
-          </div>
-
-          ${detectedSources ? `
-            <div style="margin-bottom:10px;">
-              ${detectedSources.map(s => `
-                <div class="gate-row">
-                  <div>
-                    <strong>${esc(s.label)}</strong>
-                    <div class="muted-text mono">${esc(s.path)}</div>
-                  </div>
-                  <span class="badge ${s.found ? "pass" : "muted"}">${s.found ? `${s.files.length} files` : "Not found"}</span>
-                </div>
-                ${(s.files || []).map(f => `
-                  <div class="flex-between" style="padding:5px 8px;font-size:12px;">
-                    <span class="mono">${esc(f.name)} (${f.size_kb} KB)</span>
-                    <button class="btn btn-sm" data-import-local-file="${esc(f.full_path)}">Import</button>
-                  </div>
-                `).join("")}
-              `).join("")}
-            </div>
-          ` : `<div class="muted-text" style="margin-bottom:10px;">Click <strong>Scan Local Exports</strong> to detect Raid Toolkit JSON dumps or enter your RSL Helper/RSLTools CSV export folder.</div>`}
-
-          ${folderFiles.length > 0 ? `
-            <div style="border-top:1px solid var(--border);padding-top:8px;">
-              <strong style="font-size:12px;">Files in Configured Folder:</strong>
-              ${folderFiles.map(f => `
-                <div class="flex-between" style="padding:5px 0;font-size:12px;">
-                  <span class="mono">${esc(f.name)} (${f.size_kb} KB)</span>
-                  <button class="btn btn-sm" data-import-local-file="${esc(f.full_path)}">Import File</button>
-                </div>
-              `).join("")}
-            </div>
-          ` : ""}
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">File &amp; Paste Importer (HellHades CSV / JSON / Events)</h2>
-              <p class="card-subtitle">Drop or paste HellHades Tier-List CSV, RSL Helper CSV, Raid Toolkit JSON, or Full DB Backup</p>
+              <h2 class="card-title">File &amp; Paste Importer (JSON Backup / HellHades CSV / Events)</h2>
+              <p class="card-subtitle">Drop or paste a Full DB Backup JSON, HellHades Champion CSV, or Calendar Events YAML/JSON</p>
             </div>
             <input type="file" id="inp-file-upload" accept=".csv,.json,.yaml,.yml,.txt" style="width:auto;" />
           </div>
-          <textarea class="code-area" id="txt-paste-import" style="min-height:110px;" placeholder="Paste HellHades Champion Extractor CSV/list (e.g. Name,Rarity,Affinity,Rank,Level) or Raid Toolkit/RSLTools JSON here..."></textarea>
+          <textarea class="code-area" id="txt-paste-import" style="min-height:110px;" placeholder="Paste HellHades Champion CSV (Name,Rarity,Affinity,Rank,Level) or Account JSON backup here..."></textarea>
           <div class="flex-between" style="margin-top:8px;">
             <div class="flex-row">
               <button class="btn btn-primary btn-sm" id="btn-import-roster-paste">Import as Roster CSV</button>
@@ -4187,7 +4105,7 @@ function renderSyncHub(plan) {
             </div>
             <div class="flex-row">
               <button class="btn btn-sm" id="btn-export-db">Export Full JSON Backup</button>
-              <button class="btn btn-sm btn-danger" id="btn-reset-seed">Reset Dec 2026 Seed</button>
+              <button class="btn btn-sm btn-danger" id="btn-reset-seed">Reset Sample Profile</button>
             </div>
           </div>
         </div>
@@ -4264,13 +4182,11 @@ function bindViewEvents(plan) {
     btnHudPollNow.addEventListener("click", () => runAutoSyncPoll(true));
   }
   const btnHudMcpAll = $("#btn-hud-mcp-all");
-  if (btnHudMcpAll) btnHudMcpAll.addEventListener("click", () => triggerLiveMcpSync("all", true));
-  const btnHudMcpRsl = $("#btn-hud-mcp-rsl");
-  if (btnHudMcpRsl) btnHudMcpRsl.addEventListener("click", () => triggerLiveMcpSync("rsltools", true));
+  if (btnHudMcpAll) btnHudMcpAll.addEventListener("click", () => triggerLiveMcpSync("direct", true));
   const btnHudMcpQuick = $("#btn-hud-mcp-quick");
-  if (btnHudMcpQuick) btnHudMcpQuick.addEventListener("click", () => triggerLiveMcpSync("all", true));
+  if (btnHudMcpQuick) btnHudMcpQuick.addEventListener("click", () => triggerLiveMcpSync("direct", true));
   const btnBorgothSync = $("#btn-borgoth-sync-now");
-  if (btnBorgothSync) btnBorgothSync.addEventListener("click", () => triggerLiveMcpSync("all", true));
+  if (btnBorgothSync) btnBorgothSync.addEventListener("click", () => triggerLiveMcpSync("direct", true));
 
   // Near-Cap Energy Alert Toggle & Test Ping
   document.querySelectorAll("[data-toggle-cap-alert]").forEach(btn => {
@@ -4344,11 +4260,7 @@ function bindViewEvents(plan) {
   const btnSaveBankBottom = $("#btn-save-bank-bottom");
   if (btnSaveBankBottom) btnSaveBankBottom.addEventListener("click", saveBankAll);
   const btnSyncAll = $("#btn-sync-mcp-all");
-  if (btnSyncAll) btnSyncAll.addEventListener("click", () => triggerLiveMcpSync("all", true));
-  const btnSyncRsl = $("#btn-sync-mcp-rsl");
-  if (btnSyncRsl) btnSyncRsl.addEventListener("click", () => triggerLiveMcpSync("rsltools", true));
-  const btnSyncGestal = $("#btn-sync-mcp-gestal");
-  if (btnSyncGestal) btnSyncGestal.addEventListener("click", () => triggerLiveMcpSync("gestal", true));
+  if (btnSyncAll) btnSyncAll.addEventListener("click", () => triggerLiveMcpSync("direct", true));
   document.querySelectorAll("[data-hud-sub]").forEach(btn => {
     btn.addEventListener("click", () => { hudSubTab = btn.dataset.hudSub; render(); });
   });
@@ -4795,7 +4707,7 @@ function bindViewEvents(plan) {
         dt_normal_complete: (store.db.account_snapshot.dt_norm_floor || 0) >= 120,
         is_recurring_faucet: true,
         rotations_per_year: 4,
-        gates: { gate1_zero_cost_exhausted: false, gestal_snapshot_saved: false, hh_solo_checked: false, bloodshield_relics_checked: false },
+        gates: { gate1_zero_cost_exhausted: false, gear_preset_saved: false, hh_solo_checked: false, bloodshield_relics_checked: false },
         selected_tier: "TIER_0",
         benchmarks: { spd: "Verify in HH Stages Tool", res: "Verify", acc: "Verify", ehp: "Verify" },
         notes: $("#new-blk-notes").value.trim()
@@ -5391,7 +5303,7 @@ async function ingestImportedContent(fileName, ext, text) {
         showToast(`Imported ${evs.length} calendar events from ${fileName}`);
         return;
       }
-      // Raid Toolkit / RSLTools / RSL Helper Account Dump JSON
+      // Local Account Dump JSON
       const { patch, importedChamps, summary } = parseAccountDumpJson(text);
       Object.assign(store.db.account_snapshot, patch);
       if (importedChamps.length > 0) mergeChampions(importedChamps);
@@ -5548,7 +5460,7 @@ async function init() {
     triggerLiveMcpSync("direct", false);
   }
 
-  // Auto-sync live MCP passively via auto-poll every 10s (no forced Gestal trigger on page load)
+  // Passive auto-poll every 10s for background live sync updates
   setInterval(updateTopClock, 1000);
   // Refresh live passive energy regen & automatic UTC daily/weekly rollovers every 30 seconds
   setInterval(async () => {
@@ -5560,18 +5472,18 @@ async function init() {
     render();
   }, 30000);
 
-  // Background auto-sync watcher every 10 seconds for local Raid Toolkit / RSL Helper / RSLTools exports
+  // Background auto-sync watcher every 10 seconds
   runAutoSyncPoll(false);
   setInterval(() => runAutoSyncPoll(false), 10000);
 }
 
-async function triggerLiveMcpSync(source = "rsltools", announce = true) {
+async function triggerLiveMcpSync(source = "direct", announce = true) {
   if (store.mode !== "local_server" || mcpStatus.syncing) return;
   mcpStatus.syncing = true;
   const topBtn = $("#btn-sync-mcp-now");
   if (topBtn) { topBtn.disabled = true; topBtn.textContent = "Syncing..."; }
   render();
-  if (announce) showToast(mcpStatus.direct_raid_configured ? "Reading live Raid 12.x game memory..." : "Triggering full live sync...");
+  if (announce) showToast("Reading live Raid game state...");
   try {
     const res = await store.syncLiveMcp(source);
     if (res.ok) {
@@ -5583,10 +5495,10 @@ async function triggerLiveMcpSync(source = "rsltools", announce = true) {
       showToast(`Sync note: ${(res.errors || [res.error]).filter(Boolean).join(" | ")}`);
     }
   } catch (err) {
-    if (announce) showToast(`Live MCP error: ${err.message}`);
+    if (announce) showToast(`Live sync error: ${err.message}`);
   } finally {
     mcpStatus.syncing = false;
-    if (topBtn) { topBtn.disabled = false; topBtn.textContent = "Sync Now (All)"; }
+    if (topBtn) { topBtn.disabled = false; topBtn.textContent = "Sync Now"; }
     render();
   }
 }
