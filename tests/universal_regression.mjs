@@ -7,6 +7,7 @@ import {
   simulateWhatIfBuild,
   buildAutoFilledRoadmap
 } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/rulesEngine.js";
+import { CHIMERA_DIFFICULTIES } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/constants.js";
 
 function assert(cond, msg) {
   if (!cond) throw new Error("FAIL: " + msg);
@@ -105,9 +106,157 @@ assert(midPlan.tagAudit.missingCount === 1, `Tag Audit must flag exactly 1 zero-
 const autoRm = buildAutoFilledRoadmap(midPlan);
 assert(autoRm.nextSix.length >= 3 && autoRm.bookTargets.length >= 2, "Auto-Fill Roadmap generates Next 6* & Book ROI queue");
 
-print("ALL UNIVERSAL COLD-START & PER-CHAMPION REGRESSION TESTS PASSED!");
+// =========================================================================
+// TEST 3: Dec 29 QA Audit Sign-Off Regressions (P0-1..4, P1-1..7, P2-1..4)
+// =========================================================================
+const qaDb = {
+  meta: { profile_name: "ThanoryTheDad QA Audit", is_seed_data: false },
+  settings: { available_minutes: 90, fusion_floors: { silver_min_m: 25, gems_min: 1500, sr_min_pts: 3500 } },
+  account_snapshot: {
+    account_level: 59, energy_curr: 37, energy_cap: 129, silver_m: 6.09, gems: 1693,
+    shards_sacred: 0, shards_void: 1, shards_ancient: 9, shards_primal: 2, shards_mystery: 612,
+    books_epic: 1, books_leg: 0, tomes_synced_live: true,
+    dt_gold_keys_today: 10, dt_silver_keys_today: 0,
+    dt_norm_floor: 120, dt_hard_floor: 50,
+    // P1-2: Unconfigured stage20_dungeons (null / blank) must evaluate UNKNOWN, not 0/4 FAIL!
+    stage20_dungeons: { dragon: null, spider: null, fire_knight: null, ice_golem: null },
+    progression_profile: { cb_keys_per_day: "2-key UNM + 1-key NM", faction_wars_stars: null }
+  },
+  live_clan_progress: {
+    demon_lord: [
+      { difficulty: "Ultra-Nightmare", damage_m: 85.64, top_chest_m: 70.27, top_chest_hit: true },
+      { difficulty: "Nightmare", damage_m: 45.2, top_chest_m: 39.2, top_chest_hit: true }
+    ],
+    hydra: [{ difficulty: "Hard", damage_m: 23.76, top_chest_m: 20.4, top_chest_hit: true }],
+    chimera: [{ difficulty: "Normal", damage_m: 9.6, top_chest_m: 9.75, top_chest_hit: false }]
+  },
+  live_quests: {
+    daily_completed: 8, daily_total: 8,
+    advanced_completed: 11, advanced_total: 11,
+    pending_rewards: {}, remaining_rewards: {}
+  },
+  roster_champions: [
+    { champ_id: "1", name: "Kael", rarity: "Rare", role: "Attack", faction: "Dark Elves", affinity: "Magic", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 11, books_invested: 11, books_left: 0, cooldown_books_left: 0, kit_tags: ["aoe_nuke", "poison"] },
+    { champ_id: "2", name: "Thor Faehammer", rarity: "Legendary", role: "Attack", faction: "Barbarians", affinity: "Magic", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 10, books_invested: 6, books_left: 4, cooldown_books_left: 2, a2_cd_left: 1, a3_cd_left: 1, skill_cd_details: ["A2: 1 CD", "A3: 1 CD"], kit_tags: ["aoe_nuke", "dec_spd"] },
+    { champ_id: "3", name: "Geomancer", rarity: "Epic", role: "Attack", faction: "Dwarves", affinity: "Force", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 11, books_invested: 11, books_left: 0, cooldown_books_left: 0, kit_tags: ["hp_burn", "weaken", "tm_control"] },
+    { champ_id: "4", name: "Deacon Armstrong", rarity: "Epic", role: "Support", faction: "Sacred Order", affinity: "Spirit", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 13, books_invested: 13, books_left: 0, cooldown_books_left: 0, kit_tags: ["tm_boost", "aoe_dec_def", "leech"] },
+    { champ_id: "5", name: "Demytha", rarity: "Epic", role: "Support", faction: "Dwarves", affinity: "Void", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 10, books_invested: 5, books_left: 5, cooldown_books_left: 1, a3_cd_left: 1, skill_cd_details: ["A3: 1 CD"], kit_tags: ["block_damage", "buff_extend", "heal"] },
+    { champ_id: "6", name: "Warcaster", rarity: "Epic", role: "Support", faction: "Banner Lords", affinity: "Void", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 11, books_invested: 0, books_left: 11, cooldown_books_left: 3, a2_cd_left: 1, a3_cd_left: 2, skill_cd_details: ["A2: 1 CD", "A3: 2 CD"], kit_tags: ["block_damage", "block_buffs"] },
+    { champ_id: "7", name: "Dorothy Gale", rarity: "Legendary", role: "Support", faction: "Banner Lords", affinity: "Spirit", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 12, books_invested: 12, books_left: 0, cooldown_books_left: 0, kit_tags: ["revive", "heal", "shield"] },
+    { champ_id: "8", name: "Fayne", rarity: "Epic", role: "Attack", faction: "Skinwalkers", affinity: "Spirit", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 14, books_invested: 14, books_left: 0, cooldown_books_left: 0, kit_tags: ["poison", "dec_def", "weaken", "dec_atk"] },
+    { champ_id: "9", name: "Miscreated Monster", rarity: "Epic", role: "HP", faction: "Knight Revenant", affinity: "Magic", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 12, books_invested: 12, books_left: 0, cooldown_books_left: 0, kit_tags: ["shield", "ally_prot"] },
+    { champ_id: "10", name: "Pelops the Victor", rarity: "Legendary", role: "HP", faction: "High Elves", affinity: "Spirit", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 10, books_invested: 10, books_left: 0, cooldown_books_left: 0, kit_tags: ["provoke", "dec_atk"] },
+    { champ_id: "11", name: "Mavara the Web Diviner", rarity: "Legendary", role: "Support", faction: "Dark Elves", affinity: "Magic", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 12, books_invested: 12, books_left: 0, cooldown_books_left: 0, kit_tags: ["cleanse", "heal"] },
+    { champ_id: "12", name: "Fahrakin the Fat", rarity: "Epic", role: "Attack", faction: "Barbarians", affinity: "Spirit", rank: 6, level: 60, masteries_done: true, equipped_gear_count: 9, books_total: 12, books_invested: 12, books_left: 0, cooldown_books_left: 0, kit_tags: ["ally_atk", "hp_burn", "poison", "dec_def"] },
+    { champ_id: "13", name: "Valeria", rarity: "Legendary", role: "Attack", faction: "Sacred Order", affinity: "Force", rank: 6, level: 60, masteries_done: false, equipped_gear_count: 9, books_total: 10, books_invested: 0, books_left: 10, cooldown_books_left: 2, kit_tags: ["aoe_nuke"] },
+    { champ_id: "14", name: "Deephook Nagis", rarity: "Legendary", role: "Defense", faction: "Ogryn Tribes", affinity: "Void", rank: 6, level: 60, masteries_done: false, equipped_gear_count: 9, books_total: 10, books_invested: 0, books_left: 10, cooldown_books_left: 2, kit_tags: ["provoke"] },
+    { champ_id: "15", name: "Admiral Blacktusk", rarity: "Legendary", role: "Defense", faction: "Dwarves", affinity: "Spirit", rank: 6, level: 60, masteries_done: false, equipped_gear_count: 9, books_total: 10, books_invested: 0, books_left: 10, cooldown_books_left: 2, kit_tags: ["dec_atk"] }
+  ],
+  build_candidates: [
+    // P0-1 Target-scoped fixtures: self/single effects must NOT use team-wide tags!
+    { champ_id: "201", name: "Ripperfist", rarity: "Rare", role: "Attack", faction: "Ogryn Tribes", rank: 3, level: 1, equipped_gear_count: 0, books_total: 10, books_invested: 0, books_left: 10, cooldown_books_left: 1, kit_tags: ["self_cd_reset"] },
+    { champ_id: "202", name: "Fellhound", rarity: "Rare", role: "Defense", faction: "Demonspawn", rank: 3, level: 1, equipped_gear_count: 0, books_total: 10, books_invested: 0, books_left: 10, cooldown_books_left: 1, kit_tags: ["single_block_damage"] },
+    { champ_id: "203", name: "Dhukk the Pierced", rarity: "Epic", role: "Defense", faction: "Orcs", rank: 4, level: 1, equipped_gear_count: 0, books_total: 12, books_invested: 0, books_left: 12, cooldown_books_left: 2, kit_tags: ["aoe_dec_def", "dec_atk", "provoke", "self_unkillable"] },
+    { champ_id: "204", name: "Dirandil", rarity: "Epic", role: "Attack", faction: "High Elves", rank: 4, level: 1, equipped_gear_count: 0, books_total: 11, books_invested: 0, books_left: 11, cooldown_books_left: 2, kit_tags: ["self_veil"] },
+    { champ_id: "205", name: "Bushi", rarity: "Epic", role: "Attack", faction: "Shadowkin", rank: 4, level: 1, equipped_gear_count: 0, books_total: 11, books_invested: 0, books_left: 11, cooldown_books_left: 2, kit_tags: ["self_revive"] },
+    { champ_id: "206", name: "Rector Drath", rarity: "Epic", role: "Support", faction: "Knight Revenant", rank: 5, level: 50, equipped_gear_count: 8, books_total: 12, books_invested: 1, books_left: 11, cooldown_books_left: 3, kit_tags: ["revive", "veil", "heal", "dec_atk", "revive_tm_fill"] },
+    { champ_id: "207", name: "Stonebound Thisbe", rarity: "Epic", role: "Support", faction: "Dwarves", rank: 4, level: 40, equipped_gear_count: 0, books_total: 11, books_invested: 0, books_left: 11, cooldown_books_left: 2, kit_tags: ["block_buffs", "hex", "dec_atk"] },
+    { champ_id: "208", name: "Tagoar", rarity: "Epic", role: "Support", faction: "Orcs", rank: 5, level: 50, equipped_gear_count: 2, books_total: 11, books_invested: 0, books_left: 11, cooldown_books_left: 2, kit_tags: ["revive", "heal", "shield", "inc_spd"] },
+    { champ_id: "209", name: "Pain Keeper", rarity: "Rare", role: "HP", faction: "Dark Elves", rank: 3, level: 1, equipped_gear_count: 0, books_total: 14, books_invested: 0, books_left: 14, cooldown_books_left: 3, kit_tags: ["cd_reset", "heal"] },
+    { champ_id: "210", name: "Renegade", rarity: "Rare", role: "Support", faction: "Knight Revenant", rank: 3, level: 1, equipped_gear_count: 0, books_total: 10, books_invested: 0, books_left: 10, cooldown_books_left: 2, kit_tags: ["cd_reset"] },
+    { champ_id: "211", name: "Jizoh", rarity: "Epic", role: "Defense", faction: "Lizardmen", rank: 4, level: 40, equipped_gear_count: 0, books_total: 12, books_invested: 0, books_left: 12, cooldown_books_left: 1, kit_tags: ["shield", "provoke"] },
+    { champ_id: "212", name: "Mausoleum Mage", rarity: "Epic", role: "Support", faction: "Undead Hordes", rank: 4, level: 1, equipped_gear_count: 0, books_total: 10, books_invested: 0, books_left: 10, cooldown_books_left: 2, kit_tags: ["block_debuffs", "cleanse", "heal"] },
+    { champ_id: "213", name: "Magnarr", rarity: "Epic", role: "HP", faction: "Demonspawn", rank: 4, level: 1, equipped_gear_count: 0, books_total: 10, books_invested: 0, books_left: 10, cooldown_books_left: 2, kit_tags: ["aoe_nuke"] }
+  ],
+  calendar_events: [
+    { id: "cvc-146", name: "CvC Tournament (Personal Rewards)", category: "CVC_PR", start_utc: "2026-12-29T09:00:00Z", end_utc: "2026-12-31T09:00:00Z" }
+  ],
+  progression_blockers: []
+};
+
+const qaPlan = buildDailyPlan(qaDb, FIXED_NOW);
+
+// P0-1: Target-scoped self/single tags do NOT leak team roles
+const byQaName = (n) => qaPlan.tagAudit.rows.find(r => r.name === n);
+assert(!byQaName("Ripperfist").tags.includes("cd_reset"), "P0-1: Ripperfist must not have team cd_reset");
+assert(!byQaName("Fellhound").tags.includes("block_damage"), "P0-1: Fellhound must not have team block_damage");
+assert(!byQaName("Dhukk the Pierced").tags.includes("unkillable"), "P0-1: Dhukk must not have team unkillable");
+assert(!byQaName("Dirandil").tags.includes("veil"), "P0-1: Dirandil must not have team veil");
+assert(!byQaName("Bushi").tags.includes("revive"), "P0-1: Bushi must not have team revive");
+assert(!byQaName("Rector Drath").tags.includes("tm_boost"), "P0-1: Rector Drath must not have team tm_boost");
+assert(byQaName("Mausoleum Mage").tags.includes("block_debuffs"), "P0-1: Mausoleum Mage carries block_debuffs");
+assert(byQaName("Magnarr").tags.includes("aoe_nuke"), "P0-1: Magnarr carries aoe_nuke");
+
+// P0-2: Owned 6* Demytha + Warcaster suppresses block_dmg build gap; Rares don't beat Thisbe/Tagoar
+assert(!qaPlan.buildPriorities.accountGaps.some(g => g.id === "block_dmg"), "P0-2: Owned 6* Block Damage core must suppress block_dmg build gap");
+const qaThisbe = qaPlan.buildPriorities.candidates.find(c => c.name === "Stonebound Thisbe");
+const qaPainKeeper = qaPlan.buildPriorities.candidates.find(c => c.name === "Pain Keeper");
+const qaRipperfist = qaPlan.buildPriorities.candidates.find(c => c.name === "Ripperfist");
+assert(qaThisbe.score > qaPainKeeper.score, `P0-2: Thisbe (${qaThisbe.score}) must beat 3* Pain Keeper (${qaPainKeeper.score}) when Block Damage core is owned`);
+assert(qaThisbe.score > qaRipperfist.score, `P0-2: Thisbe (${qaThisbe.score}) must beat Ripperfist (${qaRipperfist.score})`);
+
+// P0-3: Doom Tower Faction & Type Secret Rooms match Kael/Thor/Geomancer/Deacon
+const normRooms = qaPlan.doomTower.normalRooms;
+const hardRooms = qaPlan.doomTower.hardRooms;
+const srAttack = normRooms.find(r => r.filter?.type === "attack");
+const srDwarves = normRooms.find(r => r.filter?.faction === "Dwarves");
+const srSacredOrder = normRooms.find(r => r.filter?.faction === "Sacred Order");
+const srDarkElves = hardRooms.find(r => r.filter?.faction === "Dark Elves");
+const srNames = (r) => (r?.eligibility?.champions || []).map(c => c.name);
+assert(srAttack && srNames(srAttack).includes("Kael") && srNames(srAttack).includes("Thor Faehammer") && srNames(srAttack).includes("Geomancer"), "P0-3: Attack Secret Room must match Kael, Thor, and Geomancer");
+assert(srDwarves && srNames(srDwarves).includes("Geomancer") && srNames(srDwarves).includes("Demytha"), "P0-3: Dwarves Secret Room must match Geomancer & Demytha");
+assert(srSacredOrder && srNames(srSacredOrder).includes("Deacon Armstrong"), "P0-3: Sacred Order Secret Room must match Deacon Armstrong");
+assert(srDarkElves && srNames(srDarkElves).includes("Kael"), "P0-3: Dark Elves Secret Room must match Kael");
+
+// P0-4: Jizoh 4* must NOT trigger BOOK TO COOLDOWN NOW; Demytha pending pinned in Book ROI
+const jizohRoi = qaPlan.bookRoi.targets.find(t => t.name === "Jizoh");
+const demythaRoi = qaPlan.bookRoi.targets.find(t => t.name === "Demytha");
+assert(demythaRoi && qaPlan.bookRoi.targets[0].name === "Demytha", `P0-4: Pending Demytha must be pinned #1 in Book ROI, got ${qaPlan.bookRoi.targets[0]?.name}`);
+assert(!jizohRoi || !jizohRoi.action.includes("BOOK TO COOLDOWN NOW"), `P0-4: Unbuilt 4* Jizoh must never recommend BOOK TO COOLDOWN NOW, got ${jizohRoi?.action}`);
+
+// P1-1: Warcaster alone (block_buffs, 0 hex) must NOT satisfy Hydra Head of Mischief (6/6)
+const mischief = qaPlan.teamComposer.hydra.headAudit.find(h => h.id === "mischief");
+assert(mischief && !mischief.covered && mischief.partial === true, `P1-1: Warcaster alone must mark Mischief PARTIAL (missing hex), got covered=${mischief?.covered}, partial=${mischief?.partial}`);
+assert(qaPlan.teamComposer.hydra.headsCoveredCount < 6, `P1-1: Hydra must NOT claim 6/6 without Hex, got ${qaPlan.teamComposer.hydra.headsCoveredCount}/6`);
+
+// P1-2: Cold-start blank Stage 20 dungeons evaluate UNKNOWN, not 0/4 FAIL
+const s20Check = qaPlan.readiness.checks.find(c => c.id === "stage20");
+assert(s20Check && s20Check.unknown === true && s20Check.current === null, "P1-2: Blank stage20_dungeons must evaluate unknown=true, current=null (NOT 0/4 FAIL)");
+assert(qaPlan.journey.milestones.find(m => m.id === "dungeons_20" || m.label.includes("Stage 20"))?.unknown === true, "P1-2: Playbook Stage 20 milestone must be UNKNOWN");
+
+// P1-5: What-If Simulator projects UNM/Hydra/Chimera chest/key shifts
+const qaSim = simulateWhatIfBuild(qaDb, "Stonebound Thisbe", "Rector Drath", qaDb.account_snapshot, qaPlan.accountStage, qaPlan.liveDynamics);
+assert(qaSim.simA.hydraDelta >= 1, `P1-5/P1-1: Adding Stonebound Thisbe must flip Mischief from partial to covered (+1 head), got ${qaSim.simA.hydraDelta}`);
+assert(Boolean(qaSim.simA.unmKeyShift) && Boolean(qaSim.simA.hydraChestShift) && Boolean(qaSim.simA.chimeraChestShift), "P1-5: What-If must return projected UNM key shift, Hydra Clash tier & Chimera chest shift");
+
+// P1-6: Chimera Top Chest floors match constants (Normal 9.75M, Hard 20.5M, Brutal 36.0M)
+const chFloor = (id) => CHIMERA_DIFFICULTIES.find(d => d.id === id)?.topChestM;
+assert(chFloor("normal") === 9.75 && chFloor("hard") === 20.5 && chFloor("brutal") === 36.0, "P1-6: Chimera difficulty floors must be 9.75 / 20.5 / 36.0");
+
+// P1-7: Breadth Hydra Phase & Tag booster count (Rector Drath revive_tm_fill excluded)
+assert(qaPlan.rosterBreadth.ownsMithrala === false && qaPlan.rosterBreadth.hydraPhase.id === "pre_mithrala", "P1-7: Pre-Mithrala routing active when Mithrala not owned");
+const tagBoosters = qaPlan.rosterBreadth.tagRoles.find(r => r.label.includes("TM Boosters"));
+assert(tagBoosters && tagBoosters.count === 1, `P1-7: Only Deacon (team tm_boost) should count in Tag TM Boosters (not Rector revive_tm_fill), got ${tagBoosters?.count}`);
+
+// P2-1: 0 Left DT Silver Keys auto-checks and consumes 0m; Daily Reset alert does NOT nag when 8/8 & 11/11 done
+const dtSilverTask = (qaPlan.allTasks || qaPlan.selectedTasks || []).find(t => t.id === "t-dt-silver" || String(t.title || "").includes("Doom Tower Silver"));
+assert(dtSilverTask && dtSilverTask.completed === true && dtSilverTask.estMinutes === 0, `P2-1: 0 Left DT Silver Keys must auto-complete with 0m, got completed=${dtSilverTask?.completed}, est=${dtSilverTask?.estMinutes}`);
+assert(!qaPlan.criticalAlerts.some(a => a.title.includes("DAILY RESET") && String(a.detail || "").includes("Claim all Daily")), "P2-1: Must not nag to claim Daily/Advanced quests when 8/8 & 11/11 already completed");
+
+// P2-3: Active PR CvC copy reflects live state (does NOT say 'until Tuesday!')
+const cvcRec = (qaPlan.overlaps?.recommendations || []).find(r => r.type === "LIVE_PR_CVC" || String(r.title || "").includes("PR CvC") || String(r.title || "").includes("CvC"));
+assert(cvcRec && !String(cvcRec.detail || "").includes("until Tuesday"), `P2-3: Active PR CvC rec must use live CvC copy, got: ${cvcRec?.detail}`);
+
+// P2-4: Gate 1 COMPLETE when 15x 6* owned; strictly ONE gate marked ACTIVE FOCUS
+const g1 = qaPlan.teamComposer.gates.find(g => g.gate === 1);
+const activeGates = qaPlan.teamComposer.gates.filter(g => g.status === "ACTIVE FOCUS");
+assert(g1 && g1.done === true && g1.status === "COMPLETE ✓", `P2-4: Gate 1 must be COMPLETE ✓, got ${g1?.status}`);
+assert(activeGates.length === 1, `P2-4: Strictly 1 gate should be ACTIVE FOCUS, got ${activeGates.length}`);
+
+print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);
-print(`  Live Book ROI #1: ${midPlan.bookRoi.targets[0].name} (${midPlan.bookRoi.targets[0].cdLeft} CD left)`);
-print(`  What-If Verdict : ${sim.verdict}`);
+print(`  Live Book ROI #1: ${qaPlan.bookRoi.targets[0].name} (${qaPlan.bookRoi.targets[0].cdDisplay})`);
+print(`  Hydra Mischief  : covered=${mischief.covered}, partial=${mischief.partial} -> +Thisbe delta=+${qaSim.simA.hydraDelta}`);
+print(`  5-Gate Waterfall: Gate 1=${g1.status} | Active Focus=Gate ${activeGates[0].gate}`);
 print(`  True Speed Check: Base 102 + 255 disp + 19% Aura = ${tsAura.trueSpeed}`);

@@ -43,6 +43,10 @@ let capAlertEnabled = localStorage.getItem("raid_f2p_cap_alert_v1") !== "0";
 let capAlertFired = false;
 let rosterFilter = "all";
 let rosterSearch = "";
+let tagAuditSearch = "";
+let tagAuditFilter = "all";
+let lastRenderedTab = "";
+let lastRenderedHud = false;
 let teamComposerTab = "unm"; // "unm" | "hydra" | "chimera" | "whatif" | "bookroi" | "breadth" | "bonuses" | "tagaudit"
 let whatIfChampA = "";
 let whatIfChampB = "";
@@ -320,6 +324,23 @@ function render() {
   $("#playtime-value").textContent = `${plan.availMinutes}m`;
 
   const root = $("#app-root");
+  const sameView = (lastRenderedTab === activeTab && lastRenderedHud === hudMode);
+  const prevWinX = window.scrollX;
+  const prevWinY = window.scrollY;
+  const scrollMap = new Map();
+  const activeEl = document.activeElement;
+  const activeFocus = (sameView && activeEl && root.contains(activeEl) && activeEl.id && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT"))
+    ? { id: activeEl.id, start: activeEl.selectionStart ?? null, end: activeEl.selectionEnd ?? null }
+    : null;
+  if (sameView) {
+    root.querySelectorAll(".table-wrap").forEach((el, idx) => {
+      const key = el.dataset.scrollId || `tw-${idx}`;
+      if (el.scrollTop > 0 || el.scrollLeft > 0) {
+        scrollMap.set(key, { top: el.scrollTop, left: el.scrollLeft });
+      }
+    });
+  }
+
   if (hudMode) {
     root.innerHTML = renderSidekickHud(plan);
   } else if (activeTab === "dashboard") root.innerHTML = renderDashboard(plan);
@@ -332,6 +353,31 @@ function render() {
   else if (activeTab === "sync") root.innerHTML = renderSyncHub(plan);
 
   bindViewEvents(plan);
+  lastRenderedTab = activeTab;
+  lastRenderedHud = hudMode;
+
+  if (sameView) {
+    if (scrollMap.size > 0) {
+      root.querySelectorAll(".table-wrap").forEach((el, idx) => {
+        const key = el.dataset.scrollId || `tw-${idx}`;
+        const saved = scrollMap.get(key);
+        if (saved) {
+          el.scrollTop = saved.top;
+          el.scrollLeft = saved.left;
+        }
+      });
+    }
+    window.scrollTo(prevWinX, prevWinY);
+    if (activeFocus) {
+      const restored = document.getElementById(activeFocus.id);
+      if (restored) {
+        restored.focus({ preventScroll: true });
+        if (activeFocus.start !== null && typeof restored.setSelectionRange === "function") {
+          try { restored.setSelectionRange(activeFocus.start, activeFocus.end ?? activeFocus.start); } catch {}
+        }
+      }
+    }
+  }
 }
 
 // =========================================================================
@@ -3339,27 +3385,72 @@ function renderRoster(plan) {
       `;
     } else if (teamComposerTab === "tagaudit") {
       const ta = plan.tagAudit || { totalAudited: 0, withTags: 0, missingCount: 0, coveragePct: 0, rows: [] };
+      const q = tagAuditSearch.trim().toLowerCase();
+      const filteredRows = (ta.rows || []).filter(r => {
+        if (q && !r.name.toLowerCase().includes(q) && !r.role.toLowerCase().includes(q) && !(r.tags || []).some(t => t.toLowerCase().includes(q))) {
+          return false;
+        }
+        if (tagAuditFilter === "missing") return r.missingTags;
+        if (tagAuditFilter === "self_scoped") return (r.tags || []).some(t => /^(self_|single_|revive_tm_fill)/.test(t));
+        if (tagAuditFilter !== "all") return (r.tags || []).includes(tagAuditFilter);
+        return true;
+      });
       bodyHtml = `
         <div class="alert ${ta.missingCount === 0 ? "pass" : "warn"}" style="margin-bottom:10px;">
-          <div class="alert-title">Live Kit Tag Audit: ${ta.withTags}/${ta.totalAudited} Rare+ Champions Tagged (${ta.coveragePct}%)</div>
-          <div class="alert-body">${ta.missingCount === 0 ? "100% of synced Rare+ champions have verified live kit tags ✓" : `${ta.missingCount} champion(s) currently show 0 tags — click Sync Now (All) with Raid open to refresh with the latest Raid 12.0 ApplyStatusEffectParams extractor.`}</div>
+          <div class="alert-title">Live Kit Tag Audit Workbench: ${ta.withTags}/${ta.totalAudited} Rare+ Champions Tagged (${ta.coveragePct}%)</div>
+          <div class="alert-body">${ta.missingCount === 0 ? "100% of synced Rare+ champions have verified target-scoped live kit tags ✓" : `${ta.missingCount} champion(s) currently show 0 tags — click Sync Now (All) with Raid open to refresh with the latest Raid 12.0 target-scoped extractor.`}</div>
         </div>
-        <div class="table-wrap" style="max-height:340px;overflow-y:auto;">
+        <div class="flex-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+          <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+            <input type="text" id="inp-ta-search" placeholder="Search champion, role, or tag..." value="${esc(tagAuditSearch)}" style="width:230px;" />
+            <select id="sel-ta-filter" style="width:210px;">
+              <option value="all" ${tagAuditFilter === "all" ? "selected" : ""}>All Rare+ Champions (${ta.totalAudited})</option>
+              <option value="missing" ${tagAuditFilter === "missing" ? "selected" : ""}>0 Tags Only (${ta.missingCount})</option>
+              <option value="self_scoped" ${tagAuditFilter === "self_scoped" ? "selected" : ""}>Self / Single-Target Scoped Tags</option>
+              <option value="block_damage" ${tagAuditFilter === "block_damage" ? "selected" : ""}>Tag: block_damage (Team)</option>
+              <option value="unkillable" ${tagAuditFilter === "unkillable" ? "selected" : ""}>Tag: unkillable (Team)</option>
+              <option value="revive" ${tagAuditFilter === "revive" ? "selected" : ""}>Tag: revive (Ally)</option>
+              <option value="veil" ${tagAuditFilter === "veil" ? "selected" : ""}>Tag: veil (Team/Ally)</option>
+              <option value="heal" ${tagAuditFilter === "heal" ? "selected" : ""}>Tag: heal (Team/Ally)</option>
+              <option value="tm_boost" ${tagAuditFilter === "tm_boost" ? "selected" : ""}>Tag: tm_boost (Team)</option>
+              <option value="cd_reset" ${tagAuditFilter === "cd_reset" ? "selected" : ""}>Tag: cd_reset (Team)</option>
+              <option value="block_buffs" ${tagAuditFilter === "block_buffs" ? "selected" : ""}>Tag: block_buffs</option>
+              <option value="block_debuffs" ${tagAuditFilter === "block_debuffs" ? "selected" : ""}>Tag: block_debuffs</option>
+              <option value="hex" ${tagAuditFilter === "hex" ? "selected" : ""}>Tag: hex</option>
+              <option value="provoke" ${tagAuditFilter === "provoke" ? "selected" : ""}>Tag: provoke</option>
+              <option value="aoe_nuke" ${tagAuditFilter === "aoe_nuke" ? "selected" : ""}>Tag: aoe_nuke</option>
+            </select>
+          </div>
+          <span class="muted-text mono">Showing ${filteredRows.length} of ${ta.totalAudited} Rare+ champions (no truncation • scroll-safe across 10s syncs)</span>
+        </div>
+        <div class="table-wrap" data-scroll-id="tag-audit-table" style="max-height:460px;overflow-y:auto;">
           <table>
-            <thead><tr><th>Champion</th><th>Role</th><th>Gear</th><th>Extracted Live Kit Tags</th></tr></thead>
+            <thead><tr><th>Champion</th><th>Role</th><th>Gear</th><th>Extracted Target-Scoped Kit Tags &amp; Raw Skills</th></tr></thead>
             <tbody>
-              ${(ta.rows || []).slice(0, 60).map(r => `
+              ${filteredRows.map(r => `
                 <tr class="${r.missingTags ? "highlight-row" : ""}">
-                  <td><strong>${esc(r.name)}</strong> <span class="muted-text" style="font-size:11px;">(${esc(r.rarity)} ${r.rank}★)</span></td>
-                  <td style="font-size:11.5px;">${esc(r.role)}</td>
-                  <td class="num mono" style="font-size:11.5px;">${r.equippedGear}/9</td>
+                  <td><strong>${esc(r.name)}</strong> <span class="muted-text" style="font-size:11.5px;">(${esc(r.rarity)} ${r.rank}★)</span></td>
+                  <td style="font-size:12px;">${esc(r.role)}</td>
+                  <td class="num mono" style="font-size:12px;">${r.equippedGear}/9</td>
                   <td>
-                    ${r.tags.length > 0
-                      ? r.tags.map(t => `<span class="badge info" style="font-size:9.5px;margin:1px;">${esc(t)}</span>`).join("")
-                      : `<span class="badge warn" style="font-size:9.5px;">0 TAGS — RE-SYNC</span>`}
+                    <div>
+                      ${r.tags.length > 0
+                        ? r.tags.map(t => `<span class="badge ${/^(self_|single_|revive_tm_fill)/.test(t) ? "muted" : "info"}" style="font-size:10px;margin:1px;">${esc(t)}</span>`).join("")
+                        : `<span class="badge warn" style="font-size:10px;">0 TAGS — RE-SYNC</span>`}
+                    </div>
+                    ${(r.rawSkillEffects?.length || r.multipliers?.length) ? `
+                      <details style="margin-top:4px;font-size:11.5px;">
+                        <summary class="muted-text" style="cursor:pointer;">Inspect raw skills (${r.rawSkillEffects?.length || 0} effects${r.multipliers?.length ? ` • ${r.multipliers.length} mults` : ""})</summary>
+                        <div style="margin-top:4px;padding:6px 8px;background:var(--bg-root);border:1px solid var(--border);border-radius:4px;font-family:var(--font-mono);font-size:11px;line-height:1.45;">
+                          ${r.multipliers?.length ? `<div><strong>Mults:</strong> ${esc(r.multipliers.join(" | "))}</div>` : ""}
+                          ${r.rawSkillEffects?.length ? `<div><strong>Raw Effects:</strong> ${esc(r.rawSkillEffects.join(" • "))}</div>` : ""}
+                        </div>
+                      </details>
+                    ` : ""}
                   </td>
                 </tr>
               `).join("")}
+              ${filteredRows.length === 0 ? `<tr><td colspan="4" class="muted-text">No champions match your search/tag filter.</td></tr>` : ""}
             </tbody>
           </table>
         </div>
@@ -4760,6 +4851,21 @@ function bindViewEvents(plan) {
   bindTuneInput("#inp-ts-aura", "auraPct");
   bindTuneInput("#chk-ts-los", "los", true);
 
+  const inpTaSearch = $("#inp-ta-search");
+  if (inpTaSearch) {
+    inpTaSearch.addEventListener("input", () => {
+      tagAuditSearch = inpTaSearch.value;
+      render();
+    });
+  }
+  const selTaFilter = $("#sel-ta-filter");
+  if (selTaFilter) {
+    selTaFilter.addEventListener("change", () => {
+      tagAuditFilter = selTaFilter.value;
+      render();
+    });
+  }
+
   document.querySelectorAll("[data-roi-add-book]").forEach(btn => {
     btn.addEventListener("click", async () => {
       const champ = btn.dataset.roiAddBook;
@@ -5269,7 +5375,7 @@ async function init() {
     showToast("Weekend Triage Mode activated (20-minute budget)");
   });
 
-  $("#btn-quick-checkin").addEventListener("click", () => switchTab("sync"));
+  $("#btn-quick-checkin")?.addEventListener("click", () => switchTab("sync"));
 
   const btnSyncMcpTop = $("#btn-sync-mcp-now");
   if (btnSyncMcpTop) {

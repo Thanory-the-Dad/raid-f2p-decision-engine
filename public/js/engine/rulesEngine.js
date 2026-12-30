@@ -392,8 +392,15 @@ export function detectEventOverlaps(events, now) {
     });
   }
 
-  // 4. PR CvC upcoming hold
-  if (upcomingCvcPr.length > 0 && activeCvcPr.length === 0) {
+  // 4. PR CvC live vs upcoming hold
+  if (activeCvcPr.length > 0) {
+    recommendations.push({
+      type: "LIVE_PR_CVC",
+      severity: "pass",
+      title: `PR CvC LIVE NOW: ${activeCvcPr[0].name} (Ends in ${formatDuration(activeCvcPr[0].msLeft)})`,
+      detail: "Personal Rewards CvC is active! Check clan win probability (>=70%) first — if winning, deploy Legendary Tomes (3,000 pts), Epic Tomes (1,000 pts), Forge crafts, Great Hall & Spider 20 runs now; if losing, hold books for the next PR CvC."
+    });
+  } else if (upcomingCvcPr.length > 0) {
     recommendations.push({
       type: "HOLD_FOR_PR_CVC",
       severity: "warn",

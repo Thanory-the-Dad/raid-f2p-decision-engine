@@ -226,11 +226,12 @@ details.clean-drawer[open] > summary {
 }
 
 .brand-sub {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .topbar-controls {
@@ -270,11 +271,12 @@ details.clean-drawer[open] > summary {
 /* Navigation */
 .nav-tabs {
   display: flex;
-  gap: 6px;
-  padding: 10px 24px 0;
+  gap: 4px;
+  padding: 8px 20px 0;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .nav-tab {
@@ -282,7 +284,7 @@ details.clean-drawer[open] > summary {
   color: var(--text-secondary);
   border: none;
   border-bottom: 2px solid transparent;
-  padding: 10px 14px;
+  padding: 9px 13px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -805,7 +807,7 @@ body.hud-mode .container {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
   gap: 8px;
 }
@@ -863,9 +865,9 @@ body.hud-mode .container {
 
 .sr-elig-champs {
   margin-top: 4px;
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--text-secondary);
-  line-height: 1.35;
+  line-height: 1.38;
 }
 .sr-elig-champs strong {
   color: var(--text-primary);
@@ -884,6 +886,71 @@ body.hud-mode .container {
   font-family: var(--font-mono) !important;
   font-size: 12px !important;
   text-align: right;
+}
+
+/* =========================================================================
+   RESPONSIVE LINUX MINT MOBILE MIRROR MODE (< 768px)
+   ========================================================================= */
+@media (max-width: 768px) {
+  .topbar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .topbar-controls {
+    width: 100%;
+    gap: 6px;
+  }
+  .topbar-controls .btn-sm {
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+  .playtime-box input[type="range"] {
+    width: 72px;
+  }
+  #btn-popout-hud {
+    display: none;
+  }
+  .nav-tabs {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 60;
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-bottom: none;
+    border-top: 1px solid var(--border-strong);
+    background: rgba(18, 23, 34, 0.97);
+    backdrop-filter: blur(12px);
+    justify-content: space-between;
+    gap: 2px;
+  }
+  .nav-tab {
+    flex: 1 0 auto;
+    padding: 8px 8px;
+    font-size: 11.5px;
+    border-bottom: none;
+    border-top: 2px solid transparent;
+    border-radius: 6px;
+    text-align: center;
+  }
+  .nav-tab.active {
+    border-top-color: var(--accent-gold);
+    border-bottom-color: transparent;
+  }
+  .container {
+    padding: 12px 12px 76px;
+  }
+  .grid-2, .grid-3, .kpi-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .focus-hero {
+    padding: 14px;
+  }
+  .toast {
+    bottom: 66px;
+    right: 12px;
+    left: 12px;
+  }
 }
 
 
