@@ -8,6 +8,8 @@ import {
   POTION_TARGETS,
   DT_HARD_ROT1_MILESTONES,
   DT_SECRET_ROOMS,
+  DOOM_TOWER_BOSS_SPECS,
+  DOOM_TOWER_BOSS_SCHEDULE,
   BORGOTH_CHAMPS,
   REPEATABLE_CC_FUSIONS,
   MERCY_TABLE,
@@ -1004,6 +1006,7 @@ export function computeDoomTowerSummary(account, roster = []) {
   return {
     rotation: rot,
     rotationName: rotDef.name,
+    syncedLive: Boolean(account.dt_synced_live),
     normFloor,
     hardFloor,
     normComplete: normFloor >= 120,
@@ -1024,6 +1027,172 @@ export function computeDoomTowerSummary(account, roster = []) {
     normalFrags: Number(srState.normal_frags || 0),
     hardFragChamp: srState.hard_frag_champ || "Hard Secret Room Legendary",
     hardFrags: Number(srState.hard_frags || 0)
+  };
+}
+
+export function evaluateDoomTowerNextBosses(db, account, dt) {
+  const rot = Number(dt?.rotation || account?.dt_rotation || 1);
+  const schedule = DOOM_TOWER_BOSS_SCHEDULE[rot] || DOOM_TOWER_BOSS_SCHEDULE[1];
+  const normFloor = Number(dt?.normFloor ?? account?.dt_norm_floor ?? 0);
+  const hardFloor = Number(dt?.hardFloor ?? account?.dt_hard_floor ?? 0);
+  const ceilingActive = Boolean(dt?.ceilingActive);
+
+  // Deduplicated pool of built roster + vault candidates
+  const norm = (s) => String(s || "").trim().toLowerCase();
+  const poolMap = new Map();
+  for (const c of [...(db.roster_champions || []), ...(db.build_candidates || [])]) {
+    const k = norm(c.name);
+    if (!k) continue;
+    const prev = poolMap.get(k);
+    if (!prev || Number(c.rank || 0) > Number(prev.rank || 0) || (Number(c.rank || 0) === Number(prev.rank || 0) && Number(c.level || 0) > Number(prev.level || 0))) {
+      poolMap.set(k, c);
+    }
+  }
+  const pool = [...poolMap.values()];
+
+  const getTags = (c) => new Set([
+    ...(Array.isArray(c.kit_tags) ? c.kit_tags : []),
+    ...(Array.isArray(c.role_tags) ? c.role_tags : [])
+  ].map(t => String(t || "").toLowerCase()));
+
+  const memberFlags = (c, bossId) => {
+    const flags = [];
+    const rank = Number(c.rank || 0);
+    const cdLeft = Number(c.cooldown_books_left ?? 0);
+    const booksLeft = Number(c.books_left ?? 0);
+    const gear = Number(c.equipped_gear_count ?? 0);
+    if (rank < 6) flags.push({ label: `Needs 6★ (${rank}★)`, cls: "warn", kind: "rank" });
+    if (rank >= 6 && !c.masteries_done) flags.push({ label: "Needs Mino 15", cls: "info", kind: "mino" });
+    if (cdLeft > 0) flags.push({ label: `Needs Books (${cdLeft} CD)`, cls: "gold", kind: "books" });
+    else if (booksLeft > 0 && rank >= 5 && Number(c.books_total || 0) > 0 && Number(c.booked_pct || 0) < 50) {
+      flags.push({ label: `Needs Books (${booksLeft})`, cls: "gold", kind: "books" });
+    }
+    if (gear > 0 && gear < 6) flags.push({ label: `Needs Gear (${gear}/9)`, cls: "muted", kind: "gear" });
+    else if (gear === 0 && c.in_vault) flags.push({ label: "Needs Gear (Vault)", cls: "muted", kind: "gear" });
+    if (bossId === "scarab_king" && c.has_bloodshield) flags.push({ label: "Bloodshield ✓", cls: "pass", kind: "bloodshield" });
+    if (flags.filter(f => f.kind !== "bloodshield").length === 0) flags.push({ label: "READY ✓", cls: "pass", kind: "ready" });
+    return flags;
+  };
+
+  const buildTeamsForBoss = (bossSpec) => {
+    const pickLineup = (preferBuiltWeight, softExclude = new Set(), softPenalty = 0) => {
+      const chosen = [];
+      const used = new Set();
+      for (const slot of bossSpec.slots || []) {
+        let best = null;
+        let bestScore = -1e9;
+        for (const c of pool) {
+          const k = norm(c.name);
+          if (used.has(k)) continue;
+          const tg = getTags(c);
+          const rank = Number(c.rank || 0);
+          const role = String(c.role || "").toLowerCase();
+          const meta = CHAMPION_META_BOOSTS[k]?.boost || 0;
+          const knownBorg = bossSpec.id === "scarab_king" ? BORGOTH_CHAMPS[k] : null;
+
+          let s = (rank >= 6 ? preferBuiltWeight : rank === 5 ? Math.round(preferBuiltWeight * 0.45) : 4);
+          if (c.masteries_done) s += 7;
+          if (Number(c.equipped_gear_count || 0) >= 6) s += 6;
+          if (Number(c.awakening || 0) > 0) s += Math.min(8, Number(c.awakening) * 2);
+          s += Math.round(meta * 0.35);
+
+          let matched = 0;
+          for (const t of (slot.tags || [])) {
+            if (tg.has(t)) { s += 20; matched++; }
+          }
+          if (slot.borgothRole && knownBorg && knownBorg.roles.includes(slot.borgothRole)) {
+            s += 28;
+            matched++;
+          }
+          if (bossSpec.id === "scarab_king" && c.has_bloodshield) s += 16;
+          if (slot.dpsOnly && (role === "attack" || tg.has("hp_burn") || tg.has("poison") || tg.has("enemy_max_hp") || tg.has("aoe_nuke"))) s += 8;
+          if (matched === 0) s -= 16;
+          if (softExclude.has(k)) s -= softPenalty;
+
+          if (s > bestScore) { bestScore = s; best = c; }
+        }
+        if (best) {
+          used.add(norm(best.name));
+          chosen.push({
+            name: best.name,
+            rarity: best.rarity || "Epic",
+            affinity: best.affinity || "",
+            rank: Number(best.rank || 0),
+            level: Number(best.level || 0),
+            inVault: Boolean(best.in_vault),
+            roleLabel: slot.role,
+            flags: memberFlags(best, bossSpec.id)
+          });
+        }
+      }
+      const needsRank = chosen.filter(m => m.flags.some(f => f.kind === "rank")).length;
+      const needsMino = chosen.filter(m => m.flags.some(f => f.kind === "mino")).length;
+      const needsBooks = chosen.filter(m => m.flags.some(f => f.kind === "books")).length;
+      const readyCount = chosen.filter(m => m.flags.some(f => f.kind === "ready")).length;
+      return {
+        members: chosen,
+        readyCount,
+        needsRank,
+        needsMino,
+        needsBooks,
+        verdict: readyCount === chosen.length && chosen.length > 0
+          ? "ALL READY ✓"
+          : [
+              needsRank ? `${needsRank} need 6★` : "",
+              needsBooks ? `${needsBooks} need Books` : "",
+              needsMino ? `${needsMino} need Mino 15` : ""
+            ].filter(Boolean).join(" • ") || "Gear/Tune Check"
+      };
+    };
+
+    const t1 = pickLineup(26);
+    const t1Set = new Set(t1.members.map(m => norm(m.name)));
+    const t2 = pickLineup(12, t1Set, 18);
+    return [
+      { id: `${bossSpec.id}-1`, title: "Team #1: Best Built Core", subtitle: "Prioritizes your ready 6★ mastered champions that counter this boss's mechanic.", ...t1 },
+      { id: `${bossSpec.id}-2`, title: "Team #2: Specialist / Vault Upgrade Option", subtitle: "Highlights strong counter picks (including 5★/4★ vault options) if Team #1 hits a wall.", ...t2 }
+    ];
+  };
+
+  // Next uncleared boss floor (every 10th floor: F10..F120)
+  const nextNormFloor = normFloor >= 120 ? null : Math.min(120, Math.floor(normFloor / 10) * 10 + 10);
+  // If ceiling is marked on a boss floor (e.g. F50), treat that floor itself as the current Hard Boss wall
+  const nextHardFloor = hardFloor >= 120
+    ? null
+    : (ceilingActive && hardFloor > 0 && hardFloor % 10 === 0)
+      ? hardFloor
+      : Math.min(120, Math.floor(hardFloor / 10) * 10 + 10);
+
+  // Cache teams per bossId so repeated bosses (e.g., F30/F50/F100 Scarab) compute once
+  const teamCache = new Map();
+  const getBossBundle = (floor, bossId) => {
+    const spec = DOOM_TOWER_BOSS_SPECS[bossId] || DOOM_TOWER_BOSS_SPECS.scarab_king;
+    if (!teamCache.has(spec.id)) teamCache.set(spec.id, buildTeamsForBoss(spec));
+    return {
+      floor,
+      bossId: spec.id,
+      boss: spec,
+      teams: teamCache.get(spec.id),
+      clearedNormal: normFloor >= floor,
+      clearedHard: hardFloor >= floor && !(ceilingActive && floor === hardFloor),
+      isNextNormal: floor === nextNormFloor,
+      isNextHard: floor === nextHardFloor
+    };
+  };
+
+  const fullSchedule = schedule.map(s => getBossBundle(s.floor, s.bossId));
+  const nextNormal = nextNormFloor ? fullSchedule.find(b => b.floor === nextNormFloor) || null : null;
+  const nextHard = nextHardFloor ? fullSchedule.find(b => b.floor === nextHardFloor) || null : null;
+
+  return {
+    rotation: rot,
+    rotationName: dt?.rotationName || `Rotation ${rot}`,
+    syncedLive: Boolean(account?.dt_synced_live),
+    normFloor,
+    hardFloor,
+    nextNormal,
+    nextHard,
+    schedule: fullSchedule
   };
 }
 
@@ -4123,6 +4292,7 @@ export function buildDailyPlan(db, nowInput = null) {
   const liveDynamics = evaluateLiveBossAndQuestDynamics(db, account, energy, utc, liveCbKeys, unlocked);
   const teamComposer = evaluateMasterGatesAndBestTeams(db, account, accountStage, liveDynamics);
   const activityTop3 = evaluateActivityTop3Teams(db, account, teamComposer);
+  const dtBossSuggestions = evaluateDoomTowerNextBosses(db, account, doomTower);
   const buildPriorities = evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower, teamComposer);
   const bookRoi = evaluateLiveBookRoi(db, account, buildPriorities, teamComposer);
   const rosterBreadth = evaluateRosterBreadth(db, teamComposer);
@@ -4771,6 +4941,7 @@ export function buildDailyPlan(db, nowInput = null) {
     energy,
     liveCbKeys,
     doomTower,
+    dtBossSuggestions,
     blockerReports,
     borgothPlan,
     speedGuard,

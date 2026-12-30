@@ -395,6 +395,176 @@ export const DT_SECRET_ROOMS = {
   }
 };
 
+// All 8 Doom Tower Boss mechanics & roster team-builder blueprints
+export const DOOM_TOWER_BOSS_SPECS = {
+  magma_dragon: {
+    id: "magma_dragon",
+    name: "Kuldath the Magma Dragon",
+    shortName: "Magma Dragon",
+    mechanic: "Massive AoE damage + Hex/Burn threat; immune to Stun/Freeze/Sleep/TM drop — MUST be controlled with Provoke!",
+    keyCounter: "Provoke lock (100% uptime) + Decrease ATK + HP Burn / Poison / Hex DPS + Cleanse/Heal.",
+    avoid: "Turn Meter drop champions (immune) and squishy glass cannons without Decrease ATK.",
+    slots: [
+      { role: "Provoke Lock Tank", tags: ["provoke", "ally_prot", "shield"] },
+      { role: "Decrease ATK + Debuffer", tags: ["dec_atk", "dec_def", "weaken"] },
+      { role: "Primary Boss DPS (Burn/Poison)", tags: ["hp_burn", "poison", "enemy_max_hp", "aoe_nuke"], dpsOnly: true },
+      { role: "Cleanse / Block Debuffs / Heal", tags: ["cleanse", "block_debuffs", "heal"] },
+      { role: "Revive / Sustain / Secondary DPS", tags: ["revive", "heal", "leech", "hp_burn"] }
+    ]
+  },
+  nether_spider: {
+    id: "nether_spider",
+    name: "Agreth the Nether Spider",
+    shortName: "Nether Spider",
+    mechanic: "Spiderlings counterattack EVERY AoE hit and heal Agreth + flood your team with Poisons.",
+    keyCounter: "Fast AoE Cleanse + Heal + HP Burn / Single-Target nukes (or AoE one-shot/Freeze spiderlings + Heal Reduction).",
+    avoid: "Weak multi-hit AoEs that fail to kill spiderlings — they trigger non-stop counterattack heals!",
+    slots: [
+      { role: "AoE Cleanser (Critical!)", tags: ["cleanse", "block_debuffs", "heal"] },
+      { role: "Secondary Cleanse / Revive / Heal", tags: ["revive", "heal", "cleanse", "veil"] },
+      { role: "HP Burn Carry (Safe AoE Burn)", tags: ["hp_burn", "weaken", "enemy_max_hp"], dpsOnly: true },
+      { role: "Single-Target / Max HP Boss DPS", tags: ["enemy_max_hp", "poison", "dec_def"], dpsOnly: true },
+      { role: "Sustain / Shield / Heal Reduction", tags: ["shield", "ally_prot", "heal", "block_buffs"] }
+    ]
+  },
+  scarab_king: {
+    id: "scarab_king",
+    name: "Borgoth the Scarab King",
+    shortName: "Scarab King (Borgoth)",
+    mechanic: "90% direct-damage reduction until Shield/MAX HP is destroyed; counterattacks & Provokes anyone attacking WITHOUT a Shield!",
+    keyCounter: "100% Shield uptime (AoE Shielder + Buff Extender or Bloodshield rings) + Destroy MAX HP / Poisons / HP Burn + TM Drop.",
+    avoid: "Fast champs outrunning your Shielder without Bloodshield rings — they trigger infinite counter-provokes!",
+    slots: [
+      { role: "AoE Shielder (Core!)", tags: ["shield", "ally_prot"], borgothRole: "shielder" },
+      { role: "Buff Extender / Sustain", tags: ["buff_extend", "heal", "cleanse", "block_damage"], borgothRole: "buff_extender" },
+      { role: "DR Bypass (Poison / HP Burn)", tags: ["hp_burn", "poison"], dpsOnly: true, borgothRole: "dr_bypass" },
+      { role: "TM Control / Destroy MAX HP", tags: ["tm_drop", "dec_spd", "enemy_max_hp", "tm_boost"], borgothRole: "tm_control" },
+      { role: "High-RES Reviver / Sustain Anchor", tags: ["revive", "veil", "heal", "cleanse"], borgothRole: "sustain" }
+    ]
+  },
+  frost_spider: {
+    id: "frost_spider",
+    name: "Sorath the Frost Spider",
+    shortName: "Frost Spider (Sorath)",
+    mechanic: "Revives endlessly UNLESS killed while under HP Burn or by a Block Revive hit; high RES without HP Burn active.",
+    keyCounter: "Reliable HP Burn (required!) + Cleanse/Block Debuffs for Freeze + Revive/Sustain.",
+    avoid: "Bringing zero HP Burn or Block Revive — Sorath will revive forever at 50% HP.",
+    slots: [
+      { role: "HP Burn Specialist (Mandatory!)", tags: ["hp_burn"], dpsOnly: true },
+      { role: "Backup HP Burn / Debuffer", tags: ["hp_burn", "dec_def", "weaken", "dec_atk"] },
+      { role: "Cleanse / Block Debuffs (Freeze)", tags: ["cleanse", "block_debuffs", "heal"] },
+      { role: "Reviver / Sustain Support", tags: ["revive", "veil", "heal", "shield"] },
+      { role: "Wave Control / Secondary DPS", tags: ["aoe_nuke", "poison", "stun", "enemy_max_hp"] }
+    ]
+  },
+  celestial_griffin: {
+    id: "celestial_griffin",
+    name: "Grythion the Celestial Griffin",
+    shortName: "Celestial Griffin",
+    mechanic: "Strips all buffs every few turns, transfers debuffs back onto your team, and punishes TM boosts/drops.",
+    keyCounter: "Raw Tanky DPS + Passive/Active Healers + Decrease ATK/DEF timed AFTER strip (avoid spamming buffs before strip!).",
+    avoid: "Turn Meter manipulation (triggers boss counter-scaling) and buff-heavy glass cannons.",
+    slots: [
+      { role: "Tanky Boss DPS #1", tags: ["enemy_max_hp", "hp_burn", "aoe_nuke", "dec_def"], dpsOnly: true },
+      { role: "Tanky Boss DPS #2 / Poison", tags: ["poison", "weaken", "aoe_nuke", "hp_burn"], dpsOnly: true },
+      { role: "Decrease ATK / Sustain Tank", tags: ["dec_atk", "ally_prot", "leech", "heal"] },
+      { role: "Cleanse / Pure Healer", tags: ["cleanse", "heal", "veil"] },
+      { role: "Reviver / Anchor", tags: ["revive", "heal", "shield"] }
+    ]
+  },
+  eternal_dragon: {
+    id: "eternal_dragon",
+    name: "Iragoth the Eternal Dragon",
+    shortName: "Eternal Dragon",
+    mechanic: "Puts ALL skills on max cooldown and strips buffs; spawns Eternal Priest that boosts boss if left unchecked.",
+    keyCounter: "Strong A1 DPS/Healers + High RES Cleanser/Reviver + Block Active Skills / Decrease ATK + Kill Priest fast.",
+    avoid: "Champions who rely exclusively on long-cooldown A2/A3 skills with zero RES.",
+    slots: [
+      { role: "Strong A1 DPS / Burn Carry", tags: ["hp_burn", "poison", "aoe_nuke"], dpsOnly: true },
+      { role: "Secondary DPS / Dec DEF", tags: ["dec_def", "weaken", "enemy_max_hp", "aoe_nuke"], dpsOnly: true },
+      { role: "Decrease ATK / Block Skills", tags: ["dec_atk", "block_buffs", "provoke"] },
+      { role: "High-RES Cleanser / Healer", tags: ["cleanse", "heal", "block_debuffs"] },
+      { role: "High-RES Reviver / Sustain", tags: ["revive", "veil", "heal", "shield"] }
+    ]
+  },
+  bommal: {
+    id: "bommal",
+    name: "Bommal the Dreadhorn",
+    shortName: "Bommal the Dreadhorn",
+    mechanic: "Spawns Dreadbombs on TM drops & buff strips; Freeze cuts Dreadbomb damage in half! High RES or Solo Regen counters.",
+    keyCounter: "Freeze / Decrease ACC / High-RES Healers & Revivers (or Burangiri/Lady Annabelle/Samar solo) + zero TM drops.",
+    avoid: "Turn Meter drop champions (spawns extra Dreadbombs!) and removing Bommal's buffs carelessly.",
+    slots: [
+      { role: "Reviver / Heavy Healer #1", tags: ["revive", "heal", "veil"] },
+      { role: "Block Damage / Sustain Anchor", tags: ["block_damage", "unkillable", "heal", "cleanse"] },
+      { role: "Ally Protect / Shield / Freeze", tags: ["ally_prot", "shield", "freeze", "dec_atk"] },
+      { role: "Passive / Burn Boss DPS", tags: ["hp_burn", "poison", "weaken"], dpsOnly: true },
+      { role: "Cleanse / Backup Heal / DPS", tags: ["cleanse", "heal", "revive", "enemy_max_hp"] }
+    ]
+  },
+  dark_fae: {
+    id: "dark_fae",
+    name: "Astranyx the Dark Fae",
+    shortName: "Dark Fae (Astranyx)",
+    mechanic: "Clones your ENTIRE team at start of Boss wave — treat it like an Arena speed nuke into boss Turn Meter lock!",
+    keyCounter: "Fast Speed Lead + TM Boost → AoE Dec DEF → AoE Nuke (wipe all 5 clones Turn 1!) → TM Lock Boss (Alure/Armiger/Deacon).",
+    avoid: "Unkillable/Stoneskin tanks or super-tanky revivers that your own nuker can't one-shot as clones!",
+    slots: [
+      { role: "Fast Speed Lead / TM Booster", tags: ["tm_boost", "inc_spd", "dec_spd"] },
+      { role: "AoE Decrease DEF / Control", tags: ["aoe_dec_def", "dec_def", "stun", "fear"] },
+      { role: "Primary AoE Clone-Wipe Nuker", tags: ["aoe_nuke"], dpsOnly: true },
+      { role: "Boss Turn Meter Lock (Alure/Armiger)", tags: ["tm_drop", "dec_spd", "enemy_max_hp"] },
+      { role: "Secondary Nuke / TM Drop", tags: ["tm_drop", "aoe_nuke", "weaken", "enemy_max_hp"], dpsOnly: true }
+    ]
+  }
+};
+
+// Exact Boss schedule by Rotation (1, 2, 3) across Floors 10–120
+export const DOOM_TOWER_BOSS_SCHEDULE = {
+  1: [
+    { floor: 10,  bossId: "magma_dragon" },
+    { floor: 20,  bossId: "nether_spider" },
+    { floor: 30,  bossId: "scarab_king" },
+    { floor: 40,  bossId: "frost_spider" },
+    { floor: 50,  bossId: "scarab_king" },
+    { floor: 60,  bossId: "nether_spider" },
+    { floor: 70,  bossId: "frost_spider" },
+    { floor: 80,  bossId: "magma_dragon" },
+    { floor: 90,  bossId: "nether_spider" },
+    { floor: 100, bossId: "scarab_king" },
+    { floor: 110, bossId: "magma_dragon" },
+    { floor: 120, bossId: "frost_spider" }
+  ],
+  2: [
+    { floor: 10,  bossId: "magma_dragon" },
+    { floor: 20,  bossId: "nether_spider" },
+    { floor: 30,  bossId: "celestial_griffin" },
+    { floor: 40,  bossId: "eternal_dragon" },
+    { floor: 50,  bossId: "nether_spider" },
+    { floor: 60,  bossId: "magma_dragon" },
+    { floor: 70,  bossId: "celestial_griffin" },
+    { floor: 80,  bossId: "eternal_dragon" },
+    { floor: 90,  bossId: "celestial_griffin" },
+    { floor: 100, bossId: "magma_dragon" },
+    { floor: 110, bossId: "nether_spider" },
+    { floor: 120, bossId: "eternal_dragon" }
+  ],
+  3: [
+    { floor: 10,  bossId: "bommal" },
+    { floor: 20,  bossId: "scarab_king" },
+    { floor: 30,  bossId: "celestial_griffin" },
+    { floor: 40,  bossId: "dark_fae" },
+    { floor: 50,  bossId: "bommal" },
+    { floor: 60,  bossId: "scarab_king" },
+    { floor: 70,  bossId: "celestial_griffin" },
+    { floor: 80,  bossId: "dark_fae" },
+    { floor: 90,  bossId: "bommal" },
+    { floor: 100, bossId: "scarab_king" },
+    { floor: 110, bossId: "celestial_griffin" },
+    { floor: 120, bossId: "dark_fae" }
+  ]
+};
+
 // Known Borgoth (Scarab King) specialist roles for roster-backed team building
 export const BORGOTH_CHAMPS = {
   "miscreated monster": { roles: ["shielder"], kit: "Huge 3-turn AoE Shield (A2) + Ally Protect + Continuous Heal", priority: 100 },

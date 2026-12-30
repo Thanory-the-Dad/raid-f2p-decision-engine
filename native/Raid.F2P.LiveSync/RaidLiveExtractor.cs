@@ -196,6 +196,10 @@ public sealed class RaidMetadataOffsets
     public ulong StaticData_StageData { get; init; }
     public ulong StaticStageData_RegionsById { get; init; }
     public ulong Region_StageIdsByDifficulty { get; init; }
+    public ulong Region_StagesByDifficulty { get; init; }
+    public ulong Stage_Id { get; init; }
+    public ulong Stage_SecretChamber { get; init; }
+    public ulong Stage_Number { get; init; }
     public ulong UserWrapper_Stages { get; init; }
     public ulong StageWrapper_StageData { get; init; }
     public ulong UserStageData_BattleResultsByStageId { get; init; }
@@ -206,6 +210,7 @@ public sealed class RaidMetadataOffsets
     public ulong UserStageData_DoomTowerData { get; init; }
     public ulong UserDoomTowerData_StageIndicator { get; init; }
     public ulong UserDoomTowerData_SeenSecretChambers { get; init; }
+    public ulong UserDoomTowerData_BattleResultsByStageId { get; init; }
 
     public static RaidMetadataOffsets Resolve(string gameAssemblyPath, string metadataPath)
     {
@@ -269,6 +274,10 @@ public sealed class RaidMetadataOffsets
             StaticData_StageData = TryFieldOffset("SharedModel.Meta.StaticData", "StageData"),
             StaticStageData_RegionsById = TryFieldOffset("SharedModel.Meta.Stages.StaticStageData", "RegionsById"),
             Region_StageIdsByDifficulty = TryFieldOffset("SharedModel.Meta.Stages.Region", "StageIdsByDifficulty"),
+            Region_StagesByDifficulty = TryFieldOffset("SharedModel.Meta.Stages.Region", "StagesByDifficulty"),
+            Stage_Id = TryFieldOffset("SharedModel.Meta.Stages.Stage", "Id"),
+            Stage_SecretChamber = TryFieldOffset("SharedModel.Meta.Stages.Stage", "SecretChamber"),
+            Stage_Number = TryFieldOffset("SharedModel.Meta.Stages.Stage", "_number"),
             UserWrapper_Stages = TryFieldOffset("Client.Model.Guard.UserWrapper", "Stages"),
             StageWrapper_StageData = TryFieldOffset("Client.Model.Gameplay.Stages.StageWrapper", "StageData"),
             UserStageData_BattleResultsByStageId = TryFieldOffset("SharedModel.Meta.Stages.UserStageData", "BattleResultsByStageId"),
@@ -456,6 +465,7 @@ public sealed class RaidMetadataOffsets
             UserStageData_DoomTowerData = FieldOffset("SharedModel.Meta.Stages.UserStageData", "DoomTowerData"),
             UserDoomTowerData_StageIndicator = FieldOffset("SharedModel.Meta.Stages.UserDoomTowerData", "StageIndicator"),
             UserDoomTowerData_SeenSecretChambers = FieldOffset("SharedModel.Meta.Stages.UserDoomTowerData", "SeenSecretChambers"),
+            UserDoomTowerData_BattleResultsByStageId = TryFieldOffset("SharedModel.Meta.Stages.UserDoomTowerData", "BattleResultsByStageId"),
         };
     }
 }
@@ -571,8 +581,12 @@ public sealed class LiveStageProgressData
     public int SandDevilMax { get; set; }
     public int PhantomShogunMax { get; set; }
     public int FactionWarsStars { get; set; }
+    public bool DoomTowerSynced { get; set; }
+    public int DoomTowerRotation { get; set; }
     public int DoomTowerNormalMax { get; set; }
     public int DoomTowerHardMax { get; set; }
+    public List<string> DoomTowerNormalSrCleared { get; set; } = new();
+    public List<string> DoomTowerHardSrCleared { get; set; } = new();
 }
 
 public sealed class LiveRaidSnapshot
@@ -1785,7 +1799,8 @@ public static class RaidLiveExtractor
         }
         catch { }
 
-        // 9. Doom Tower Progress
+        // 9. Doom Tower Progress (raw indicator + current-cycle BattleResultsByStageId)
+        var dtCycleWonStageIds = new HashSet<int>();
         try
         {
             ulong dtWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_DoomTower);
@@ -1799,6 +1814,18 @@ public static class RaidLiveExtractor
                     {
                         snap.DoomTowerStageIndicator = mem.ReadDictionaryIntInt(mem.ReadUInt64(dtData + off.UserDoomTowerData_StageIndicator), 16);
                         snap.DoomTowerSeenSecretChambers = mem.ReadListInts(mem.ReadUInt64(dtData + off.UserDoomTowerData_SeenSecretChambers), 64).Count;
+                        if (off.UserDoomTowerData_BattleResultsByStageId > 0)
+                        {
+                            var dtResMap = mem.ReadDictionaryIntPointer(
+                                mem.ReadUInt64(dtData + off.UserDoomTowerData_BattleResultsByStageId), 512);
+                            foreach (var (stId, resDictPtr) in dtResMap)
+                            {
+                                var counts = mem.ReadDictionaryIntInt(resDictPtr, 8);
+                                // BattleResultType.Victory == 1
+                                if (counts.GetValueOrDefault(1, 0) > 0)
+                                    dtCycleWonStageIds.Add(stId);
+                            }
+                        }
                     }
                 }
             }
@@ -2037,8 +2064,7 @@ public static class RaidLiveExtractor
                             bool isCoreDungeon = regionId is 206 or 207 or 208 or 209 or 210 or 216 or 217;
                             bool isIronTwins = regionId is >= 211 and <= 215;
                             bool isFactionWars = regionId is >= 501 and <= 517;
-                            bool isDoomTower = regionId is >= 701 and <= 703;
-                            if (!isCoreDungeon && !isIronTwins && !isFactionWars && !isDoomTower) continue;
+                            if (!isCoreDungeon && !isIronTwins && !isFactionWars) continue;
 
                             var byDiff = mem.ReadDictionaryIntPointer(
                                 mem.ReadUInt64(regionPtr + off.Region_StageIdsByDifficulty), 16);
@@ -2096,13 +2122,117 @@ public static class RaidLiveExtractor
                                         int stars = mem.ReadInt32(statsPtr + off.StageStats_Stars);
                                         if (stars > 0 && stars <= 3) sp.FactionWarsStars += stars;
                                     }
-                                    else if (isDoomTower)
-                                    {
-                                        if (isHard) sp.DoomTowerHardMax = Math.Max(sp.DoomTowerHardMax, Math.Min(120, stageNum));
-                                        else sp.DoomTowerNormalMax = Math.Max(sp.DoomTowerNormalMax, Math.Min(120, stageNum));
-                                    }
                                 }
                             }
+                        }
+
+                        // Build Doom Tower rotation/floor/Secret Room map across Regions 701..703
+                        var dtStagesByRot = new Dictionary<int, List<(int StageId, int DiffId, bool IsSecret, int Num)>>();
+                        var dtStageLookup = new Dictionary<int, (int Rot, int DiffId, bool IsSecret, int Num)>();
+                        if (off.Region_StagesByDifficulty > 0 && off.Stage_Id > 0)
+                        {
+                            for (int rotIdx = 1; rotIdx <= 3; rotIdx++)
+                            {
+                                int dtRegId = 700 + rotIdx;
+                                if (!regionsById.TryGetValue(dtRegId, out ulong dtRegPtr)) continue;
+                                var list = new List<(int, int, bool, int)>();
+                                var stByDiff = mem.ReadDictionaryIntPointer(
+                                    mem.ReadUInt64(dtRegPtr + off.Region_StagesByDifficulty), 16);
+                                foreach (var (dId, sListPtr) in stByDiff)
+                                {
+                                    if (dId != 1 && dId != 2) continue;
+                                    int floorSeq = 0, srSeq = 0;
+                                    foreach (ulong sPtr in mem.ReadListPointers(sListPtr, 200))
+                                    {
+                                        int sid = mem.ReadInt32(sPtr + off.Stage_Id);
+                                        if (sid <= 0) continue;
+                                        bool isSec = off.Stage_SecretChamber > 0 && mem.ReadUInt64(sPtr + off.Stage_SecretChamber) >= 0x10000;
+                                        int num = 0;
+                                        if (off.Stage_Number > 0 && mem.ReadBool(sPtr + off.Stage_Number))
+                                            num = mem.ReadInt32(sPtr + off.Stage_Number + 4);
+                                        if (isSec)
+                                        {
+                                            srSeq++;
+                                            int srNum = (num >= 1 && num <= 12) ? num : srSeq;
+                                            list.Add((sid, dId, true, srNum));
+                                            dtStageLookup[sid] = (rotIdx, dId, true, srNum);
+                                        }
+                                        else
+                                        {
+                                            floorSeq++;
+                                            int flNum = (num >= 1 && num <= 120) ? num : floorSeq;
+                                            list.Add((sid, dId, false, flNum));
+                                            dtStageLookup[sid] = (rotIdx, dId, false, flNum);
+                                        }
+                                    }
+                                }
+                                if (list.Count > 0) dtStagesByRot[rotIdx] = list;
+                            }
+                        }
+
+                        // Identify active Doom Tower rotation from StageIndicator or current-cycle wins
+                        int activeDtRot = 0;
+                        foreach (var (_, indStageId) in snap.DoomTowerStageIndicator)
+                        {
+                            if (dtStageLookup.TryGetValue(indStageId, out var info))
+                            {
+                                activeDtRot = info.Rot;
+                                break;
+                            }
+                        }
+                        if (activeDtRot == 0 && dtCycleWonStageIds.Count > 0)
+                        {
+                            var rotHits = new Dictionary<int, int>();
+                            foreach (int sid in dtCycleWonStageIds)
+                            {
+                                if (dtStageLookup.TryGetValue(sid, out var info))
+                                    rotHits[info.Rot] = rotHits.GetValueOrDefault(info.Rot, 0) + 1;
+                            }
+                            if (rotHits.Count > 0)
+                                activeDtRot = rotHits.OrderByDescending(kv => kv.Value).First().Key;
+                        }
+
+                        if (activeDtRot > 0 && dtStagesByRot.TryGetValue(activeDtRot, out var activeDtStages))
+                        {
+                            sp.DoomTowerSynced = true;
+                            sp.DoomTowerRotation = activeDtRot;
+                            var normSrSet = new SortedSet<int>();
+                            var hardSrSet = new SortedSet<int>();
+                            bool hasCycleDict = dtCycleWonStageIds.Count > 0;
+
+                            foreach (var (sid, dId, isSec, num) in activeDtStages)
+                            {
+                                bool won = hasCycleDict
+                                    ? dtCycleWonStageIds.Contains(sid)
+                                    : (battleResults.TryGetValue(sid, out ulong stPtr) && mem.ReadBool(stPtr + off.StageStats_Passed));
+                                if (!won) continue;
+
+                                if (isSec)
+                                {
+                                    if (dId == 2) hardSrSet.Add(num);
+                                    else normSrSet.Add(num);
+                                }
+                                else
+                                {
+                                    if (dId == 2) sp.DoomTowerHardMax = Math.Max(sp.DoomTowerHardMax, Math.Min(120, num));
+                                    else sp.DoomTowerNormalMax = Math.Max(sp.DoomTowerNormalMax, Math.Min(120, num));
+                                }
+                            }
+
+                            // Cross-check StageIndicator (current unlocked floor implies at least indicatorFloor-1 cleared)
+                            if (snap.DoomTowerStageIndicator.TryGetValue(1, out int normIndSid)
+                                && dtStageLookup.TryGetValue(normIndSid, out var nInfo) && !nInfo.IsSecret && nInfo.Num > 1)
+                            {
+                                sp.DoomTowerNormalMax = Math.Max(sp.DoomTowerNormalMax, Math.Min(120, nInfo.Num - 1));
+                            }
+                            if (snap.DoomTowerStageIndicator.TryGetValue(2, out int hardIndSid)
+                                && dtStageLookup.TryGetValue(hardIndSid, out var hInfo) && !hInfo.IsSecret && hInfo.Num > 1)
+                            {
+                                sp.DoomTowerHardMax = Math.Max(sp.DoomTowerHardMax, Math.Min(120, hInfo.Num - 1));
+                            }
+
+                            sp.DoomTowerNormalSrCleared = normSrSet.Select(n => $"n{n}").ToList();
+                            sp.DoomTowerHardSrCleared = hardSrSet.Select(n => $"h{n}").ToList();
                         }
 
                         snap.StageProgress = sp;

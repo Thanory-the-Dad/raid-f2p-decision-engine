@@ -404,6 +404,26 @@ const chDoneTask = chDonePlan.allTasks.find(t => t.id === "task-chimera");
 assert(chDoneTask && /2-Key Hard 22\.1M/i.test(chDoneTask.title) && chDoneTask.estMinutes === 0, "Chimera 2-key Hard max chest (0 keys left) must show 2-Key Complete ✓ and 0m");
 assert(/Hard 20\.5M Locked/i.test(chDonePlan.teamComposer.chimera.phase.label), "Chimera Phase 1 must recognize 2-key Hard clear and point to 2-Key Brutal (~18M/key)");
 
+// =========================================================================
+// TEST 16: Doom Tower Live Rotation & Next Available Boss Team Suggestions
+// =========================================================================
+const dtBossPlan = buildDailyPlan({
+  ...qaDb,
+  account_snapshot: {
+    ...qaDb.account_snapshot,
+    dt_synced_live: true,
+    dt_rotation: 1,
+    dt_norm_floor: 120,
+    dt_hard_floor: 49
+  }
+}, new Date("2026-12-29T18:00:00Z"));
+assert(dtBossPlan.doomTower.syncedLive === true, "Doom Tower must reflect live sync state");
+assert(dtBossPlan.dtBossSuggestions.nextNormal === null, "Normal 120/120 cleared must have no next Normal boss");
+assert(dtBossPlan.dtBossSuggestions.nextHard && dtBossPlan.dtBossSuggestions.nextHard.floor === 50, "Hard floor 49 cleared must point to F50 as Next Hard Boss");
+assert(dtBossPlan.dtBossSuggestions.nextHard.bossId === "scarab_king", "Rot 1 F50 must be Borgoth the Scarab King");
+assert(dtBossPlan.dtBossSuggestions.nextHard.teams.length === 2 && dtBossPlan.dtBossSuggestions.nextHard.teams[0].members.length === 5, "Next Hard Boss must provide 2 roster-backed 5-champ teams");
+assert(dtBossPlan.dtBossSuggestions.schedule.length === 12, "Full rotation boss schedule must cover all 12 boss floors (F10..F120)");
+
 print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);

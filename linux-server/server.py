@@ -614,6 +614,7 @@ class RaidHandler(BaseHTTPRequestHandler):
                         "inbox_refills", "inbox_total_items", "inbox_expiring_soon", "inbox_synced_live",
                         "gear_backlog_12_15", "gear_backlog_synced_live",
                         "live_cvc_active", "live_cvc_is_pr",
+                        "dt_synced_live", "dt_rotation", "dt_norm_floor", "dt_hard_floor", "dt_live_secret_rooms",
                         "stage20_synced_live", "stage20_dungeons", "live_stage_progress",
                         "snapshot_utc",
                     ]
@@ -636,6 +637,13 @@ class RaidHandler(BaseHTTPRequestHandler):
                         db["account_snapshot"].setdefault("manual_bank_verified", {})["tomes"] = True
                     if incoming_acc.get("inbox_synced_live"):
                         db["account_snapshot"].setdefault("manual_bank_verified", {})["inbox"] = True
+                    if incoming_acc.get("dt_synced_live") and isinstance(incoming_acc.get("dt_live_secret_rooms"), dict):
+                        dt_sr = db["account_snapshot"].setdefault("doom_tower_secret_rooms", {})
+                        live_sr = incoming_acc["dt_live_secret_rooms"]
+                        if isinstance(live_sr.get("normal_cleared"), list):
+                            dt_sr["normal_cleared"] = live_sr["normal_cleared"]
+                        if isinstance(live_sr.get("hard_cleared"), list):
+                            dt_sr["hard_cleared"] = live_sr["hard_cleared"]
 
                 source_label = payload.get("source_label") or "Direct Raid Live Mirror"
                 low_src = source_label.lower()

@@ -536,6 +536,15 @@ public static class DecisionEnginePayloadBuilder
                     gear_backlog_synced_live = s.GearBacklogScanned,
                     dt_stage_indicator = s.DoomTowerStageIndicator,
                     dt_secret_rooms_seen = s.DoomTowerSeenSecretChambers,
+                    dt_synced_live = s.StageProgress?.DoomTowerSynced == true,
+                    dt_rotation = s.StageProgress?.DoomTowerSynced == true && s.StageProgress.DoomTowerRotation > 0 ? (int?)s.StageProgress.DoomTowerRotation : null,
+                    dt_norm_floor = s.StageProgress?.DoomTowerSynced == true ? (int?)s.StageProgress.DoomTowerNormalMax : null,
+                    dt_hard_floor = s.StageProgress?.DoomTowerSynced == true ? (int?)s.StageProgress.DoomTowerHardMax : null,
+                    dt_live_secret_rooms = s.StageProgress?.DoomTowerSynced == true ? new
+                    {
+                        normal_cleared = s.StageProgress.DoomTowerNormalSrCleared,
+                        hard_cleared = s.StageProgress.DoomTowerHardSrCleared,
+                    } : null,
                     stage20_synced_live = s.StageProgress?.Synced == true,
                     stage20_dungeons = s.StageProgress?.Synced == true ? new
                     {
@@ -606,6 +615,18 @@ public static class DecisionEnginePayloadBuilder
             if (incomingAcc.Value<bool?>("brews_synced_live") == true) { verified["brews_chickens"] = true; verified["vault"] = true; }
             if (incomingAcc.Value<bool?>("tomes_synced_live") == true) verified["tomes"] = true;
             if (incomingAcc.Value<bool?>("inbox_synced_live") == true) verified["inbox"] = true;
+
+            // Auto-sync Doom Tower Secret Room clears when live DT cycle data is detected
+            if (incomingAcc.Value<bool?>("dt_synced_live") == true && incomingAcc["dt_live_secret_rooms"] is JObject liveSr)
+            {
+                if (targetAcc["doom_tower_secret_rooms"] is not JObject dtSr)
+                {
+                    dtSr = new JObject();
+                    targetAcc["doom_tower_secret_rooms"] = dtSr;
+                }
+                if (liveSr["normal_cleared"] is JArray normArr) dtSr["normal_cleared"] = normArr.DeepClone();
+                if (liveSr["hard_cleared"] is JArray hardArr) dtSr["hard_cleared"] = hardArr.DeepClone();
+            }
 
             // Auto-populate progression_profile.dungeons & faction_wars_stars from live Raid StageProgress
             if (incomingAcc["live_stage_progress"] is JObject lsp)

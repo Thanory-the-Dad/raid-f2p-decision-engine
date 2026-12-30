@@ -32,6 +32,7 @@ import {
 const store = new DataStore();
 let activeTab = "dashboard";
 let activeBlockerIdx = 0;
+let dtBossPreviewFloor = null;
 let hudMode = new URLSearchParams(window.location.search).get("hud") === "1";
 let hudSubTab = "queue"; // "queue" | "keys" | "sr" | "sync"
 let autoSyncState = { watchedCount: 0, lastMtimeUtc: "", lastFileName: "", enabled: true };
@@ -2109,17 +2110,101 @@ function renderReadiness(plan) {
 // =========================================================================
 function renderBlockers(plan) {
   const dt = plan.doomTower;
+  const dtBoss = plan.dtBossSuggestions;
   const acc = store.db.account_snapshot;
   const reports = plan.blockerReports || [];
   if (activeBlockerIdx >= reports.length) activeBlockerIdx = 0;
   const report = reports[activeBlockerIdx];
+
+  const renderBossTeamBlock = (bundle, headingLabel, badgeText, badgeCls) => {
+    if (!bundle) return "";
+    const b = bundle.boss;
+    return `
+      <div style="background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;">
+        <div class="flex-between" style="gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <div>
+            <span class="badge ${badgeCls}" style="font-size:10px;margin-right:6px;">${esc(badgeText)}</span>
+            <strong style="font-size:14px;">${esc(headingLabel)}: F${bundle.floor} — ${esc(b.name)}</strong>
+          </div>
+        </div>
+        <div class="muted-text" style="font-size:11.5px;margin-bottom:4px;"><strong>Mechanic:</strong> ${esc(b.mechanic)}</div>
+        <div style="font-size:11.5px;color:var(--status-pass);margin-bottom:4px;"><strong>Counter Plan:</strong> ${esc(b.keyCounter)}</div>
+        <div class="muted-text" style="font-size:11px;margin-bottom:10px;"><strong>Avoid:</strong> ${esc(b.avoid)}</div>
+        <div style="display:grid;gap:8px;">
+          ${(bundle.teams || []).map(tm => `
+            <div style="border:1px solid var(--border);border-radius:var(--radius-sm);padding:9px 10px;background:rgba(255,255,255,0.015);">
+              <div class="flex-between" style="gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+                <div>
+                  <strong style="font-size:12.5px;">${esc(tm.title)}</strong>
+                  <div class="muted-text" style="font-size:11px;">${esc(tm.subtitle)}</div>
+                </div>
+                <span class="badge ${tm.readyCount === tm.members.length && tm.members.length > 0 ? "pass" : "warn"}" style="font-size:10px;">${esc(tm.verdict)}</span>
+              </div>
+              <div style="display:grid;gap:4px;">
+                ${tm.members.length === 0
+                  ? `<div class="muted-text" style="font-size:11.5px;">Sync your live Raid roster to generate personalized boss teams.</div>`
+                  : tm.members.map(m => `
+                    <div class="flex-between" style="gap:6px;flex-wrap:wrap;padding:4px 6px;border-radius:4px;background:rgba(255,255,255,0.025);font-size:11.5px;">
+                      <div>
+                        <strong>${esc(m.name)}</strong>
+                        <span class="muted-text"> (${m.rank}★ L${m.level}${m.inVault ? " • Vault" : ""}) — ${esc(m.roleLabel)}</span>
+                      </div>
+                      <div class="flex-row" style="gap:4px;">
+                        ${(m.flags || []).map(f => `<span class="badge ${f.cls}" style="font-size:9.5px;padding:1px 5px;">${esc(f.label)}</span>`).join("")}
+                      </div>
+                    </div>
+                  `).join("")}
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  };
+
+  const previewBundle = dtBossPreviewFloor
+    ? (dtBoss?.schedule || []).find(s => s.floor === dtBossPreviewFloor) || null
+    : null;
+
+  const nextBossesCard = dtBoss ? `
+    <div class="card section-gap">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Next Available Doom Tower Bosses &amp; Suggested Teams (${esc(dt.rotationName)})</h2>
+          <p class="card-subtitle">Built dynamically from your synced roster + vaults with readiness flags — click any floor F10–F120 below to preview upcoming bosses</p>
+        </div>
+        <div class="flex-row" style="gap:6px;">
+          ${dtBoss.nextNormal ? `<span class="badge info">Next Normal: F${dtBoss.nextNormal.floor} ${esc(dtBoss.nextNormal.boss.shortName)}</span>` : `<span class="badge pass">Normal 120/120 Cleared ✓</span>`}
+          ${dtBoss.nextHard ? `<span class="badge void">Next Hard: F${dtBoss.nextHard.floor} ${esc(dtBoss.nextHard.boss.shortName)}</span>` : `<span class="badge pass">Hard 120/120 Cleared ✓</span>`}
+        </div>
+      </div>
+
+      <div class="flex-row" style="gap:5px;flex-wrap:wrap;margin-bottom:12px;">
+        <button class="btn btn-xs ${!dtBossPreviewFloor ? "btn-primary" : ""}" data-dt-boss-floor="">Next Active Bosses</button>
+        ${(dtBoss.schedule || []).map(s => {
+          const isSel = dtBossPreviewFloor === s.floor;
+          const marker = s.isNextHard ? " ★H" : (s.isNextNormal ? " ★N" : "");
+          return `<button class="btn btn-xs ${isSel ? "btn-primary" : ""}" data-dt-boss-floor="${s.floor}" title="F${s.floor}: ${esc(s.boss.name)}">F${s.floor} ${esc(s.boss.shortName.split(" ")[0])}${marker}</button>`;
+        }).join("")}
+      </div>
+
+      ${previewBundle
+        ? renderBossTeamBlock(previewBundle, "Rotation Boss Preview", `F${previewBundle.floor} Preview`, "gold")
+        : `<div class="${dtBoss.nextNormal && dtBoss.nextHard ? "grid-2" : ""}" style="gap:12px;">
+            ${dtBoss.nextHard ? renderBossTeamBlock(dtBoss.nextHard, "Next Hard Boss", dt.ceilingActive ? `HARD WALL F${dtBoss.nextHard.floor}` : "NEXT HARD BOSS", "void") : ""}
+            ${dtBoss.nextNormal ? renderBossTeamBlock(dtBoss.nextNormal, "Next Normal Boss", "NEXT NORMAL BOSS", "info") : ""}
+            ${(!dtBoss.nextHard && !dtBoss.nextNormal) ? `<div class="alert pass"><div class="alert-title">Both Normal (120/120) and Hard (120/120) Cleared ✓</div><div class="alert-body">Click any floor F10–F120 above to inspect Silver Key boss-farm lineups.</div></div>` : ""}
+          </div>`
+      }
+    </div>
+  ` : "";
 
   const secretRoomsCard = `
     <div class="card">
       <div class="card-header">
         <div>
           <h2 class="card-title">Doom Tower Progress &amp; Secret Rooms Tracker (${esc(dt.rotationName)})</h2>
-          <p class="card-subtitle">Secret Rooms cost <strong>0 Gold Keys</strong> and earn Champion Fragments (3/room) for your Free Champion Chase Portal Bank.</p>
+          <p class="card-subtitle">${dt.syncedLive ? `<span class="badge pass" style="font-size:10px;margin-right:6px;">LIVE • Direct Raid</span>Rotation, Normal/Hard Floors, Keys &amp; Secret Rooms sync automatically from Raid 12.x!` : "Secret Rooms cost <strong>0 Gold Keys</strong> and earn Champion Fragments (3/room) for your Free Champion Chase Portal Bank."}</p>
         </div>
         <div class="flex-row">
           <span class="badge ${dt.normComplete ? "pass" : "info"}">Normal: ${dt.normFloor}/120</span>
@@ -2320,7 +2405,7 @@ function renderBlockers(plan) {
     </div>
   `;
 
-  if (!report) return secretRoomsCard + wallTrackerCard;
+  if (!report) return secretRoomsCard + nextBossesCard + wallTrackerCard;
   const b = report.blocker;
   const ev = report.eval;
   const bpData = plan.borgothPlan;
@@ -2405,6 +2490,7 @@ function renderBlockers(plan) {
 
   return `
     ${secretRoomsCard}
+    ${nextBossesCard}
     ${wallTrackerCard}
     ${borgothRecommenderCard}
 
@@ -4819,6 +4905,15 @@ function bindViewEvents(plan) {
       }
     });
   }
+
+  // Doom Tower Boss Floor preview pills
+  document.querySelectorAll("[data-dt-boss-floor]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const val = Number(btn.dataset.dtBossFloor || 0);
+      dtBossPreviewFloor = val > 0 ? val : null;
+      render();
+    });
+  });
 
   // Doom Tower Progress & Secret Rooms controls
   const btnSaveDtMeta = $("#btn-save-dt-meta");
