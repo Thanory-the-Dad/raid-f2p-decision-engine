@@ -4007,6 +4007,52 @@ function renderSyncHub(plan) {
   const prof = acc.progression_profile || {};
   const dng = prof.dungeons || {};
 
+  const renderProgSelect = (attrHtml, currentVal, options) => {
+    const cur = String(currentVal || "").trim();
+    const hasExact = cur && options.some(o => o === cur);
+    return `
+      <select ${attrHtml}>
+        <option value="" ${!cur ? "selected" : ""}>Not Set / Auto-Sync</option>
+        ${cur && !hasExact ? `<option value="${esc(cur)}" selected>Current / Live: ${esc(cur)}</option>` : ""}
+        ${options.map(o => `<option value="${esc(o)}" ${cur === o ? "selected" : ""}>${esc(o)}</option>`).join("")}
+      </select>
+    `;
+  };
+  const dngStageOpts = [
+    "Under Stage 13", "Stage 13–15", "Stage 16–19", "Stage 20 Normal",
+    "Stage 21–24 Normal", "Stage 25 Normal", "Hard 1–5", "Hard 6–9", "Hard 10"
+  ];
+  const cbOpts = [
+    "Easy / Normal", "Hard / Brutal", "2–3 Key Nightmare (NM)", "1-Key Nightmare (NM)",
+    "3–4 Key UNM", "2-Key UNM + 1-Key NM", "1-Key UNM + 1-Key NM", "1-Key UNM + NM + Brutal (Quick Battle)"
+  ];
+  const itOpts = [
+    "Not Unlocked / Under Stage 10", "Stage 10–12", "Stage 13–14", "Stage 15 (Void Only)", "Stage 15 (All Affinities)"
+  ];
+  const sdPsOpts = [
+    "Not Started / Under Stage 10", "Stage 10–14", "Stage 15", "Stage 16–24", "Stage 25"
+  ];
+  const hydraOpts = [
+    "Not Started", "Normal (1st–Mid Chest)", "Normal Top Chest (6.66M+)",
+    "Hard Top Chest (20.4M+) + Normal", "Brutal Top Chest (29.4M+) + Hard + Normal", "Nightmare (36.6M+) + Brutal + Hard"
+  ];
+  const chimeraOpts = [
+    "Not Started", "Easy / Normal", "Normal Top Chest (9.75M+)",
+    "Hard Top Chest (20.5M+, 2-Key)", "Hard Top Chest (20.5M+, 1-Key)",
+    "Brutal Top Chest (36.0M+, 2-Key)", "Brutal Top Chest (36.0M+, 1-Key)",
+    "Nightmare (84.0M+)", "Ultra-Nightmare (112.5M+ / Trials)"
+  ];
+  const ccOpts = [
+    "Not Unlocked (Under Lvl 52)", "Normal Early (<30 Stages)", "Normal Mid (30–60 Stages)",
+    "Normal Cleared (Amius Down)", "Hard Progressing", "Hard Cleared (Amius Down)"
+  ];
+  const gfOpts = [
+    "Not Started / Skip", "Normal Progressing", "Normal Cleared", "Hard Progressing", "Hard Cleared"
+  ];
+  const arenaOpts = [
+    "Bronze I–IV", "Silver I–IV", "Gold I", "Gold II", "Gold III", "Gold IV", "Gold V", "Platinum"
+  ];
+
   return `
     <div class="card" style="margin-bottom:16px;">
       <div class="card-header">
@@ -4102,25 +4148,25 @@ function renderSyncHub(plan) {
       <div class="card-header">
         <div>
           <h2 class="card-title">Account Progression &amp; Context Profile (Relay Your Full State)</h2>
-          <p class="card-subtitle">Saved directly to <code>data/db.json</code> — feeds dungeon readiness, Clan Boss status, Doom Tower logic, and your personal account notes</p>
+          <p class="card-subtitle">Standardized dropdowns saved to <code>data/db.json</code> — auto-filled when Raid syncs live, and feeds dungeon readiness, Clan Boss &amp; Doom Tower logic cleanly</p>
         </div>
         <button class="btn btn-primary" id="btn-save-profile">Save Progression Profile</button>
       </div>
       <div class="form-grid">
-        <div class="field"><label>Demon Lord Clan Boss</label><input type="text" data-prof-field="cb_keys_per_day" value="${esc(prof.cb_keys_per_day || "")}" placeholder="e.g. 2-key UNM + 1-key NM" /></div>
-        <div class="field"><label>Dragon Stage</label><input type="text" data-dng-field="dragon" value="${esc(dng.dragon || "")}" placeholder="e.g. Stage 20 Normal / Hard 5" /></div>
-        <div class="field"><label>Spider Stage</label><input type="text" data-dng-field="spider" value="${esc(dng.spider || "")}" placeholder="e.g. Stage 20 Normal / Hard 10" /></div>
-        <div class="field"><label>Fire Knight Stage</label><input type="text" data-dng-field="fire_knight" value="${esc(dng.fire_knight || "")}" placeholder="e.g. Stage 20 Normal" /></div>
-        <div class="field"><label>Ice Golem Stage</label><input type="text" data-dng-field="ice_golem" value="${esc(dng.ice_golem || "")}" placeholder="e.g. Stage 20 Normal" /></div>
-        <div class="field"><label>Iron Twins Stage</label><input type="text" data-dng-field="iron_twins" value="${esc(dng.iron_twins || "")}" placeholder="e.g. Stage 15 Void" /></div>
-        <div class="field"><label>Sand Devil Stage</label><input type="text" data-dng-field="sand_devil" value="${esc(dng.sand_devil || "")}" placeholder="e.g. Stage 15 / 25" /></div>
-        <div class="field"><label>Phantom Shogun Stage</label><input type="text" data-dng-field="phantom_shogun" value="${esc(dng.phantom_shogun || "")}" placeholder="e.g. Stage 15 / 25" /></div>
-        <div class="field"><label>Hydra Progress</label><input type="text" data-prof-field="hydra_status" value="${esc(prof.hydra_status || "")}" placeholder="e.g. Normal + Hard top chests" /></div>
-        <div class="field"><label>Chimera Progress</label><input type="text" data-prof-field="chimera_status" value="${esc(prof.chimera_status || "")}" placeholder="e.g. Normal / Hard Quick Battle" /></div>
-        <div class="field"><label>Faction Wars Stars (/945)</label><input type="number" min="0" max="945" data-prof-field="faction_wars_stars" value="${prof.faction_wars_stars ? prof.faction_wars_stars : ""}" placeholder="Not set (0–945)" /></div>
-        <div class="field"><label>Cursed City (Sintranos)</label><input type="text" data-prof-field="cursed_city_status" value="${esc(prof.cursed_city_status || "")}" placeholder="e.g. Normal 60 stages, energy parked" /></div>
-        <div class="field"><label>Grim Forest Status</label><input type="text" data-prof-field="grim_forest_status" value="${esc(prof.grim_forest_status || "")}" placeholder="e.g. Casual / Weekend Skip" /></div>
-        <div class="field"><label>Arena / TTA Tier</label><input type="text" id="inp-arena-tier" value="${esc(acc.arena_tier || "Gold V")}" placeholder="Gold V" /></div>
+        <div class="field"><label>Demon Lord Clan Boss</label>${renderProgSelect('data-prof-field="cb_keys_per_day"', prof.cb_keys_per_day, cbOpts)}</div>
+        <div class="field"><label>Dragon Stage</label>${renderProgSelect('data-dng-field="dragon"', dng.dragon, dngStageOpts)}</div>
+        <div class="field"><label>Spider Stage</label>${renderProgSelect('data-dng-field="spider"', dng.spider, dngStageOpts)}</div>
+        <div class="field"><label>Fire Knight Stage</label>${renderProgSelect('data-dng-field="fire_knight"', dng.fire_knight, dngStageOpts)}</div>
+        <div class="field"><label>Ice Golem Stage</label>${renderProgSelect('data-dng-field="ice_golem"', dng.ice_golem, dngStageOpts)}</div>
+        <div class="field"><label>Iron Twins Stage</label>${renderProgSelect('data-dng-field="iron_twins"', dng.iron_twins, itOpts)}</div>
+        <div class="field"><label>Sand Devil Stage</label>${renderProgSelect('data-dng-field="sand_devil"', dng.sand_devil, sdPsOpts)}</div>
+        <div class="field"><label>Phantom Shogun Stage</label>${renderProgSelect('data-dng-field="phantom_shogun"', dng.phantom_shogun, sdPsOpts)}</div>
+        <div class="field"><label>Hydra Progress</label>${renderProgSelect('data-prof-field="hydra_status"', prof.hydra_status, hydraOpts)}</div>
+        <div class="field"><label>Chimera Progress</label>${renderProgSelect('data-prof-field="chimera_status"', prof.chimera_status, chimeraOpts)}</div>
+        <div class="field"><label>Faction Wars Stars (/945)</label><input type="number" min="0" max="945" data-prof-field="faction_wars_stars" value="${prof.faction_wars_stars ? prof.faction_wars_stars : ""}" placeholder="Auto-synced (0–945)" /></div>
+        <div class="field"><label>Cursed City (Sintranos)</label>${renderProgSelect('data-prof-field="cursed_city_status"', prof.cursed_city_status, ccOpts)}</div>
+        <div class="field"><label>Grim Forest Status</label>${renderProgSelect('data-prof-field="grim_forest_status"', prof.grim_forest_status, gfOpts)}</div>
+        <div class="field"><label>Classic Arena Tier</label>${renderProgSelect('id="inp-arena-tier"', acc.arena_tier || "", arenaOpts)}</div>
         <div class="field" style="grid-column:span 2;"><label>HellHades Shared Profile URL (for Muse / Gemini)</label><input type="text" data-prof-field="hh_shared_url" value="${esc(prof.hh_shared_url || "")}" placeholder="https://raidoptimiser.hellhades.com/shared/..." /></div>
       </div>
       <div class="flex-row" style="margin-top:10px;">
@@ -5263,8 +5309,10 @@ function bindViewEvents(plan) {
       }
       acc.arena_tier = $("#inp-arena-tier").value.trim() || acc.arena_tier;
       acc.progression_profile.account_notes = $("#txt-account-notes").value.trim();
+      if (store.db.meta.is_seed_data || !store.db.meta.profile_name) {
+        store.db.meta.profile_name = "My Raid F2P Account";
+      }
       store.db.meta.is_seed_data = false;
-      store.db.meta.profile_name = "My Raid F2P Account";
       await store.save(store.db);
       render();
       showToast("Saved Account Progression & Context Profile!");
