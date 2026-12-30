@@ -1,6 +1,8 @@
 ; Raid F2P Daily Decision Engine — 1-Click Per-User Windows Installer (Inno Setup 6)
 #define MyAppName "Raid F2P Daily Decision Engine"
-#define MyAppVersion "1.2.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.2.22"
+#endif
 #define MyAppPublisher "Thanory-the-Dad"
 #define MyAppURL "https://github.com/Thanory-the-Dad/raid-f2p-decision-engine"
 #define MyAppExeName "RaidF2PDecisionEngine.exe"
@@ -45,4 +47,4 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall

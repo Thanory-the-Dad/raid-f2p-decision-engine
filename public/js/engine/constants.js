@@ -244,19 +244,19 @@ export const BANK_CATALOG = {
     { key: "food_5_ready", label: "5★ Food Champs Ready", source: "hybrid_direct", section: "food", min: 5, target: 10, unit: "", why: "Combine with 5★ Chickens (5 total = 1 instant 6★; level to 23–25 before feeding in CT)" }
   ],
   keys: [
-    { key: "cb_keys_remaining", label: "Demon Lord CB Keys", source: "live_direct", min: 0, target: 2, unit: "/2", why: "Regenerates 1 every 6h — spend daily for UNM+NM double chests" },
-    { key: "hydra_keys_remaining", label: "Hydra Keys (Weekly)", source: "live_direct", min: 0, target: 3, unit: "/3", why: "Resets Wednesday 13:00 UTC — save 1 late-week for Adv Quest" },
-    { key: "chimera_keys_remaining", label: "Chimera Keys (Weekly)", source: "live_direct", min: 0, target: 2, unit: "/2", why: "Opens Friday 11:30 UTC — supports Quick Battle" },
-    { key: "dt_gold_keys_today", label: "Doom Tower Gold Keys", source: "live_direct", min: 0, target: 10, unit: "/10", why: "Strictly 10/day max (no rollover; vanish at 00:00 UTC)" },
-    { key: "dt_silver_keys_today", label: "Doom Tower Silver Keys", source: "live_direct", min: 0, target: 10, unit: "/10", why: "Strictly 10/day max (farm cleared Hard Boss / Lethal mats)" },
-    { key: "fw_keys_total", label: "Faction Wars Crypt Keys (Today)", source: "live_direct_opt", min: 0, target: 18, unit: "", why: "Live unspent keys across today's open crypts (includes +6 Adv Quest bonus)" },
-    { key: "iron_twins_keys", label: "Fortress (Iron Twins) Keys", source: "live_direct_opt", min: 0, target: 6, unit: "/6", why: "6 free keys daily — NEVER miss Sunday Void 2× rewards!" },
-    { key: "cursed_city_keys", label: "Cursed City Keys", source: "live_direct_opt", min: 0, target: 8, unit: "/8", why: "Daily Sintranos keys — park stage-clear Energy tiles for fusions!" },
-    { key: "distorted_energy", label: "Distorted Energy (Grim Forest)", source: "live_direct_opt", min: 0, target: 30, unit: "/30", why: "Grim Forest exploration energy (safe Weekend Triage skip)" },
-    { key: "abyss_keys", label: "Abyss Keys (Grim Forest)", source: "live_direct_opt", min: 0, target: 3, unit: "/3", why: "Grim Forest boss keys (3 max)" },
-    { key: "arena_tokens", label: "Classic Arena Tokens", source: "live_direct_opt", min: 0, target: 10, unit: "/10", why: "Stay in Gold V for weekly chests & Great Hall medals" },
-    { key: "tta_tokens", label: "Tag Arena Tokens", source: "live_direct_opt", min: 0, target: 10, unit: "/10", why: "Funds weekly 300 Energy & biweekly Void Shard in Bazaar" },
-    { key: "live_arena_tokens", label: "Live Arena Tokens", source: "live_direct_opt", min: 0, target: 5, unit: "/5", why: "35 wins/chest = ~3–4 Primal Shards/month" }
+    { key: "cb_keys_remaining", label: "Demon Lord CB Keys", source: "live_direct", min: 0, target: 2, unit: "/2", spendDown: true, why: "Regenerates 1 every 6h — spend daily for UNM+NM double chests" },
+    { key: "hydra_keys_remaining", label: "Hydra Keys (Weekly)", source: "live_direct", min: 0, target: 3, unit: "/3", spendDown: true, why: "Resets Wednesday 13:00 UTC — save 1 late-week for Adv Quest" },
+    { key: "chimera_keys_remaining", label: "Chimera Keys (Weekly)", source: "live_direct", min: 0, target: 2, unit: "/2", spendDown: true, why: "Opens Friday 11:30 UTC — supports Quick Battle" },
+    { key: "dt_gold_keys_today", label: "Doom Tower Gold Keys", source: "live_direct", min: 0, target: 10, unit: "/10", spendDown: true, why: "Strictly 10/day max (no rollover; vanish at 00:00 UTC)" },
+    { key: "dt_silver_keys_today", label: "Doom Tower Silver Keys", source: "live_direct", min: 0, target: 10, unit: "/10", spendDown: true, why: "Strictly 10/day max (farm cleared Hard Boss / Lethal mats)" },
+    { key: "fw_keys_total", label: "Faction Wars Crypt Keys (Today)", source: "live_direct_opt", min: 0, target: 18, unit: "", spendDown: true, why: "Live unspent keys across today's open crypts (includes +6 Adv Quest bonus)" },
+    { key: "iron_twins_keys", label: "Fortress (Iron Twins) Keys", source: "live_direct_opt", min: 0, target: 6, unit: "/6", spendDown: true, why: "6 free keys daily — NEVER miss Sunday Void 2× rewards!" },
+    { key: "cursed_city_keys", label: "Cursed City Keys", source: "live_direct_opt", min: 0, target: 8, unit: "/8", spendDown: true, why: "Daily Sintranos keys — park stage-clear Energy tiles for fusions!" },
+    { key: "distorted_energy", label: "Distorted Energy (Grim Forest)", source: "live_direct_opt", min: 0, target: 30, unit: "/30", spendDown: true, why: "Grim Forest exploration energy (safe Weekend Triage skip)" },
+    { key: "abyss_keys", label: "Abyss Keys (Grim Forest)", source: "live_direct_opt", min: 0, target: 3, unit: "/3", spendDown: true, why: "Grim Forest boss keys (3 max)" },
+    { key: "arena_tokens", label: "Classic Arena Tokens", source: "live_direct_opt", min: 0, target: 10, unit: "/10", spendDown: true, why: "Stay in Gold V for weekly chests & Great Hall medals" },
+    { key: "tta_tokens", label: "Tag Arena Tokens", source: "live_direct_opt", min: 0, target: 10, unit: "/10", spendDown: true, why: "Funds weekly 300 Energy & biweekly Void Shard in Bazaar" },
+    { key: "live_arena_tokens", label: "Live Arena Tokens", source: "live_direct_opt", min: 0, target: 5, unit: "/5", spendDown: true, why: "35 wins/chest = ~3–4 Primal Shards/month" }
   ],
   soulsAndAscension: [
     { key: "soulstone_mortal", label: "Mortal Soulstones", source: "live_direct_opt", min: 30, target: 80, unit: "", why: "Hold for 2× Soulstone or Soul Chase / Deck of Fate events" },

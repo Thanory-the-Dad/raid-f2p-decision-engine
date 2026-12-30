@@ -62,7 +62,8 @@ let detectedSources = null;
 let folderFiles = [];
 let savedAccounts = [];
 let showAllTabs = false;
-let desktopState = { desktop_app: false, main_topmost: false, hud_topmost: false, hud_open: false, start_with_windows: false };
+let desktopState = { desktop_app: false, main_topmost: false, hud_topmost: false, hud_open: false, start_with_windows: false, current_version: "", current_build: 0 };
+let updateState = { checked: false, checking: false, installing: false, dismissed: false, update_available: false, current_version: "", current_build: 0, latest_version: "", latest_build: 0, download_url: "", release_url: "", error: "" };
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "")
@@ -382,16 +383,30 @@ function render(opts = {}) {
     });
   }
 
+  const updateBannerHtml = (!hudMode && desktopState.desktop_app && updateState.update_available && !updateState.dismissed) ? `
+    <div class="alert pass" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-color:var(--accent-gold);background:rgba(254,92,0,0.12);">
+      <div>
+        <div class="alert-title" style="color:var(--accent-gold);">New Build Available: ${esc(updateState.latest_version || `Build #${updateState.latest_build}`)} (You're on Build #${updateState.current_build || "?"})</div>
+        <div class="alert-body">A newer Windows Desktop build was pushed to GitHub. Click Install Update to download and upgrade automatically — your saved data stays intact.</div>
+      </div>
+      <div class="flex-row" style="gap:6px;flex-shrink:0;">
+        <button class="btn btn-primary btn-sm" data-install-update ${updateState.installing ? "disabled" : ""}>${updateState.installing ? "Downloading Installer..." : "Install Update Now"}</button>
+        ${updateState.release_url ? `<a class="btn btn-sm" href="${esc(updateState.release_url)}" target="_blank" rel="noopener">Release Notes</a>` : ""}
+        <button class="btn btn-xs" id="btn-dismiss-update" title="Hide banner for this session">Later</button>
+      </div>
+    </div>
+  ` : "";
+
   if (hudMode) {
     root.innerHTML = renderSidekickHud(plan);
-  } else if (activeTab === "dashboard") root.innerHTML = renderDashboard(plan);
-  else if (activeTab === "bank") root.innerHTML = renderBank(plan);
-  else if (activeTab === "readiness") root.innerHTML = renderReadiness(plan);
-  else if (activeTab === "blockers") root.innerHTML = renderBlockers(plan);
-  else if (activeTab === "schedule") root.innerHTML = renderSchedule(plan);
-  else if (activeTab === "roster") root.innerHTML = renderRoster(plan);
-  else if (activeTab === "playbook") root.innerHTML = renderPlaybook(plan);
-  else if (activeTab === "sync") root.innerHTML = renderSyncHub(plan);
+  } else if (activeTab === "dashboard") root.innerHTML = updateBannerHtml + renderDashboard(plan);
+  else if (activeTab === "bank") root.innerHTML = updateBannerHtml + renderBank(plan);
+  else if (activeTab === "readiness") root.innerHTML = updateBannerHtml + renderReadiness(plan);
+  else if (activeTab === "blockers") root.innerHTML = updateBannerHtml + renderBlockers(plan);
+  else if (activeTab === "schedule") root.innerHTML = updateBannerHtml + renderSchedule(plan);
+  else if (activeTab === "roster") root.innerHTML = updateBannerHtml + renderRoster(plan);
+  else if (activeTab === "playbook") root.innerHTML = updateBannerHtml + renderPlaybook(plan);
+  else if (activeTab === "sync") root.innerHTML = updateBannerHtml + renderSyncHub(plan);
 
   bindViewEvents(plan);
   lastRenderedTab = activeTab;
@@ -742,17 +757,24 @@ function renderDashboard(plan) {
       </div>
     </details>` : "");
 
-  const hasConfiguredEvents = Array.isArray(store.db.calendar_events) && store.db.calendar_events.length > 0;
+  const hasConfiguredEvents = (Array.isArray(store.db.calendar_events) && store.db.calendar_events.length > 0) || (Array.isArray(store.db.live_global_events) && store.db.live_global_events.length > 0);
   const overlapHtml = plan.overlaps.recommendations.length > 0
     ? plan.overlaps.recommendations.map(r => `
         <div class="alert ${r.severity}" style="margin-bottom:8px;">
-          <div class="alert-title">${esc(r.title)}</div>
+          <div class="flex-between" style="gap:8px;flex-wrap:wrap;">
+            <div class="alert-title">${esc(r.title)}</div>
+            ${r.canToggleCvcMin ? `
+              <button class="btn btn-xs ${plan.overlaps.cvcMinReached ? "" : "btn-primary"}" data-toggle-cvc-min>
+                ${plan.overlaps.cvcMinReached ? "Undo Clan Min" : "Mark Clan Min Reached ✓"}
+              </button>
+            ` : ""}
+          </div>
           <div class="alert-body">${esc(r.detail)}</div>
         </div>
       `).join("")
     : (hasConfiguredEvents
         ? `<div class="muted-text">Nothing needed — no active double-dip overlaps in the next 48h ✓ (follow Energy Waterfall).</div>`
-        : `<div class="muted-text">Not configured — add events in <strong>UTC Clocks &amp; Events</strong> to track Fusion / Double-Dip overlaps.</div>`);
+        : `<div class="muted-text">Not configured — add events in <strong>Events</strong> tab or sync live Raid to track Double-Dip overlaps.</div>`);
 
   const completedCount = plan.selectedTasks.filter(t => t.completed).length;
   const orderedTasks = [
@@ -920,6 +942,26 @@ function renderDashboard(plan) {
 
     <div class="grid-main section-gap">
       <div>
+        ${plan.bastionSweep?.needsAction ? `
+        <div class="card" style="margin-bottom:12px;border-color:rgba(254,92,0,0.45);">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Bastion Sweep — Action Needed (${plan.bastionSweep.count})</h2>
+              <p class="card-subtitle">Only appears when your Gem Mine, Marketplace, Sparring Pit, Soul Merchant, or Arena Chest needs attention</p>
+            </div>
+            <button class="btn btn-xs" data-goto-tab="bank">Open Bank &amp; Shops →</button>
+          </div>
+          <div style="display:grid;gap:7px;">
+            ${plan.bastionSweep.items.map(b => `
+              <div class="alert ${b.severity}" style="margin:0;padding:8px 11px;">
+                <div class="alert-title">${esc(b.icon)} ${esc(b.label)}</div>
+                <div class="alert-body">${esc(b.action)}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+        ` : ""}
+
         <div class="card">
           <div class="card-header">
             <div>
@@ -1580,9 +1622,16 @@ function renderBank(plan) {
               const isUnsetOpt = item.source === "live_direct_opt" && (rawVal === undefined || rawVal === null);
               const val = isUnsetOpt ? 0 : (item.key === "cb_keys_remaining" && plan.liveCbKeys ? plan.liveCbKeys.keys : Number(rawVal ?? 0));
               const isUnverifiedManual = isManual && !(verified[item.section] || (item.section === "brews_chickens" && verified.vault));
-              const pct = item.target > 0 ? Math.min(100, Math.round((val / item.target) * 100)) : 100;
+              const isSpendDown = Boolean(item.spendDown);
+              const pct = isSpendDown
+                ? (item.target > 0 ? Math.min(100, Math.max(0, Math.round(((item.target - val) / item.target) * 100))) : 100)
+                : (item.target > 0 ? Math.min(100, Math.round((val / item.target) * 100)) : 100);
               const deltaGoal = Number((val - item.target).toFixed(2));
-              const cls = isUnsetOpt || isUnverifiedManual ? "muted" : (val >= item.target ? "pass" : val >= item.min ? "info" : "fail");
+              const cls = isUnsetOpt || isUnverifiedManual
+                ? "muted"
+                : isSpendDown
+                  ? (val === 0 ? "pass" : (val >= item.target ? "fail" : "gold"))
+                  : (val >= item.target ? "pass" : val >= item.min ? "info" : "fail");
               const extraNote = (item.key === "cb_keys_remaining" && plan.liveCbKeys?.nextInText)
                 ? ` (${plan.liveCbKeys.nextInText})`
                 : (item.key === "brews_total" && acc.brews_synced_live)
@@ -1590,6 +1639,18 @@ function renderBank(plan) {
                   : (item.key === "chickens_5" && acc.feasts)
                     ? ` (+${acc.feasts} Feast)`
                     : "";
+              const gapColor = isUnsetOpt || isUnverifiedManual
+                ? "var(--text-muted)"
+                : isSpendDown
+                  ? (val === 0 ? "var(--status-pass)" : (val >= item.target ? "var(--status-fail)" : "var(--status-warn)"))
+                  : (deltaGoal >= 0 ? "var(--status-pass)" : "var(--status-warn)");
+              const gapText = isUnsetOpt
+                ? "Optional"
+                : isUnverifiedManual
+                  ? "Enter count"
+                  : isSpendDown
+                    ? (val === 0 ? "All spent ✓" : (val >= item.target ? `FULL — Spend ${val.toLocaleString()} left!` : `Spend ${val.toLocaleString()} left`))
+                    : (deltaGoal >= 0 ? `+${deltaGoal.toLocaleString()}${item.unit}` : `Need ${Math.abs(deltaGoal).toLocaleString()}${item.unit}`);
               return `
                 <tr>
                   <td>
@@ -1604,10 +1665,10 @@ function renderBank(plan) {
                           ? `<span class="muted-text">—</span>`
                           : `<strong>${val.toLocaleString()}${esc(item.unit)}</strong><span class="muted-text" style="font-size:10px;">${esc(extraNote)}</span>`)}
                   </td>
-                  <td class="num muted-text">${item.min.toLocaleString()}${esc(item.unit)}</td>
-                  <td class="num"><strong>${item.target.toLocaleString()}${esc(item.unit)}</strong></td>
-                  <td class="num" style="color:${isUnsetOpt || isUnverifiedManual ? "var(--text-muted)" : (deltaGoal >= 0 ? "var(--status-pass)" : "var(--status-warn)")}">
-                    ${isUnsetOpt ? "Optional" : (isUnverifiedManual ? "Enter count" : (deltaGoal >= 0 ? `+${deltaGoal.toLocaleString()}${esc(item.unit)}` : `Need ${Math.abs(deltaGoal).toLocaleString()}${esc(item.unit)}`))}
+                  <td class="num muted-text">${isSpendDown ? `Max ${item.target.toLocaleString()}` : `${item.min.toLocaleString()}${esc(item.unit)}`}</td>
+                  <td class="num"><strong>${isSpendDown ? "0 left" : `${item.target.toLocaleString()}${esc(item.unit)}`}</strong></td>
+                  <td class="num" style="color:${gapColor}">
+                    ${esc(gapText)}
                   </td>
                   <td style="min-width:110px;">
                     <div class="progress-track"><div class="progress-fill ${cls === "info" ? "gold" : cls}" style="width:${isUnsetOpt ? 0 : pct}%"></div></div>
@@ -1832,7 +1893,7 @@ function renderBank(plan) {
     ${renderRepeatableCcFusionsCard(plan)}
     ` : ""}
 
-    ${renderBankSection("Daily & Weekly Keys", "All 13 keys & tokens synced live from Raid — Doom Tower keys strictly cap at 10/day with no rollover", BANK_CATALOG.keys)}
+    ${renderBankSection("Daily & Weekly Keys", "All 13 keys & tokens synced live from Raid — empty (0 left) is GREEN ✓, full/unspent keys highlight in orange/red so you spend them before reset", BANK_CATALOG.keys)}
     ${plan.soulEconomy ? (() => {
       const se = plan.soulEconomy;
       return `
@@ -2883,8 +2944,88 @@ function renderBlockers(plan) {
 function renderSchedule(plan) {
   const simVal = store.db.settings?.simulated_utc || "";
   const yamlStr = eventsToYaml(store.db.calendar_events);
+  const evCatBadge = (cat) => {
+    const c = String(cat || "EVENT").toUpperCase();
+    if (c === "DT_TOURNEY") return { txt: "DUNGEON TOURNEY", cls: "gold" };
+    if (c === "GEAR_HUNTERS") return { txt: "GEAR HUNTERS", cls: "pass" };
+    if (c === "GEAR_ENHANCE") return { txt: "GEAR ENHANCEMENT", cls: "info" };
+    if (c === "SOUL_EVENT") return { txt: "SOUL EVENT", cls: "void" };
+    if (c === "CHAMP_TRAIN") return { txt: "CHAMP TRAINING", cls: "pass" };
+    if (c === "CHAMP_CHASE") return { txt: "CHAMP CHASE", cls: "gold" };
+    if (c === "SUMMON_RUSH") return { txt: "SUMMON RUSH", cls: "fail" };
+    if (c === "CVC_PR") return { txt: "PR CvC", cls: "pass" };
+    if (c === "CVC_NONPR") return { txt: "NON-PR CvC", cls: "muted" };
+    if (c === "ASCENSION_TOURNEY") return { txt: "ASCENSION", cls: "info" };
+    if (c === "ARENA_TOURNEY") return { txt: "ARENA", cls: "muted" };
+    return { txt: c.replace(/_/g, " "), cls: "muted" };
+  };
+  const activeEvs = plan.overlaps?.active || [];
+  const upcomingEvs = [...(plan.overlaps?.upcoming48h || []), ...(plan.overlaps?.future || [])];
 
   return `
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Active &amp; Upcoming Rotating Events &amp; Tournaments</h2>
+          <p class="card-subtitle">Live in-game Raid events &amp; tournaments merged with your custom YAML schedule — feeds the Double-Dip Radar &amp; Energy Sink automatically</p>
+        </div>
+        <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+          <span class="badge ${activeEvs.length > 0 ? "pass" : "muted"}">${activeEvs.length} Active Now</span>
+          <span class="badge ${upcomingEvs.length > 0 ? "info" : "muted"}">${upcomingEvs.length} Upcoming</span>
+          ${(plan.overlaps?.hasActiveCvcPr || plan.overlaps?.hasActiveCvcNonPr) ? `
+            <button class="btn btn-xs ${plan.overlaps.cvcMinReached ? "" : "btn-primary"}" data-toggle-cvc-min>
+              ${plan.overlaps.cvcMinReached ? "CvC Clan Min ✓ (Undo)" : "Mark CvC Clan Min Reached ✓"}
+            </button>
+          ` : ""}
+        </div>
+      </div>
+
+      ${activeEvs.length > 0 ? `
+        <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:var(--status-pass);margin-bottom:6px;">Live Right Now</div>
+        <div class="grid-2" style="gap:8px;margin-bottom:${upcomingEvs.length > 0 ? "14px" : "0"};">
+          ${activeEvs.map(ev => {
+            const b = evCatBadge(ev.category);
+            return `
+              <div style="padding:10px 12px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+                <div class="flex-between" style="gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:13px;">${esc(ev.name)}</strong>
+                  <div class="flex-row" style="gap:4px;">
+                    <span class="badge ${b.cls}" style="font-size:10px;">${esc(b.txt)}</span>
+                    ${ev.source === "live_raid" ? `<span class="badge pass" style="font-size:9.5px;">LIVE</span>` : ""}
+                  </div>
+                </div>
+                <div class="flex-between muted-text" style="font-size:11.5px;margin-top:5px;">
+                  <span>Ends in <strong style="color:var(--accent-gold);">${esc(formatDuration(ev.msLeft))}</strong></span>
+                  <span class="mono">${esc(String(ev.end_utc || "").slice(0, 16).replace("T", " "))} UTC</span>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      ` : `<div class="muted-text" style="margin-bottom:${upcomingEvs.length > 0 ? "10px" : "0"};">No active rotating events synced yet — launch Raid &amp; click <strong>Sync Now</strong> (or paste upcoming events in the YAML editor below).</div>`}
+
+      ${upcomingEvs.length > 0 ? `
+        <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:var(--text-secondary);margin-bottom:6px;">Upcoming Events &amp; Tournaments</div>
+        <div class="grid-2" style="gap:8px;">
+          ${upcomingEvs.slice(0, 8).map(ev => {
+            const b = evCatBadge(ev.category);
+            return `
+              <div style="padding:9px 11px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);opacity:0.9;">
+                <div class="flex-between" style="gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:12.5px;">${esc(ev.name)}</strong>
+                  <span class="badge ${b.cls}" style="font-size:10px;">${esc(b.txt)}</span>
+                </div>
+                <div class="flex-between muted-text" style="font-size:11.5px;margin-top:4px;">
+                  <span>Starts in <strong>${esc(formatDuration(ev.msUntilStart))}</strong></span>
+                  <span class="mono">${esc(String(ev.start_utc || "").slice(0, 16).replace("T", " "))} UTC</span>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      ` : ""}
+    </div>
+
     <div class="card">
       <div class="card-header">
         <div>
@@ -4174,16 +4315,23 @@ function renderPlaybook(plan) {
         `).join("")}
       </div>
 
+      <div class="muted-text" style="font-size:12px;margin-bottom:10px;">
+        <strong>Auto-tracked from your live account:</strong> Completed phases below are checked off automatically based on your 6★ roster, masteries, account level &amp; dungeon clears — this roadmap is a visual guide and does not override your live Command Center priorities (your stage is already auto-detected!).
+      </div>
+
       <div style="display:grid;gap:8px;margin-bottom:14px;">
         ${j.phases.map(ph => {
-          const isCurrent = ph.id === j.activePhase?.id;
+          const isCurrent = ph.id === j.activePhase?.id && !ph.completed;
+          const isDone = Boolean(ph.completed);
           return `
-          <details class="clean-drawer" ${isCurrent ? "open" : ""} style="margin-bottom:0;${isCurrent ? "border-color:var(--accent-gold);" : ""}">
+          <details class="clean-drawer" ${isCurrent ? "open" : ""} style="margin-bottom:0;${isDone ? "border-color:rgba(52,211,153,0.45);" : isCurrent ? "border-color:var(--accent-gold);" : ""}">
             <summary>
-              <span class="flex-row" style="gap:8px;">
-                <span class="badge ${isCurrent ? "gold" : "muted"}">${esc(ph.dayRange)}</span>
-                <strong style="color:var(--text-primary);">${esc(ph.title)}</strong>
-                ${isCurrent ? `<span class="badge pass" style="font-size:10px;">YOUR CURRENT PHASE</span>` : ""}
+              <span class="flex-row" style="gap:8px;flex-wrap:wrap;">
+                <span class="badge ${isDone ? "pass" : isCurrent ? "gold" : "muted"}">${isDone ? "✓ " : ""}${esc(ph.dayRange)}</span>
+                <strong style="color:${isDone ? "var(--status-pass)" : "var(--text-primary)"};">${esc(ph.title)}</strong>
+                ${isDone ? `<span class="badge pass" style="font-size:10px;">✓ COMPLETED</span>` : ""}
+                ${isCurrent ? `<span class="badge gold" style="font-size:10px;">YOUR CURRENT PHASE</span>` : ""}
+                ${ph.completionNote ? `<span class="muted-text" style="font-size:11px;">(${esc(ph.completionNote)})</span>` : ""}
               </span>
             </summary>
             <div style="display:grid;gap:10px;font-size:13px;">
@@ -4191,7 +4339,7 @@ function renderPlaybook(plan) {
               <div>
                 <strong>What You Can Achieve:</strong>
                 <ul class="starter-list" style="margin-top:6px;">
-                  ${ph.achieves.map((a, idx) => `<li><span class="starter-num">${idx + 1}</span><span>${esc(a)}</span></li>`).join("")}
+                  ${ph.achieves.map((a, idx) => `<li><span class="starter-num" style="${isDone ? "background:var(--status-pass);color:#0b0e14;" : ""}">${isDone ? "✓" : idx + 1}</span><span style="${isDone ? "opacity:0.85;" : ""}">${esc(a)}</span></li>`).join("")}
                 </ul>
               </div>
               <div class="alert info" style="margin:0;padding:8px 12px;">
@@ -4496,7 +4644,7 @@ function renderSyncHub(plan) {
     <div class="card" style="margin-bottom:16px;">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Direct Raid Live Sync (100% Standalone &amp; Read-Only)</h2>
+          <h2 class="card-title">Settings &amp; Direct Raid Live Sync (100% Standalone &amp; Read-Only)</h2>
           <p class="card-subtitle">Reads your live Raid: Shadow Legends session directly — Energy, Silver, Gems, Shards, Potions, Brews, Chickens, Skill Tomes, Keys, Quests, Boss Damage, Artifacts, Relics &amp; Roster with zero third-party tools required.</p>
         </div>
         <div class="flex-row">
@@ -4511,11 +4659,24 @@ function renderSyncHub(plan) {
     <div class="card" style="margin-bottom:16px;">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Desktop App &amp; Window Behavior</h2>
-          <p class="card-subtitle">Closing the window minimizes quietly to your Windows System Tray (right-click the tray icon to quit or sync anytime)</p>
+          <h2 class="card-title">Desktop App, Window Behavior &amp; Auto-Updates</h2>
+          <p class="card-subtitle">Closing the window minimizes quietly to your Windows System Tray • Current build: <strong class="mono">${esc(desktopState.current_version || `Build #${desktopState.current_build || "?"}`)}</strong></p>
         </div>
-        <span class="badge pass">Native Desktop App ✓</span>
+        <div class="flex-row" style="gap:6px;">
+          <button class="btn btn-sm" id="btn-check-update" ${updateState.checking ? "disabled" : ""}>${updateState.checking ? "Checking..." : "Check for Updates"}</button>
+          ${updateState.update_available ? `<button class="btn btn-primary btn-sm" data-install-update ${updateState.installing ? "disabled" : ""}>${updateState.installing ? "Downloading..." : `Install ${esc(updateState.latest_version || `Build #${updateState.latest_build}`)}`}</button>` : ""}
+          <span class="badge pass">Native Desktop App ✓</span>
+        </div>
       </div>
+      ${updateState.checked ? `
+        <div class="muted-text" style="font-size:12px;margin-bottom:10px;">
+          ${updateState.update_available
+            ? `<strong style="color:var(--accent-gold);">Update ready:</strong> ${esc(updateState.latest_version || `Build #${updateState.latest_build}`)} is available on GitHub (your installed build: #${updateState.current_build || desktopState.current_build || "?"}).`
+            : updateState.error
+              ? `Update check note: ${esc(updateState.error)}`
+              : `<strong style="color:var(--status-pass);">Up to date ✓</strong> (Installed: ${esc(updateState.current_version || desktopState.current_version || `Build #${desktopState.current_build || "?"}`)}).`}
+        </div>
+      ` : ""}
       <div class="grid-3" style="gap:10px;">
         <label class="gate-row" style="cursor:pointer;">
           <div>
@@ -4827,6 +4988,47 @@ function bindViewEvents(plan) {
   if (btnSyncAll) btnSyncAll.addEventListener("click", () => triggerLiveMcpSync("direct", true));
   document.querySelectorAll("[data-hud-sub]").forEach(btn => {
     btn.addEventListener("click", () => { hudSubTab = btn.dataset.hudSub; render(); });
+  });
+
+  document.querySelectorAll("[data-toggle-cvc-min]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      store.db.settings = store.db.settings || {};
+      const endKey = plan.overlaps?.activeCvcEndUtc || "";
+      if (!endKey) return;
+      const nowReached = !plan.overlaps?.cvcMinReached;
+      store.db.settings.cvc_min_reached_end_utc = nowReached ? endKey : "";
+      await store.save(store.db);
+      render();
+      showToast(nowReached ? "Marked CvC Clan Minimum Reached ✓ — personal focus complete for this cycle!" : "Cleared CvC Clan Minimum flag.");
+    });
+  });
+
+  const btnCheckUpdate = $("#btn-check-update");
+  if (btnCheckUpdate) {
+    btnCheckUpdate.addEventListener("click", () => runDesktopUpdateCheck(true));
+  }
+  const btnDismissUpdate = $("#btn-dismiss-update");
+  if (btnDismissUpdate) {
+    btnDismissUpdate.addEventListener("click", () => {
+      updateState.dismissed = true;
+      render();
+    });
+  }
+  document.querySelectorAll("[data-install-update]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      if (updateState.installing) return;
+      updateState.installing = true;
+      render();
+      showToast("Downloading latest installer from GitHub...");
+      const res = await store.installDesktopUpdate(updateState.download_url || "");
+      if (res?.ok) {
+        showToast("Installer launched! The app will close cleanly and relaunch on the new build.");
+      } else {
+        updateState.installing = false;
+        render();
+        showToast(`Update failed: ${res?.error || "Could not launch installer"}`);
+      }
+    });
   });
 
   document.querySelectorAll("[data-toggle-dt-ceiling]").forEach(btn => {
@@ -6088,6 +6290,10 @@ async function init() {
   if (mcpStatus.direct_raid_configured && store.db?.meta?.is_seed_data) {
     triggerLiveMcpSync("direct", false);
   }
+  // Quietly check GitHub Releases for a newer Windows build 4s after launch
+  if (desktopState.desktop_app) {
+    setTimeout(() => runDesktopUpdateCheck(false), 4000);
+  }
 
   // Passive auto-poll every 10s for background live sync updates
   setInterval(updateTopClock, 1000);
@@ -6104,6 +6310,33 @@ async function init() {
   // Background auto-sync watcher every 10 seconds
   runAutoSyncPoll(false);
   setInterval(() => runAutoSyncPoll(false), 10000);
+}
+
+async function runDesktopUpdateCheck(announce = false) {
+  if (!desktopState.desktop_app || updateState.checking) return;
+  updateState.checking = true;
+  if (announce) render();
+  try {
+    const res = await store.checkDesktopUpdate();
+    updateState = {
+      ...updateState,
+      ...res,
+      checked: true,
+      checking: false,
+      dismissed: announce ? false : updateState.dismissed
+    };
+    if (res?.update_available) {
+      showToast(`Update available: ${res.latest_version || `Build #${res.latest_build}`}! Click Install Update to upgrade.`);
+    } else if (announce) {
+      showToast(res?.error ? `Update check: ${res.error}` : `You're up to date (${res?.current_version || `Build #${res?.current_build || "?"}`}) ✓`);
+    }
+  } catch (err) {
+    updateState.checking = false;
+    updateState.checked = true;
+    updateState.error = err?.message || "Check failed";
+    if (announce) showToast(`Update check failed: ${updateState.error}`);
+  }
+  render({ background: !announce });
 }
 
 async function triggerLiveMcpSync(source = "direct", announce = true) {

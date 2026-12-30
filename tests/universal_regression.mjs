@@ -9,7 +9,7 @@ import {
   simulateWhatIfBuild,
   buildAutoFilledRoadmap
 } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/rulesEngine.js";
-import { CHIMERA_DIFFICULTIES } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/constants.js";
+import { CHIMERA_DIFFICULTIES, BANK_CATALOG } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/constants.js";
 
 function assert(cond, msg) {
   if (!cond) throw new Error("FAIL: " + msg);
@@ -519,6 +519,58 @@ const pitPlan = buildDailyPlan({
 assert(pitPlan.sparringPitAdvisor.attentionSlots === 2, "Sparring Pit must flag both 1 empty slot and 1 maxed slot");
 assert(pitPlan.sparringPitAdvisor.nextRecommendations[0].name === "Warmaiden", "4* Relickeeper ingredient (Warmaiden Lvl 1/40) must rank #1 for Sparring Pit");
 assert(pitPlan.criticalAlerts.some(a => /SPARRING PIT: 2 SLOTS EMPTY OR MAXED/i.test(a.title)), "Idle/maxed Sparring Pit slots must raise alert");
+
+// =========================================================================
+// TEST 21: Build #22 Polish — Safe Energy, Auto-Done Quests, Bastion Sweep,
+//          Double-Dip vs Energy Sink, CvC Clan Min, Spend-Down Keys & Playbook
+// =========================================================================
+const b22Now = new Date("2026-12-30T18:45:00Z");
+const b22Db = {
+  ...qaDb,
+  account_snapshot: {
+    ...qaDb.account_snapshot,
+    energy_curr: 30,
+    energy_cap: 129,
+    snapshot_utc: b22Now.toISOString(),
+    progression_profile: {
+      ...(qaDb.account_snapshot.progression_profile || {}),
+      dungeons: { dragon: "Hard 1", spider: "Stage 20 Normal", fire_knight: "Stage 20 Normal", ice_golem: "Stage 20 Normal" }
+    }
+  },
+  live_quests: {
+    groups: [
+      { group: "daily", completed: 8, total: 8, readyToClaim: 0, remaining: 0, remainingQuests: [], readyToClaimQuests: [] },
+      { group: "advanced", completed: 11, total: 11, readyToClaim: 0, remaining: 0, remainingQuests: [], readyToClaimQuests: [] }
+    ]
+  },
+  live_village: { gem_mine_level: 3, produced_gems: 12, great_hall_total: 40, great_hall_max_stat: 6, sparring_pit_level: 1 },
+  live_global_events: [
+    { name: "Get Artifacts (3d), 30-12-2026", category: "GEAR_ENHANCE", start_utc: "2026-12-30T08:00:00Z", end_utc: "2027-01-02T09:00:00Z", source: "live_raid" },
+    { name: "Upgrade Artifacts (3d), 29-12-2026", category: "GEAR_ENHANCE", start_utc: "2026-12-29T08:00:00Z", end_utc: "2027-01-01T08:00:00Z", source: "live_raid" },
+    { name: "Dragon Turn Attack", category: "EVENT", start_utc: "2026-12-30T08:00:00Z", end_utc: "2027-01-01T12:00:00Z", source: "live_raid" }
+  ],
+  settings: {
+    ...qaDb.settings,
+    cvc_min_reached_end_utc: "2026-12-31T08:48:00Z"
+  }
+};
+const b22Plan = buildDailyPlan(b22Db, b22Now);
+const drainTask = b22Plan.allTasks.find(t => t.id === "task-drain-energy");
+const dailyTask = b22Plan.allTasks.find(t => t.id === "task-daily-7");
+const advTask = b22Plan.allTasks.find(t => t.id === "task-adv-quests-fast");
+assert(drainTask && drainTask.waiting === true && drainTask.estMinutes === 0, "30/129 E must NOT be active Do-Now Drain Energy");
+assert(!/Drain Natural Energy/i.test(b22Plan.nextBestAction.label), "Do Now must NOT say Drain Natural Energy at 30/129 E");
+assert(dailyTask && dailyTask.completed === true && dailyTask.estMinutes === 0, "Daily Quests 8/8 with 0 unclaimed must auto-complete");
+assert(advTask && advTask.completed === true && advTask.estMinutes === 0, "Advanced Quests 11/11 with 0 unclaimed must auto-complete");
+assert(b22Plan.bastionSweep && b22Plan.bastionSweep.needsAction === true && b22Plan.bastionSweep.items.some(i => i.id === "gem_mine"), "Bastion Sweep card must surface Gem Mine 12/15");
+assert(!b22Plan.allTasks.some(t => t.id === "task-bastion-sweep"), "Generic task-bastion-sweep must be removed when live Bastion telemetry is active");
+assert(b22Plan.overlaps.hasDoubleDip === true && b22Plan.overlaps.doubleDip.dungeonLabel === "Dragon", "Dragon Turn Attack + Get Artifacts (Gear Hunters) must trigger Double-Dip!");
+assert(b22Plan.energy.waterfall.find(w => w.activeToday)?.id === "double_dip", "Active Double-Dip must promote Dragon Stage 20 above Minotaur 15 as #1 Energy Sink!");
+assert(b22Plan.journey.phases.find(p => p.id === "phase-1")?.completed === true && b22Plan.journey.phases.find(p => p.id === "phase-2")?.completed === true, "Playbook Phases 1 & 2 must auto-mark COMPLETED for endgame roster");
+assert(BANK_CATALOG.keys.every(k => k.spendDown === true), "All BANK_CATALOG.keys must have spendDown: true for reversed key colors");
+
+const b22CleanBastion = buildDailyPlan({ ...b22Db, live_village: { gem_mine_level: 3, produced_gems: 1 }, live_arenas: { classic_unclaimed_chest: false }, live_market: null, live_sparring_pit: null }, b22Now);
+assert(b22CleanBastion.bastionSweep.needsAction === false && b22CleanBastion.bastionSweep.items.length === 0, "Bastion Sweep card must stay hidden when nothing needs action");
 
 print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);

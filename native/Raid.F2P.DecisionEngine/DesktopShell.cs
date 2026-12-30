@@ -56,14 +56,20 @@ internal static class DesktopShell
 
     public static bool IsActive => _appContext != null;
 
-    public static object GetState() => new
+    public static object GetState()
     {
-        desktop_app = true,
-        main_topmost = _prefs.MainTopMost,
-        hud_topmost = _prefs.HudTopMost,
-        hud_open = _hudForm != null && !_hudForm.IsDisposed && _hudForm.Visible,
-        start_with_windows = IsStartWithWindowsEnabled(),
-    };
+        var (ver, build) = Program.GetCurrentVersionInfo();
+        return new
+        {
+            desktop_app = true,
+            main_topmost = _prefs.MainTopMost,
+            hud_topmost = _prefs.HudTopMost,
+            hud_open = _hudForm != null && !_hudForm.IsDisposed && _hudForm.Visible,
+            start_with_windows = IsStartWithWindowsEnabled(),
+            current_version = ver,
+            current_build = build,
+        };
+    }
 
     public static void Run(
         string baseUrl,
@@ -142,6 +148,23 @@ internal static class DesktopShell
         };
         _miStartWithWin.Click += (_, _) => SetStartWithWindows(!IsStartWithWindowsEnabled());
 
+        var miUpdate = new ToolStripMenuItem("Check for Updates", null, async (_, _) =>
+        {
+            var info = await Program.CheckForUpdateAsync();
+            if (info.UpdateAvailable)
+            {
+                ShowBalloon("Update Available!", $"Build #{info.LatestBuild} ({info.LatestVersion}) is ready. Open Dashboard to install in 1 click.");
+                ShowMainWindow();
+            }
+            else if (!string.IsNullOrEmpty(info.Error))
+            {
+                ShowBalloon("Update Check", info.Error);
+            }
+            else
+            {
+                ShowBalloon("Up to Date", $"You're on the latest build ({info.CurrentVersion}).");
+            }
+        });
         var miBrowser = new ToolStripMenuItem("Open in Web Browser", null, (_, _) => OpenExternalUrl(_baseUrl));
         var miFolder = new ToolStripMenuItem("Open Data Folder", null, (_, _) =>
         {
@@ -154,6 +177,7 @@ internal static class DesktopShell
             miOpen,
             miHud,
             miSync,
+            miUpdate,
             new ToolStripSeparator(),
             _miMainTopMost,
             _miHudTopMost,

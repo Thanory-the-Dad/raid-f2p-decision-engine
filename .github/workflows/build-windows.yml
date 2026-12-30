@@ -11,6 +11,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -32,7 +35,7 @@ jobs:
 
       - name: Publish Standalone Windows Desktop App (.exe)
         run: |
-          dotnet publish native\Raid.F2P.DecisionEngine\Raid.F2P.DecisionEngine.csproj -c Release -f net8.0-windows -r win-x64 -p:SelfContained=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false -o publish\decision-engine
+          dotnet publish native\Raid.F2P.DecisionEngine\Raid.F2P.DecisionEngine.csproj -c Release -f net8.0-windows -r win-x64 -p:SelfContained=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false -p:Version=1.2.${{ github.run_number }} -p:InformationalVersion=1.2.${{ github.run_number }} -o publish\decision-engine
 
       - name: Prepare Release Docs
         shell: pwsh
@@ -48,7 +51,7 @@ jobs:
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
           }
-          & $iscc "native\installer\RaidF2PDecisionEngine.iss"
+          & $iscc "/DMyAppVersion=1.2.${{ github.run_number }}" "native\installer\RaidF2PDecisionEngine.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item "publish\installer\RaidF2PDecisionEngine-Setup.exe"
 
@@ -58,3 +61,15 @@ jobs:
           name: RaidF2P-DecisionEngine-Windows-Setup
           path: publish/installer/RaidF2PDecisionEngine-Setup.exe
           retention-days: 30
+
+      - name: Publish GitHub Release (Auto-Update Feed)
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v1.2.${{ github.run_number }}"
+          gh release create $tag "publish\installer\RaidF2PDecisionEngine-Setup.exe" `
+            --title "Build #${{ github.run_number }} ($tag)" `
+            --notes "Automated Windows Desktop Build #${{ github.run_number }} (commit ${{ github.sha }}). In-app auto-updater checks this release feed automatically." `
+            --latest

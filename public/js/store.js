@@ -214,6 +214,30 @@ export class DataStore {
     return { ok: false };
   }
 
+  async checkDesktopUpdate() {
+    if (this.mode !== "local_server") return { ok: false, update_available: false };
+    try {
+      const res = await fetch("/api/desktop/check-update", { cache: "no-store" });
+      if (res.ok) return res.json();
+    } catch {}
+    return { ok: false, update_available: false };
+  }
+
+  async installDesktopUpdate(downloadUrl = "") {
+    if (this.mode !== "local_server") return { ok: false, error: "Desktop app required" };
+    try {
+      const res = await fetch("/api/desktop/install-update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ download_url: downloadUrl })
+      });
+      if (res.ok) return res.json();
+      return { ok: false, error: `HTTP ${res.status}` };
+    } catch (e) {
+      return { ok: false, error: e?.message || "Update request failed" };
+    }
+  }
+
   async getHistory(range = "7d") {
     if (this.mode === "local_server") {
       try {

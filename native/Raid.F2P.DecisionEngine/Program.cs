@@ -35,6 +35,84 @@ internal static class Program
     private static string LastMirrorNote = "Not configured";
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
 
+    private const string GitHubRepo = "Thanory-the-Dad/raid-f2p-decision-engine";
+    private const string AllowedDownloadPrefix = "https://github.com/Thanory-the-Dad/raid-f2p-decision-engine/releases/download/";
+
+    internal sealed record UpdateCheckResult(
+        bool Ok,
+        string CurrentVersion,
+        int CurrentBuild,
+        string LatestVersion,
+        int LatestBuild,
+        bool UpdateAvailable,
+        string DownloadUrl,
+        string ReleaseUrl,
+        string? Error);
+
+    internal static (string Version, int Build) GetCurrentVersionInfo()
+    {
+        var infoVer = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString()
+            ?? "1.2.22";
+        int plusIdx = infoVer.IndexOf('+');
+        if (plusIdx > 0) infoVer = infoVer[..plusIdx];
+        string clean = infoVer.Trim().TrimStart('v', 'V');
+        int build = ParseBuildNumber(clean);
+        return ($"v{clean}", build);
+    }
+
+    private static int ParseBuildNumber(string tagOrVersion)
+    {
+        string clean = (tagOrVersion ?? "").Trim().TrimStart('v', 'V');
+        var parts = clean.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 3 && int.TryParse(parts[2], out int b)) return b;
+        if (parts.Length == 1 && int.TryParse(parts[0], out int b1)) return b1;
+        return 0;
+    }
+
+    internal static async Task<UpdateCheckResult> CheckForUpdateAsync()
+    {
+        var (curVer, curBuild) = GetCurrentVersionInfo();
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{GitHubRepo}/releases/latest");
+            req.Headers.UserAgent.ParseAdd("RaidF2PDecisionEngine/1.2");
+            req.Headers.Accept.ParseAdd("application/vnd.github+json");
+            using var resp = await SharedHttp.SendAsync(req);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return new UpdateCheckResult(false, curVer, curBuild, "", 0, false, "", "",
+                    resp.StatusCode == HttpStatusCode.NotFound ? "No published GitHub releases yet." : $"GitHub API HTTP {(int)resp.StatusCode}");
+            }
+            string json = await resp.Content.ReadAsStringAsync();
+            var obj = JObject.Parse(json);
+            string tag = obj.Value<string>("tag_name") ?? "";
+            string htmlUrl = obj.Value<string>("html_url") ?? "";
+            int latestBuild = ParseBuildNumber(tag);
+            string downloadUrl = "";
+            if (obj["assets"] is JArray assets)
+            {
+                foreach (var a in assets)
+                {
+                    string name = a.Value<string>("name") ?? "";
+                    string url = a.Value<string>("browser_download_url") ?? "";
+                    if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && url.StartsWith(AllowedDownloadPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        downloadUrl = url;
+                        break;
+                    }
+                }
+            }
+            bool avail = latestBuild > curBuild && !string.IsNullOrEmpty(downloadUrl);
+            return new UpdateCheckResult(true, curVer, curBuild, tag, latestBuild, avail, downloadUrl, htmlUrl, null);
+        }
+        catch (Exception ex)
+        {
+            return new UpdateCheckResult(false, curVer, curBuild, "", 0, false, "", "", ex.Message);
+        }
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -784,7 +862,26 @@ internal static class Program
                         return;
                     }
 #endif
-                    await WriteJsonAsync(resp, 200, new { desktop_app = false, main_topmost = false, hud_topmost = false, hud_open = false, start_with_windows = false });
+                    var (curVer, curBuild) = GetCurrentVersionInfo();
+                    await WriteJsonAsync(resp, 200, new { desktop_app = false, main_topmost = false, hud_topmost = false, hud_open = false, start_with_windows = false, current_version = curVer, current_build = curBuild });
+                    return;
+                }
+
+                if (path == "/api/desktop/check-update")
+                {
+                    var u = await CheckForUpdateAsync();
+                    await WriteJsonAsync(resp, 200, new
+                    {
+                        ok = u.Ok,
+                        current_version = u.CurrentVersion,
+                        current_build = u.CurrentBuild,
+                        latest_version = u.LatestVersion,
+                        latest_build = u.LatestBuild,
+                        update_available = u.UpdateAvailable,
+                        download_url = u.DownloadUrl,
+                        release_url = u.ReleaseUrl,
+                        error = u.Error,
+                    });
                     return;
                 }
 
@@ -947,6 +1044,62 @@ internal static class Program
 #endif
                     await WriteJsonAsync(resp, 200, new { ok = false, desktop_app = false });
                     return;
+                }
+
+                if (path == "/api/desktop/install-update")
+                {
+                    var reqObj = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
+                    string dlUrl = (reqObj.Value<string>("download_url") ?? "").Trim();
+                    if (string.IsNullOrEmpty(dlUrl))
+                    {
+                        var check = await CheckForUpdateAsync();
+                        if (!check.UpdateAvailable || string.IsNullOrEmpty(check.DownloadUrl))
+                        {
+                            await WriteJsonAsync(resp, 400, new { ok = false, error = check.Error ?? "No newer build available." });
+                            return;
+                        }
+                        dlUrl = check.DownloadUrl;
+                    }
+                    if (!dlUrl.StartsWith(AllowedDownloadPrefix, StringComparison.OrdinalIgnoreCase)
+                        || !dlUrl.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await WriteJsonAsync(resp, 400, new { ok = false, error = "Invalid update download URL." });
+                        return;
+                    }
+                    try
+                    {
+                        string tempExe = Path.Combine(Path.GetTempPath(), $"RaidF2PDecisionEngine-Setup-update-{DateTime.UtcNow:yyyyMMddHHmmss}.exe");
+                        using var dlHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+                        dlHttp.DefaultRequestHeaders.UserAgent.ParseAdd("RaidF2PDecisionEngine/1.2");
+                        using (var stream = await dlHttp.GetStreamAsync(dlUrl))
+                        using (var fs = File.Create(tempExe))
+                        {
+                            await stream.CopyToAsync(fs);
+                        }
+                        Process.Start(new ProcessStartInfo
+                        {
+                            FileName = tempExe,
+                            Arguments = "/SILENT /CLOSEAPPLICATIONS",
+                            UseShellExecute = true,
+                        });
+                        await WriteJsonAsync(resp, 200, new { ok = true, launched = true, installer = tempExe });
+#if WINDOWS_DESKTOP
+                        if (DesktopShell.IsActive)
+                        {
+                            _ = Task.Run(async () =>
+                            {
+                                await Task.Delay(700);
+                                DesktopShell.QuitApplication();
+                            });
+                        }
+#endif
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        await WriteJsonAsync(resp, 500, new { ok = false, error = ex.Message });
+                        return;
+                    }
                 }
 
                 if (path == "/api/sync/push")

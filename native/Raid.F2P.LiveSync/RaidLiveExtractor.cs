@@ -298,8 +298,9 @@ public sealed class RaidMetadataOffsets
     public ulong BonusValue_IsAbsolute { get; init; }
     public ulong BonusValue_Value { get; init; }
 
-    // Global Event Dates
+    // Global Event Dates & Fallback Metadata
     public ulong GlobalEvent_DateCondition { get; init; }
+    public ulong GlobalEvent_InterfaceSettingsJson { get; init; }
     public ulong GlobalRatingDateCondition_Start { get; init; }
     public ulong GlobalRatingDateCondition_End { get; init; }
 
@@ -668,6 +669,7 @@ public sealed class RaidMetadataOffsets
             BonusValue_Value = TryFieldOffset("SharedModel.Meta.Artifacts.BonusValue", "_value"),
 
             GlobalEvent_DateCondition = TryFieldOffset("SharedModel.Meta.GlobalEvents.Entities.GlobalEvent", "DateCondition"),
+            GlobalEvent_InterfaceSettingsJson = TryFieldOffset("SharedModel.Meta.GlobalEvents.Entities.GlobalEvent", "InterfaceSettingsJson"),
             GlobalRatingDateCondition_Start = TryFieldOffset("Plarium.GS.Model.Modules.GlobalRatings.Entities.GlobalRatingDateCondition", "Start"),
             GlobalRatingDateCondition_End = TryFieldOffset("Plarium.GS.Model.Modules.GlobalRatings.Entities.GlobalRatingDateCondition", "End"),
 
@@ -2364,23 +2366,44 @@ public static class RaidLiveExtractor
                             try { return new DateTime(ticks, DateTimeKind.Utc); } catch { return null; }
                         }
 
-                        var evPtrs = mem.ReadListPointers(mem.ReadUInt64(eventsData + off.GlobalEventsData_Events), 128);
+                        var evPtrs = mem.ReadListPointers(mem.ReadUInt64(eventsData + off.GlobalEventsData_Events), 256);
                         foreach (ulong evPtr in evPtrs)
                         {
                             ulong qDataPtr = mem.ReadUInt64(evPtr + off.GlobalEvent_QuestData);
-                            if (qDataPtr < 0x10000) continue;
-                            ulong qPtr = mem.ReadUInt64(qDataPtr + off.GlobalEventQuestData_Quest);
-                            if (qPtr < 0x10000) continue;
+                            ulong qPtr = qDataPtr >= 0x10000 ? mem.ReadUInt64(qDataPtr + off.GlobalEventQuestData_Quest) : 0;
 
-                            var isPr = InspectQuestCvcPr(qPtr);
+                            bool? isPr = qPtr >= 0x10000 ? InspectQuestCvcPr(qPtr) : null;
                             if (isPr.HasValue && !snap.LiveCvcIsPr.HasValue)
                                 snap.LiveCvcIsPr = isPr.Value;
 
-                            // Read event name & Start/End UTC for live Double-Dip Overlap Radar
-                            ulong nameLt = mem.ReadUInt64(qPtr + off.Quest_Name);
-                            string evName = nameLt >= 0x10000
-                                ? mem.ReadManagedString(mem.ReadUInt64(nameLt + off.SharedLTextKey_DefaultValue)).Trim()
-                                : "";
+                            // Read event name (Quest.Name -> Quest.Description -> InterfaceSettingsJson fallback) & Start/End UTC
+                            string evName = "";
+                            if (qPtr >= 0x10000)
+                            {
+                                ulong nameLt = mem.ReadUInt64(qPtr + off.Quest_Name);
+                                if (nameLt >= 0x10000)
+                                    evName = mem.ReadManagedString(mem.ReadUInt64(nameLt + off.SharedLTextKey_DefaultValue)).Trim();
+                                if (string.IsNullOrWhiteSpace(evName) && off.Quest_Description > 0)
+                                {
+                                    ulong descLt = mem.ReadUInt64(qPtr + off.Quest_Description);
+                                    if (descLt >= 0x10000)
+                                        evName = mem.ReadManagedString(mem.ReadUInt64(descLt + off.SharedLTextKey_DefaultValue)).Trim();
+                                }
+                            }
+                            if (string.IsNullOrWhiteSpace(evName) && off.GlobalEvent_InterfaceSettingsJson > 0)
+                            {
+                                string cfgJson = mem.ReadManagedString(mem.ReadUInt64(evPtr + off.GlobalEvent_InterfaceSettingsJson));
+                                if (!string.IsNullOrWhiteSpace(cfgJson) && cfgJson.TrimStart().StartsWith("{"))
+                                {
+                                    try
+                                    {
+                                        var obj = Newtonsoft.Json.Linq.JObject.Parse(cfgJson);
+                                        evName = (obj.Value<string>("Title") ?? obj.Value<string>("Name") ?? obj.Value<string>("Header") ?? "").Trim();
+                                    }
+                                    catch { }
+                                }
+                            }
+
                             DateTime? stUtc = null, enUtc = null;
                             if (off.GlobalEvent_DateCondition > 0)
                             {
@@ -2395,17 +2418,26 @@ public static class RaidLiveExtractor
                             {
                                 string low = evName.ToLowerInvariant();
                                 string cat = isPr.HasValue ? (isPr.Value ? "CVC_PR" : "CVC_NONPR")
-                                    : (low.Contains("dungeon divers") || low.Contains("gear hunters")) ? "GEAR_HUNTERS"
-                                    : (low.Contains("dragon") || low.Contains("spider") || low.Contains("fire knight") || low.Contains("ice golem")) && low.Contains("tournament") ? "DT_TOURNEY"
-                                    : (low.Contains("champion training")) ? "CHAMP_TRAIN"
-                                    : (low.Contains("artifact") || low.Contains("gear enhancement")) ? "GEAR_ENHANCE"
+                                    : (low.Contains("get artifacts") || low.Contains("dungeon divers") || low.Contains("gear hunters")) ? "GEAR_HUNTERS"
+                                    : (low.Contains("upgrade artifacts") || low.Contains("gear enhancement") || low.Contains("artifact enhancement")) ? "GEAR_ENHANCE"
+                                    : ((low.Contains("dragon") || low.Contains("spider") || low.Contains("fire knight") || low.Contains("ice golem"))
+                                        && (low.Contains("tournament") || low.Contains("turn attack") || low.Contains("attack"))) ? "DT_TOURNEY"
+                                    : (low.Contains("sand devil") || low.Contains("phantom shogun") || low.Contains("shogun") || low.Contains("gear ascension")) ? "ASCENSION_TOURNEY"
+                                    : (low.Contains("champion training") || low.Contains("hero training")) ? "CHAMP_TRAIN"
                                     : (low.Contains("summon rush")) ? "SUMMON_RUSH"
                                     : (low.Contains("champion chase")) ? "CHAMP_CHASE"
-                                    : (low.Contains("soul")) ? "SOUL_EVENT"
+                                    : (low.Contains("soul chase") || low.Contains("soul rush") || low.Contains("soulstone") || low.Contains("soul")) ? "SOUL_EVENT"
+                                    : (low.Contains("arena")) ? "ARENA_TOURNEY"
+                                    : (low.Contains("deck of fate") || low.Contains("hero's path") || low.Contains("titan")) ? "SPECIAL_EVENT"
                                     : "EVENT";
+
+                                string displayName = evName;
+                                if (low.StartsWith("get artifacts")) displayName = $"Gear Hunters Event ({evName})";
+                                else if (low.StartsWith("upgrade artifacts")) displayName = $"Gear Enhancement Event ({evName})";
+
                                 snap.LiveGlobalEvents.Add(new LiveGlobalEventEntry
                                 {
-                                    Name = evName,
+                                    Name = displayName,
                                     Category = cat,
                                     StartUtc = stUtc,
                                     EndUtc = enUtc,

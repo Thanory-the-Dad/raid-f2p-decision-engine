@@ -300,7 +300,46 @@ export function evaluateFusionReadiness(account, settings, liveCcFusions = null)
   };
 }
 
-export function detectEventOverlaps(events, now, utc = null) {
+export function normalizeEventEntry(ev) {
+  if (!ev) return ev;
+  const rawName = String(ev.name || "").trim();
+  const low = rawName.toLowerCase();
+  let category = String(ev.category || "EVENT").toUpperCase();
+  let displayName = rawName;
+
+  if (low.includes("get artifacts") || low.includes("gear hunters") || low.includes("dungeon divers")) {
+    category = "GEAR_HUNTERS";
+    if (low.startsWith("get artifacts")) displayName = `Gear Hunters Event (${rawName})`;
+  } else if (low.includes("upgrade artifacts") || low.includes("gear enhancement") || low.includes("artifact enhancement")) {
+    category = "GEAR_ENHANCE";
+    if (low.startsWith("upgrade artifacts")) displayName = `Gear Enhancement Event (${rawName})`;
+  } else if ((low.includes("dragon") || low.includes("spider") || low.includes("fire knight") || low.includes("ice golem")) && (low.includes("tournament") || low.includes("turn attack") || low.includes("attack"))) {
+    category = "DT_TOURNEY";
+  } else if (low.includes("soul chase") || low.includes("soul rush") || low.includes("soulstone")) {
+    category = "SOUL_EVENT";
+  } else if (low.includes("champion training") || low.includes("hero training")) {
+    category = "CHAMP_TRAIN";
+  } else if (low.includes("champion chase")) {
+    category = "CHAMP_CHASE";
+  } else if (low.includes("summon rush")) {
+    category = "SUMMON_RUSH";
+  } else if (low.includes("sand devil") || low.includes("phantom shogun") || low.includes("gear ascension")) {
+    category = "ASCENSION_TOURNEY";
+  }
+
+  return { ...ev, category, name: displayName, raw_name: rawName };
+}
+
+function extractDungeonFromEventName(name) {
+  const low = String(name || "").toLowerCase();
+  if (low.includes("dragon")) return { key: "dragon", label: "Dragon" };
+  if (low.includes("spider")) return { key: "spider", label: "Spider" };
+  if (low.includes("fire knight")) return { key: "fire_knight", label: "Fire Knight" };
+  if (low.includes("ice golem")) return { key: "ice_golem", label: "Ice Golem" };
+  return { key: "dragon", label: "Dungeon" };
+}
+
+export function detectEventOverlaps(events, now, utc = null, settings = null) {
   const nowMs = now.getTime();
   const in48hMs = nowMs + 48 * 3600 * 1000;
 
@@ -308,7 +347,8 @@ export function detectEventOverlaps(events, now, utc = null) {
   const upcoming48h = [];
   const future = [];
 
-  for (const ev of events || []) {
+  for (const rawEv of events || []) {
+    const ev = normalizeEventEntry(rawEv);
     const startMs = new Date(ev.start_utc).getTime();
     const endMs = new Date(ev.end_utc).getTime();
     if (isNaN(startMs) || isNaN(endMs)) continue;
@@ -336,6 +376,7 @@ export function detectEventOverlaps(events, now, utc = null) {
   const activeGe = active.filter(e => e.category === "GEAR_ENHANCE");
   const activeCc = active.filter(e => e.category === "CHAMP_CHASE");
   const upcomingCc = upcoming48h.filter(e => e.category === "CHAMP_CHASE");
+  const activeSoul = active.filter(e => e.category === "SOUL_EVENT");
   const activeCvcPrRaw = active.filter(e => e.category === "CVC_PR");
   const activeCvcNonPrRaw = active.filter(e => e.category === "CVC_NONPR");
   const upcomingCvcPr = upcoming48h.filter(e => e.category === "CVC_PR");
@@ -350,19 +391,29 @@ export function detectEventOverlaps(events, now, utc = null) {
       if (activeCvcNonPr.length === 0) {
         activeCvcNonPr = activeCvcPrRaw.length > 0
           ? activeCvcPrRaw.map(e => ({ ...e, category: "CVC_NONPR", name: "Clan vs. Clan (No Personal Rewards)" }))
-          : [{ name: "Clan vs. Clan (No Personal Rewards)", category: "CVC_NONPR", msLeft: Math.max(0, new Date(cvcLiveClock.endUtc).getTime() - nowMs) }];
+          : [{ name: "Clan vs. Clan (No Personal Rewards)", category: "CVC_NONPR", end_utc: cvcLiveClock.endUtc, msLeft: Math.max(0, new Date(cvcLiveClock.endUtc).getTime() - nowMs) }];
       }
     } else if (cvcLiveClock.isPr === true && cvcLiveClock.detectedLive) {
       activeCvcNonPr = [];
       if (activeCvcPr.length === 0) {
         activeCvcPr = activeCvcNonPrRaw.length > 0
           ? activeCvcNonPrRaw.map(e => ({ ...e, category: "CVC_PR", name: "Clan vs. Clan (Personal Rewards)" }))
-          : [{ name: "Clan vs. Clan (Personal Rewards)", category: "CVC_PR", msLeft: Math.max(0, new Date(cvcLiveClock.endUtc).getTime() - nowMs) }];
+          : [{ name: "Clan vs. Clan (Personal Rewards)", category: "CVC_PR", end_utc: cvcLiveClock.endUtc, msLeft: Math.max(0, new Date(cvcLiveClock.endUtc).getTime() - nowMs) }];
       }
     }
   }
 
+  const activeCvcEndUtc = cvcLiveClock?.isActive
+    ? String(cvcLiveClock.endUtc || activeCvcPr[0]?.end_utc || activeCvcNonPr[0]?.end_utc || "")
+    : String(activeCvcPr[0]?.end_utc || activeCvcNonPr[0]?.end_utc || "");
+  const cvcMinReached = Boolean(
+    activeCvcEndUtc &&
+    settings?.cvc_min_reached_end_utc &&
+    String(settings.cvc_min_reached_end_utc) === activeCvcEndUtc
+  );
+
   // 1. Dungeon Tourney + Gear Hunters overlap or HOLD check
+  let doubleDip = null;
   for (const dt of activeDt) {
     const overlappingGh = activeGh.find(gh => gh.endMs > nowMs);
     if (overlappingGh) {
@@ -370,11 +421,25 @@ export function detectEventOverlaps(events, now, utc = null) {
       const remGh = Math.max(0, (overlappingGh.target_pts || 3700) - (overlappingGh.current_pts || 0));
       const s20EnergyDt = Math.ceil(remDt / 1.113);
       const s20RunsDt = Math.ceil(s20EnergyDt / 16);
+      const dng = extractDungeonFromEventName(dt.name);
+      const isTurnAttack = /turn attack/i.test(dt.name);
+      if (!doubleDip) {
+        doubleDip = {
+          tourneyName: dt.name,
+          gearHuntersName: overlappingGh.name,
+          dungeonKey: dng.key,
+          dungeonLabel: dng.label,
+          isTurnAttack,
+          msLeft: Math.min(dt.msLeft, overlappingGh.msLeft)
+        };
+      }
       recommendations.push({
         type: "DOUBLE_DIP_LIVE",
         severity: "pass",
         title: `DOUBLE-DIP ACTIVE: ${dt.name} + ${overlappingGh.name}`,
-        detail: `Farm Normal Stage 20 now (1.113 DT PPE & 0.76 GH PPE). Remaining DT target (${remDt} pts) = ~${s20EnergyDt.toLocaleString()} E (${s20RunsDt} runs), also crediting ~${Math.round(s20EnergyDt * 0.76).toLocaleString()} GH pts (GH rem: ${remGh}).`
+        detail: isTurnAttack
+          ? `Both ${dt.name} and ${overlappingGh.name} are live! Pause Minotaur 15 (drops 0 gear) and farm ${dng.label} Stage 20 Normal (or your fastest Hard/Rule clear) so every Energy spent credits BOTH events (Energy Sink below updated automatically).`
+          : `Farm ${dng.label} Normal Stage 20 now (1.113 DT PPE & 0.76 GH PPE). Remaining DT target (${remDt} pts) = ~${s20EnergyDt.toLocaleString()} E (${s20RunsDt} runs), also crediting ~${Math.round(s20EnergyDt * 0.76).toLocaleString()} GH pts (GH rem: ${remGh}).`
       });
     } else {
       const soonGh = upcomingGh.find(gh => gh.startMs < dt.endMs);
@@ -389,14 +454,41 @@ export function detectEventOverlaps(events, now, utc = null) {
     }
   }
 
-  // 2. Active CT + GE zero-penalty window
+  // 1b. Standalone Gear Hunters (no overlapping Dungeon Tournament detected)
+  if (!doubleDip && activeGh.length > 0) {
+    const ghTitles = activeGh.map(e => `${e.name} (ends in ${formatDuration(e.msLeft)})`).join(" • ");
+    recommendations.push({
+      type: "SOLO_GEAR_HUNTERS",
+      severity: "info",
+      title: "Gear Hunters Active (Solo — No Overlapping Dungeon Tourney)",
+      detail: `${ghTitles}. Minotaur 15 drops 0 gear, so keep Minotaur 15 as your #1 off-season Energy sink unless you want Gear Hunters milestones (if chasing milestones, run Stage 20 Normal Dungeons at 0.76 PPE instead).`
+    });
+  }
+
+  // 2. Active CT + GE zero-penalty window (clarify Silver vs Energy so zero conflict with Energy Sink!)
   if (activeCt.length > 0 || activeGe.length > 0) {
     const titles = [...activeCt, ...activeGe].map(e => `${e.name} (ends in ${formatDuration(e.msLeft)})`);
+    const silverOnly = activeGe.length > 0 && activeCt.length === 0;
     recommendations.push({
       type: "ZERO_PENALTY_WINDOW",
       severity: "info",
-      title: "Zero-Penalty Progression Window Active",
-      detail: `${titles.join(" • ")}. Any approved progression rank-up or gear roll executed before close avoids the 30% off-event opportunity-cost penalty and picks up free early milestones.`
+      title: silverOnly
+        ? "Gear Enhancement Window Active (Silver Event — 0 Energy)"
+        : "Zero-Penalty Progression Window Active",
+      detail: silverOnly
+        ? `${titles.join(" • ")}. Uses Silver only (0 Energy) — roll approved keeper gear to +12/+16 for free milestones while your Energy continues to flow into your #1 sink below.`
+        : `${titles.join(" • ")}. Any approved progression rank-up or gear roll executed before close avoids the 30% off-event opportunity-cost penalty and picks up free early milestones.`
+    });
+  }
+
+  // 2b. Soul Chase / Soul Rush notice
+  if (activeSoul.length > 0) {
+    const sTitles = activeSoul.map(e => `${e.name} (ends in ${formatDuration(e.msLeft)})`).join(" • ");
+    recommendations.push({
+      type: "SOUL_EVENT_LIVE",
+      severity: "info",
+      title: `Soul Event Live: ${activeSoul[0].name}`,
+      detail: `${sTitles}. Only pull Mortal/Immortal Soulstones here if you can hit a guaranteed milestone — otherwise hold for a 2× Awakening Boost or Deck of Fate.`
     });
   }
 
@@ -417,21 +509,43 @@ export function detectEventOverlaps(events, now, utc = null) {
     });
   }
 
-  // 4. CvC Personal Rewards vs Non-PR (Standard) guidance
+  // 4. CvC Personal Rewards vs Non-PR (Standard) guidance + Clan Min Reached support
   if (activeCvcPr.length > 0) {
-    recommendations.push({
-      type: "LIVE_PR_CVC",
-      severity: "pass",
-      title: `PR CvC LIVE NOW: ${activeCvcPr[0].name} (Ends in ${formatDuration(activeCvcPr[0].msLeft)})`,
-      detail: "Personal Rewards CvC is active! Check clan win probability (>=70%) first — if winning, deploy Legendary Tomes (3,000 pts), Epic Tomes (1,000 pts), Forge crafts, Great Hall & Spider 20 runs now; if losing, hold books for the next PR CvC."
-    });
+    if (cvcMinReached) {
+      recommendations.push({
+        type: "LIVE_CVC_COMPLETE",
+        severity: "pass",
+        canToggleCvcMin: true,
+        title: `PR CvC Personal Target Complete ✓ (Ends in ${formatDuration(activeCvcPr[0].msLeft)})`,
+        detail: "Marked complete for this CvC cycle ✓ Hold remaining Skill Tomes, Forge crafts & big point dumps for the next Personal Rewards CvC."
+      });
+    } else {
+      recommendations.push({
+        type: "LIVE_PR_CVC",
+        severity: "pass",
+        canToggleCvcMin: true,
+        title: `PR CvC LIVE NOW: ${activeCvcPr[0].name} (Ends in ${formatDuration(activeCvcPr[0].msLeft)})`,
+        detail: "Personal Rewards CvC is active! Check clan win probability (>=70%) first — if winning, deploy Legendary Tomes (3,000 pts), Epic Tomes (1,000 pts), Forge crafts, Great Hall & Spider 20 runs now; if losing, hold books for the next PR CvC."
+      });
+    }
   } else if (activeCvcNonPr.length > 0) {
-    recommendations.push({
-      type: "LIVE_NONPR_CVC",
-      severity: "info",
-      title: `Non-PR CvC LIVE (Standard — Ends in ${formatDuration(activeCvcNonPr[0].msLeft)})`,
-      detail: "No Personal Rewards this cycle — hit your clan minimum through natural daily play only. HOLD Legendary/Epic Skill Tomes, Glyphs, Relic Crafts & Forge dumps for the next Personal Rewards CvC!"
-    });
+    if (cvcMinReached) {
+      recommendations.push({
+        type: "LIVE_CVC_COMPLETE",
+        severity: "pass",
+        canToggleCvcMin: true,
+        title: `Non-PR CvC Clan Minimum Reached ✓ (Ends in ${formatDuration(activeCvcNonPr[0].msLeft)})`,
+        detail: "Clan minimum complete for this Non-PR CvC cycle ✓ Ignore CvC points for the rest of the cycle and keep saving Tomes, Glyphs & Forge crafts for the next Personal Rewards CvC."
+      });
+    } else {
+      recommendations.push({
+        type: "LIVE_NONPR_CVC",
+        severity: "info",
+        canToggleCvcMin: true,
+        title: `Non-PR CvC LIVE (Standard — Ends in ${formatDuration(activeCvcNonPr[0].msLeft)})`,
+        detail: "No Personal Rewards this cycle — hit your clan minimum through natural daily play only. HOLD Legendary/Epic Skill Tomes, Glyphs, Relic Crafts & Forge dumps for the next Personal Rewards CvC!"
+      });
+    }
   } else if (upcomingCvcPr.length > 0) {
     recommendations.push({
       type: "HOLD_FOR_PR_CVC",
@@ -445,11 +559,17 @@ export function detectEventOverlaps(events, now, utc = null) {
     active,
     upcoming48h,
     future,
+    hasDoubleDip: Boolean(doubleDip),
+    doubleDip,
+    hasActiveGH: activeGh.length > 0,
+    hasActiveDT: activeDt.length > 0,
     hasActiveCT: activeCt.length > 0,
     hasActiveGE: activeGe.length > 0,
     hasActiveFusion: active.some(e => e.category === "FUSION"),
     hasActiveCvcPr: activeCvcPr.length > 0,
     hasActiveCvcNonPr: activeCvcNonPr.length > 0,
+    activeCvcEndUtc,
+    cvcMinReached,
     recommendations
   };
 }
@@ -767,29 +887,46 @@ export function computeEnergyWaterfall(account, utcState, mode, overlapState, ro
     todayKeepHave.superior < todayKeepTarget.superior
   );
 
+  const hasDoubleDip = Boolean(overlapState?.hasDoubleDip && overlapState?.doubleDip);
+  const dd = overlapState?.doubleDip || null;
+
   const waterfall = [
     ...(unlocked.ironTwins ? [{
       priority: 1,
+      id: "iron_twins",
       title: "Sunday Void Iron Twins (6 Free Keys)",
       activeToday: utcState.isSundayVoid,
       status: utcState.isSundayVoid ? "DO TODAY (2x REWARDS)" : "Inactive (Sunday Only)",
       energyCost: utcState.isSundayVoid ? "120 E (6 keys)" : "0 E",
       reason: "Double/boosted Soul Coins & Essence occur ONLY on Sundays UTC. Skip 150-gem refill unless Gems > 2,000."
     }] : []),
-    {
+    ...(hasDoubleDip ? [{
       priority: 2,
+      id: "double_dip",
+      title: `DOUBLE-DIP: ${dd.dungeonLabel} Stage 20 (${dd.tourneyName} + Gear Hunters)`,
+      activeToday: true,
+      status: `ACTIVE OVERLAP (Ends in ${formatDuration(dd.msLeft)})`,
+      energyCost: "All expiring natural energy (<cap)",
+      reason: `Pause Minotaur 15 (drops 0 gear)! Every ${dd.dungeonLabel} run double-dips ${dd.tourneyName} + ${dd.gearHuntersName} simultaneously${dd.isTurnAttack ? " (check Turn Attack rules/restrictions!)" : " (Stage 20 Normal = 1.113 DT PPE & 0.76 GH PPE)"}.`
+    }] : []),
+    {
+      priority: hasDoubleDip ? 3 : 2,
+      id: "minotaur",
       title: "Minotaur Stage 15 (Masteries + Passive XP + ~1M Silver)",
-      activeToday: minoQueue.length > 0,
-      status: minoQueue.length > 0 ? `PRIMARY SINK (${minoQueue.length} champs queued)` : "Queue Clear",
+      activeToday: !hasDoubleDip && minoQueue.length > 0,
+      status: hasDoubleDip
+        ? "PAUSED FOR DOUBLE-DIP"
+        : (minoQueue.length > 0 ? `PRIMARY SINK (${minoQueue.length} champs queued)` : "Queue Clear"),
       energyCost: "All leftover natural regen (<130 cap)",
       reason: minoQueue.length > 0
-        ? `Zero-conflict farm (never has events/tournaments). Next up: ${minoQueue.slice(0, 3).map(c => c.name).join(", ")}. Completes 1 champ every ~3 days for 0 Gems.`
-        : "All priority 6★ champions have masteries — flow down to Priority 3."
+        ? `Zero-conflict farm (never has events/tournaments${overlapState?.hasActiveGE ? "; Gear Enhancement uses Silver only, so 0 conflict" : ""}). Next up: ${minoQueue.slice(0, 3).map(c => c.name).join(", ")}. Completes 1 champ every ~3 days for 0 Gems.`
+        : "All priority 6★ champions have masteries — flow down to next tier."
     },
     {
-      priority: 3,
+      priority: hasDoubleDip ? 4 : 3,
+      id: "potion_keep",
       title: `Potion Keep Buffer (${utcState.todayAffinity.keepOpen})`,
-      activeToday: todayKeepDeficit,
+      activeToday: !hasDoubleDip && todayKeepDeficit,
       status: !potionsEntered
         ? "ENTER COUNTS IN BANK TAB"
         : (todayKeepDeficit ? (utcState.isSundayVoid ? "URGENT — VOID KEEP ONLY OPENS SUNDAY" : "Top-Off Needed") : "Buffer Full"),
@@ -801,37 +938,40 @@ export function computeEnergyWaterfall(account, utcState, mode, overlapState, ro
             : `${utcState.todayAffinity.affinity} potion buffer is fusion-ready.`)
     },
     {
-      priority: 4,
+      priority: hasDoubleDip ? 5 : 4,
+      id: "food_prep",
       title: "Brutal 12-3 Food Pre-Leveling (HOLD Rank-Ups & Brews!)",
-      activeToday: true,
+      activeToday: !hasDoubleDip,
       status: overlapState.hasActiveCT ? "LIVE CT — Freebie Rank-Ups OK" : "Pre-Level Only (HOLD 4★/5★/6★ Ranks)",
       energyCost: "Surplus natural energy",
       reason: "Level 2★->20 & 3★->30 and keep all 5 Sparring Pit slots loaded with 4★ food. Hold rank-ups & brews for Champion Training / CvC."
     },
     {
-      priority: 5,
+      priority: hasDoubleDip ? 6 : 5,
+      id: "dungeons",
       title: (account.silver_m || 0) < 25
         ? "Spider 20 (Silver Recovery — Below 25M Floor)"
         : (dungeonMode?.preferStage20
             ? "Normal Stage 20 Dungeons (Peak Event PPE — Stage 20 Mode)"
             : "Hard Dungeons / Sand Devil (Mythical Gear Hunt Mode)"),
-      activeToday: minoQueue.length === 0 && !todayKeepDeficit,
+      activeToday: !hasDoubleDip && minoQueue.length === 0 && !todayKeepDeficit,
       status: (account.silver_m || 0) < 25
         ? "Silver Rebuild"
         : (dungeonMode?.preferStage20 ? "Stage 20 PPE Active" : "Hard Mythical Active"),
-      energyCost: "Only if Priorities 1–4 satisfied",
+      energyCost: "Only if upper tiers satisfied",
       reason: (account.silver_m || 0) < 25
         ? "Spider 20 Super Raids average ~100k silver / 32 E (~3,125 silver/E). Never crack Inbox refills or Gems off-season."
         : (dungeonMode?.reason || "Normal Stage 20 yields ~0.76 GH PPE vs ~0.68 on Hard 3 / FK 21.")
     }
   ];
 
-  const topActiveStep = waterfall.find(w => w.activeToday) || waterfall[3];
+  const topActiveStep = waterfall.find(w => w.activeToday) || waterfall.find(w => w.id === "food_prep") || waterfall[waterfall.length - 1];
   const stageMeta = (() => {
-    if (topActiveStep.priority === 1) return { stage: "Void Iron Twins 15", cost: 20, maxRuns: 6, note: "6 free keys today (2× Sunday rewards)" };
-    if (topActiveStep.priority === 2) return { stage: `Minotaur 15 (${minoQueue[0]?.name || "Queue"})`, cost: 14, maxRuns: 999, note: "Auto-stop when scrolls max" };
-    if (topActiveStep.priority === 3) return { stage: `${utcState.todayAffinity.affinity} Potion Keep 20`, cost: 16, maxRuns: 999, note: "Stop once potion buffer target is met" };
-    if (topActiveStep.priority === 4) return { stage: "Brutal 12-3 (Food Prep)", cost: 8, maxRuns: 999, note: "2× XP • pre-level 2★/3★ food, hold rank-ups" };
+    if (topActiveStep.id === "iron_twins") return { stage: "Void Iron Twins 15", cost: 20, maxRuns: 6, note: "6 free keys today (2× Sunday rewards)" };
+    if (topActiveStep.id === "double_dip") return { stage: `${dd.dungeonLabel} Stage 20 (Double-Dip)`, cost: 16, maxRuns: 999, note: `Credits ${dd.tourneyName} + ${dd.gearHuntersName}` };
+    if (topActiveStep.id === "minotaur") return { stage: `Minotaur 15 (${minoQueue[0]?.name || "Queue"})`, cost: 14, maxRuns: 999, note: "Auto-stop when scrolls max" };
+    if (topActiveStep.id === "potion_keep") return { stage: `${utcState.todayAffinity.affinity} Potion Keep 20`, cost: 16, maxRuns: 999, note: "Stop once potion buffer target is met" };
+    if (topActiveStep.id === "food_prep") return { stage: "Brutal 12-3 (Food Prep)", cost: 8, maxRuns: 999, note: "2× XP • pre-level 2★/3★ food, hold rank-ups" };
     return { stage: (account.silver_m || 0) < 25 ? "Spider 20" : "Dragon 20", cost: 16, maxRuns: 999, note: "Super Raids = 32 E/run" };
   })();
 
@@ -2653,8 +2793,6 @@ export function evaluateAccountJourney(account, roster = [], utc = {}, readiness
       : accountStage.id === "mid" ? Math.max(35, Math.min(60, 30 + sixStars * 3))
       : 75);
 
-  const activePhase = DAY_1_TO_90_PHASES.find(p => estimatedDay >= p.minDay && estimatedDay <= p.maxDay) || DAY_1_TO_90_PHASES[3];
-
   // Auto-checked live milestone tracker from Day 1 to Day 90
   const milestones = [
     { id: "m-first-6", day: "Day 5–10", label: "First 6★ Campaign Farmer (Brutal 12-3)", done: sixStars >= 1, progress: `${sixStars}/1 6★` },
@@ -2723,12 +2861,42 @@ export function evaluateAccountJourney(account, roster = [], utc = {}, readiness
     }
   ];
 
+  const hasHardDungeon = dngKeys.some(k => /hard/i.test(String(profDng[k] || "")));
+  const phase1Done = sixStars >= 1 && masteriedSix >= 1;
+  const phase2Done = phase1Done && sixStars >= 5 && level >= 45;
+  const phase3Done = phase2Done && ((stage20Known && stage20Count >= 4) || hasHardDungeon) && (level >= 60 || sixStars >= 10);
+  const phase4Done = phase3Done && Boolean(readiness?.allFloorsPass);
+
+  const enrichedPhases = DAY_1_TO_90_PHASES.map(ph => {
+    let completed = false;
+    let completionNote = "";
+    if (ph.id === "phase-1") {
+      completed = phase1Done;
+      completionNote = completed ? `Auto-verified: ${sixStars}× 6★ built & ${masteriedSix} mastered` : `${sixStars}/1 6★ • ${masteriedSix}/1 mastered`;
+    } else if (ph.id === "phase-2") {
+      completed = phase2Done;
+      completionNote = completed ? `Auto-verified: ${sixStars}× 6★ core & Lvl ${level}` : `${Math.min(5, sixStars)}/5 6★ • Lvl ${level}/45`;
+    } else if (ph.id === "phase-3") {
+      completed = phase3Done;
+      completionNote = completed
+        ? `Auto-verified: ${hasHardDungeon ? "Hard Dungeons unlocked" : `${stage20Count}/4 Stage 20`} • ${sixStars}× 6★`
+        : `${stage20Known ? `${stage20Count}/4 Stage 20` : "Dungeons syncing"} • Lvl ${level}/60`;
+    } else if (ph.id === "phase-4") {
+      completed = phase4Done;
+      completionNote = completed ? "Auto-verified: All Fusion Readiness floors passed ✓" : `${(readiness?.checks || []).filter(c => c.passed).length}/${(readiness?.checks || []).length} Fusion floors met`;
+    }
+    return { ...ph, completed, completionNote };
+  });
+
+  const activePhase = enrichedPhases.find(p => !p.completed) || enrichedPhases[enrichedPhases.length - 1];
+
   return {
     manualDay,
     estimatedDay,
     dayIsEstimated: manualDay <= 0,
     activePhase,
-    phases: DAY_1_TO_90_PHASES,
+    phases: enrichedPhases,
+    phasesCompleted: enrichedPhases.filter(p => p.completed).length,
     cadenceGuide: TYPICAL_EVENT_CADENCE,
     unlockRoadmap: MODE_UNLOCK_ROADMAP,
     benchmarks: DAY_1_TO_90_BENCHMARKS,
@@ -4907,15 +5075,16 @@ export function buildDailyPlan(db, nowInput = null) {
   const ccFusions = evaluateRepeatableCcFusions(account, db.live_cc_fusions);
   const readiness = evaluateFusionReadiness(account, settings, db.live_cc_fusions);
   const mergedEvents = (() => {
-    const base = Array.isArray(db.calendar_events) ? [...db.calendar_events] : [];
-    const seen = new Set(base.map(e => `${String(e.category || "").toUpperCase()}::${String(e.name || "").toLowerCase()}`));
-    for (const le of (db.live_global_events || [])) {
-      const k = `${String(le.category || "").toUpperCase()}::${String(le.name || "").toLowerCase()}`;
+    const base = Array.isArray(db.calendar_events) ? db.calendar_events.map(normalizeEventEntry) : [];
+    const seen = new Set(base.map(e => `${String(e.category || "").toUpperCase()}::${String(e.raw_name || e.name || "").toLowerCase()}`));
+    for (const rawLe of (db.live_global_events || [])) {
+      const le = normalizeEventEntry({ ...rawLe, source: rawLe.source || "live_raid" });
+      const k = `${String(le.category || "").toUpperCase()}::${String(le.raw_name || le.name || "").toLowerCase()}`;
       if (!seen.has(k)) { base.push(le); seen.add(k); }
     }
     return base;
   })();
-  const overlaps = detectEventOverlaps(mergedEvents, now, utc);
+  const overlaps = detectEventOverlaps(mergedEvents, now, utc, settings);
   const availMinutes = Number(settings.available_minutes || 90);
 
   // Determine Operating Mode (Stage 2)
@@ -4982,6 +5151,78 @@ export function buildDailyPlan(db, nowInput = null) {
   const bookRoi = evaluateLiveBookRoi(db, account, buildPriorities, teamComposer);
   const rosterBreadth = evaluateRosterBreadth(db, teamComposer);
   const tagAudit = evaluateTagAudit(db);
+
+  // Dedicated Bastion Sweep evaluator — surfaces a standalone Command Center card ONLY when action is needed!
+  const bastionItems = [];
+  if (db.live_village && Number(db.live_village.gem_mine_level || 0) > 0) {
+    const gmCap = db.live_village.gem_mine_level >= 3 ? 15 : db.live_village.gem_mine_level === 2 ? 10 : 5;
+    const gmProd = Number(db.live_village.produced_gems || 0);
+    if (gmProd >= 5) {
+      bastionItems.push({
+        id: "gem_mine",
+        icon: "💎",
+        label: gmProd >= gmCap ? `Gem Mine FULL (${gmProd}/${gmCap} Gems — Production Paused!)` : `Collect Gem Mine (${gmProd}/${gmCap} Gems ready)`,
+        severity: gmProd >= gmCap ? "warn" : "pass",
+        action: "Tap the Gem Mine in Bastion to collect your Gems."
+      });
+    }
+  }
+  if ((shopsAdvisor.market?.mustBuyNow || []).length > 0) {
+    for (const mBuy of shopsAdvisor.market.mustBuyNow.slice(0, 3)) {
+      bastionItems.push({
+        id: `market_buy_${mBuy.label}`,
+        icon: "🛒",
+        label: `Marketplace Must-Buy: ${mBuy.label} (${(mBuy.silver_price || 0).toLocaleString()} Silver)`,
+        severity: "pass",
+        action: mBuy.reason
+      });
+    }
+  } else if (shopsAdvisor.market?.refreshReady && shopsAdvisor.market.ancientsLeft > 0) {
+    bastionItems.push({
+      id: "market_refresh",
+      icon: "🔄",
+      label: `Marketplace Free Refresh Ready (${shopsAdvisor.market.ancientsLeft}/5 Monthly Ancients Left)`,
+      severity: "info",
+      action: "Open the Marketplace in Raid to trigger the hourly refresh and check for Ancient/Mystery Shards."
+    });
+  }
+  if (sparringPitAdvisor.attentionSlots > 0) {
+    const topRec = sparringPitAdvisor.nextRecommendations[0];
+    bastionItems.push({
+      id: "sparring_pit",
+      icon: "⚔️",
+      label: `Sparring Pit: ${sparringPitAdvisor.attentionSlots} Slot${sparringPitAdvisor.attentionSlots > 1 ? "s" : ""} Need Action`,
+      severity: "warn",
+      action: `${sparringPitAdvisor.attentionSummary}${topRec ? ` Place ${topRec.name} (${topRec.rank}★ Lvl ${topRec.level}/${topRec.maxLevel}) next.` : ""}`
+    });
+  }
+  if ((soulEconomy.buyNowOffers || []).length > 0) {
+    for (const offer of soulEconomy.buyNowOffers.slice(0, 2)) {
+      bastionItems.push({
+        id: `soul_buy_${offer.name}`,
+        icon: "✨",
+        label: `Soul Merchant Buyable Now: ${offer.name} (${offer.grade}★ — ${offer.price} ${offer.currencyLabel})`,
+        severity: "pass",
+        action: offer.advice
+      });
+    }
+  }
+  if (db.live_arenas?.classic_unclaimed_chest) {
+    bastionItems.push({
+      id: "arena_chest",
+      icon: "🏆",
+      label: "Claim Weekly Classic Arena Chest",
+      severity: "gold",
+      action: `Collect your ${db.live_arenas.classic_league || "Arena"} weekly chest in the Arena screen.`
+    });
+  }
+  const hasLiveBastionTelemetry = Boolean(db.live_village || db.live_market || db.live_sparring_pit);
+  const bastionSweep = {
+    synced: hasLiveBastionTelemetry,
+    needsAction: bastionItems.length > 0,
+    count: bastionItems.length,
+    items: bastionItems
+  };
 
   // Critical Alerts (Stage 1 Time-Decay + Trap Guards + Speed-Tune Drift + Arbiter Mission Holds + Live Boss, Village, Soul Merchant & Quest Dynamics)
   const criticalAlerts = [...speedGuard.alerts, ...liveDynamics.dynamicAlerts];
@@ -5284,21 +5525,36 @@ export function buildDailyPlan(db, nowInput = null) {
       title: (() => {
         const dq = db.live_quests?.groups?.find(g => g.group === "daily");
         if (!dq) return "7 Basic Daily Quests (Fast Sequence)";
+        if (dq.total > 0 && dq.completed >= dq.total && Number(dq.readyToClaim || 0) === 0) {
+          return `Daily Quests Complete Today ✓ (${dq.completed}/${dq.total})`;
+        }
         return `Daily Quests (${dq.completed}/${dq.total} done${dq.readyToClaim > 0 ? ` • ${dq.readyToClaim} CLAIM NOW` : ""})`;
       })(),
-      tier: "A_CORE",
-      estMinutes: 5,
-      gemEqValue: 185,
+      tier: (() => {
+        const dq = db.live_quests?.groups?.find(g => g.group === "daily");
+        return (dq && dq.total > 0 && dq.completed >= dq.total && Number(dq.readyToClaim || 0) === 0) ? "C_FULL" : "A_CORE";
+      })(),
+      estMinutes: (() => {
+        const dq = db.live_quests?.groups?.find(g => g.group === "daily");
+        return (dq && dq.total > 0 && dq.completed >= dq.total && Number(dq.readyToClaim || 0) === 0) ? 0 : 5;
+      })(),
+      gemEqValue: (() => {
+        const dq = db.live_quests?.groups?.find(g => g.group === "daily");
+        return (dq && dq.total > 0 && dq.completed >= dq.total && Number(dq.readyToClaim || 0) === 0) ? 5 : 185;
+      })(),
       resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
       reason: (() => {
         const dq = db.live_quests?.groups?.find(g => g.group === "daily");
         if (!dq) return "Protects 30-day Monthly Sacred + Void streak + 10 Gems + 130 E Arena refill.";
+        if (dq.total > 0 && dq.completed >= dq.total && Number(dq.readyToClaim || 0) === 0) {
+          return "All daily quests completed and claimed for today ✓";
+        }
         const rem = (dq.remainingQuests || []).map(cleanQ).filter(Boolean).join(", ") || "All complete!";
         const claim = (dq.readyToClaimQuests || []).map(cleanQ).filter(Boolean).join(", ");
         return `Remaining: ${rem}.${claim ? ` Ready to claim: ${claim}.` : ""}`;
       })()
     },
-    {
+    ...(!hasLiveBastionTelemetry ? [{
       id: "task-bastion-sweep",
       title: "Bastion Sweep: Gem Mine, Free Shop Pack, Market Shards & Sparring Pit",
       tier: "A_CORE",
@@ -5306,7 +5562,7 @@ export function buildDailyPlan(db, nowInput = null) {
       gemEqValue: 65,
       resetLabel: "Daily + Market hourly",
       reason: "Collect 15 Gems/day (Lvl 3 Mine), sweep all 5 monthly Market Ancients & Mystery Shards, click Sparring Pit slots."
-    },
+    }] : []),
     ...(unlocked.doomTower ? [{
       id: "task-dt-gold-keys",
       title: dtCeilingActive
@@ -5341,17 +5597,26 @@ export function buildDailyPlan(db, nowInput = null) {
       resetLabel: `Rotation ends ${(account.dt_cycle_end_utc || "").slice(0, 10)} UTC`,
       reason: `Normal SR: ${doomTower.normCleared}/12 done (${doomTower.normFragsThisCycle}/36 frags). Hard SR unlocked: ${doomTower.hardCleared}/${doomTower.hardUnlocked}. Zero Gold Keys used — feeds Free Champion Chase Portal Bank!`
     }] : []),
-    {
-      id: "task-drain-energy",
-      title: energy.isOvercapped
-        ? `URGENT: Drain Active Energy Below ${energy.cap} Cap (Super Raids / Mino 15)`
-        : `Drain Natural Energy Below ${energy.cap} Cap (${energy.minoQueue.length > 0 ? "Minotaur 15: " + energy.minoQueue[0].name : "Brutal 12-3 / Spider 20"})`,
-      tier: "A_CORE",
-      estMinutes: 2,
-      gemEqValue: 148,
-      resetLabel: "20 E/hr continuous regen",
-      reason: "Keeps 480 E/day passive regen ticking (~148 Gems/day value). Launch Background Multi-Battles."
-    },
+    (() => {
+      const energyNeedsDrain = energy.isOvercapped || energy.isNearCap || energy.curr >= Math.round(energy.cap * 0.75);
+      const sinkLabel = energy.runPlan?.stage || (energy.minoQueue.length > 0 ? `Minotaur 15: ${energy.minoQueue[0].name}` : "Brutal 12-3 / Spider 20");
+      return {
+        id: "task-drain-energy",
+        title: energy.isOvercapped
+          ? `URGENT: Drain Active Energy Below ${energy.cap} Cap (${sinkLabel})`
+          : (energyNeedsDrain
+              ? `Drain Natural Energy (${energy.curr}/${energy.cap} E → ${sinkLabel})`
+              : `Energy Regenerating Safely (${energy.curr}/${energy.cap} E — Caps in ${energy.timeToCapText} ✓)`),
+        waiting: !energyNeedsDrain,
+        tier: energyNeedsDrain ? "A_CORE" : "C_FULL",
+        estMinutes: energyNeedsDrain ? 2 : 0,
+        gemEqValue: energy.isOvercapped ? 240 : (energyNeedsDrain ? 148 : 15),
+        resetLabel: energyNeedsDrain ? `Caps in ${energy.timeToCapText}` : `Safe • Caps in ${energy.timeToCapText}`,
+        reason: energyNeedsDrain
+          ? `Energy is ${energy.isOvercapped ? "overcapped" : "approaching cap"} (${energy.curr}/${energy.cap} E) — run ${sinkLabel} so 20 E/hr passive regen keeps ticking (~148 Gems/day value).`
+          : `Below 75% cap — free 20 E/hr regen is running cleanly with zero waste. When ready to spend, route to ${sinkLabel}.`
+      };
+    })(),
     ...(unlocked.ironTwins && utc.isSundayVoid ? [{
       id: "task-sunday-void-it",
       title: "SUNDAY ONLY: 6 Free Void Iron Twins Keys (Double Rewards) + Void Keep Check",
@@ -5517,10 +5782,21 @@ export function buildDailyPlan(db, nowInput = null) {
           return `PRIORITY: ${qd.questCbKeyPending ? "Claim" : "Finish"} Advanced Quest +1 CB Key (Rescues ${liveDynamics.clanBoss.rescueTarget?.difficulty || "CB"} Top Chest!)`;
         }
         if (!aq) return "Fast Advanced Quests + 1/Day Free Reroll (Enforce 40-Gem Abort Rule)";
+        if (aq.total > 0 && aq.completed >= aq.total && Number(aq.readyToClaim || 0) === 0) {
+          return `Advanced Quests Complete Today ✓ (${aq.completed}/${aq.total})`;
+        }
         return `Advanced Quests (${aq.completed}/${aq.total} done${aq.readyToClaim > 0 ? ` • ${aq.readyToClaim} CLAIM NOW` : ""})`;
       })(),
-      tier: liveDynamics.questDynamics.escalateAdvQuestForCb ? "A_CORE" : "B_WEEKEND",
-      estMinutes: 8,
+      tier: (() => {
+        const aq = db.live_quests?.groups?.find(g => g.group === "advanced");
+        if (liveDynamics.questDynamics.escalateAdvQuestForCb) return "A_CORE";
+        if (aq && aq.total > 0 && aq.completed >= aq.total && Number(aq.readyToClaim || 0) === 0) return "C_FULL";
+        return "B_WEEKEND";
+      })(),
+      estMinutes: (() => {
+        const aq = db.live_quests?.groups?.find(g => g.group === "advanced");
+        return (aq && aq.total > 0 && aq.completed >= aq.total && Number(aq.readyToClaim || 0) === 0) ? 0 : 8;
+      })(),
       gemEqValue: liveDynamics.questDynamics.escalateAdvQuestForCb ? 480 : 85,
       resetLabel: `Resets in ${formatDuration(utc.msToDailyReset)}`,
       reason: (() => {
@@ -5530,6 +5806,9 @@ export function buildDailyPlan(db, nowInput = null) {
           return `${liveDynamics.clanBoss.dlSummary} Completing/claiming the +1 CB Key Advanced Quest saves 100 Gems and secures your top chest!`;
         }
         if (!aq) return "Collect easy individual rewards (5 Gems, 50 E) & 130 E completion bonus. Abort cleanly at 9/10 if final quest costs >40 Gems.";
+        if (aq.total > 0 && aq.completed >= aq.total && Number(aq.readyToClaim || 0) === 0) {
+          return "All advanced quests completed and claimed for today ✓";
+        }
         const rem = (aq.remainingQuests || []).slice(0, 5).map(cleanQ).filter(Boolean).join(", ") || "All complete!";
         const more = (aq.remainingQuests || []).length > 5 ? ` (+${aq.remainingQuests.length - 5} more)` : "";
         const claim = (aq.readyToClaimQuests || []).map(cleanQ).filter(Boolean).join(", ");
@@ -5573,6 +5852,9 @@ export function buildDailyPlan(db, nowInput = null) {
   const isNearDailyReset = utc.msToDailyReset <= 3 * 3600 * 1000;
   const isNearCbReset = utc.msToCbReset <= 3 * 3600 * 1000;
   const dailyQGroup = db.live_quests?.groups?.find(g => g.group === "daily");
+  const advQGroup = db.live_quests?.groups?.find(g => g.group === "advanced");
+  const dailyAllDone = Boolean(dailyQGroup && dailyQGroup.total > 0 && dailyQGroup.completed >= dailyQGroup.total && Number(dailyQGroup.readyToClaim || 0) === 0);
+  const advAllDone = Boolean(advQGroup && advQGroup.total > 0 && advQGroup.completed >= advQGroup.total && Number(advQGroup.readyToClaim || 0) === 0);
   const candidateTasks = rawTasks.map(t => {
     // Reserve PRIORITY strictly for actively expiring or blocking items (eliminate priority inflation!)
     let isUrgentPriority = false;
@@ -5581,22 +5863,26 @@ export function buildDailyPlan(db, nowInput = null) {
 
     if (t.id === "task-drain-energy" && energy.isOvercapped) {
       isUrgentPriority = true; badgeText = "BLOCKING (OVERCAP)"; badgeClass = "fail";
+    } else if (t.id === "task-drain-energy" && energy.isNearCap) {
+      isUrgentPriority = true; badgeText = "NEAR CAP"; badgeClass = "warn";
     } else if (t.id === "task-sunday-void-it") {
       isUrgentPriority = true; badgeText = "EXPIRING (SUN ONLY)"; badgeClass = "gold";
     } else if (t.id === "task-demon-lord" && (liveDynamics.clanBoss.dlMode === "rescue_key" || (isNearCbReset && !liveDynamics.clanBoss.bothTopLocked))) {
       isUrgentPriority = true; badgeText = "PRIORITY (CB RESET)"; badgeClass = "fail";
     } else if (t.id === "task-adv-quests-fast" && liveDynamics.questDynamics.escalateAdvQuestForCb) {
       isUrgentPriority = true; badgeText = "PRIORITY (CB KEY)"; badgeClass = "fail";
-    } else if (t.id === "task-daily-7" && ((dailyQGroup && dailyQGroup.readyToClaim > 0) || isNearDailyReset)) {
+    } else if (t.id === "task-daily-7" && !dailyAllDone && ((dailyQGroup && dailyQGroup.readyToClaim > 0) || isNearDailyReset)) {
       isUrgentPriority = true; badgeText = dailyQGroup?.readyToClaim > 0 ? "CLAIM NOW" : "EXPIRING SOON"; badgeClass = "gold";
     } else if (t.id === "task-fw-super" && liveDynamics.questDynamics.pendingFwKeys > 0 && isNearDailyReset) {
       isUrgentPriority = true; badgeText = "EXPIRING KEYS"; badgeClass = "gold";
-    } else if (t.id === "task-dt-gold-keys" && isNearDailyReset && Number(account.dt_gold_keys_today ?? 10) > 0) {
+    } else if (t.id === "task-dt-gold-keys" && !dtCeilingActive && isNearDailyReset && Number(account.dt_gold_keys_today ?? 10) > 0) {
       isUrgentPriority = true; badgeText = "EXPIRING KEYS"; badgeClass = "gold";
     }
 
     const autoCompleted = Boolean(
       (t.id === "task-demon-lord" && liveDynamics.clanBoss.dlMode === "all_done") ||
+      (t.id === "task-daily-7" && dailyAllDone) ||
+      (t.id === "task-adv-quests-fast" && advAllDone) ||
       (t.id === "task-fw-super" && liveDynamics.questDynamics.fwKeysLive === 0 && liveDynamics.questDynamics.pendingFwKeys === 0 && liveDynamics.questDynamics.remainingFwKeys === 0) ||
       (t.id === "task-dt-silver-keys" && liveDynamics.questDynamics.dtSilverLive === 0 && liveDynamics.questDynamics.pendingDtSilver === 0 && liveDynamics.questDynamics.remainingDtSilver === 0) ||
       (t.id === "task-grim-forest" && account.distorted_energy === 0) ||
@@ -5694,6 +5980,7 @@ export function buildDailyPlan(db, nowInput = null) {
     grimForestDecks,
     shopsAdvisor,
     sparringPitAdvisor,
+    bastionSweep,
     blockerReports,
     borgothPlan,
     speedGuard,
