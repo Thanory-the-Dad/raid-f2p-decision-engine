@@ -59,6 +59,7 @@ let detectedSources = null;
 let folderFiles = [];
 let savedAccounts = [];
 let showAllTabs = false;
+let desktopState = { desktop_app: false, main_topmost: false, hud_topmost: false, hud_open: false, start_with_windows: false };
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "")
@@ -322,6 +323,13 @@ function render() {
   const slider = $("#playtime-slider");
   slider.value = plan.availMinutes;
   $("#playtime-value").textContent = `${plan.availMinutes}m`;
+
+  const pinTopBtn = $("#btn-pin-top");
+  if (pinTopBtn) {
+    pinTopBtn.style.display = desktopState.desktop_app ? "inline-flex" : "none";
+    pinTopBtn.classList.toggle("btn-primary", Boolean(desktopState.main_topmost));
+    pinTopBtn.textContent = desktopState.main_topmost ? "Pinned on Top ✓" : "Pin on Top";
+  }
 
   const root = $("#app-root");
   const sameView = (lastRenderedTab === activeTab && lastRenderedHud === hudMode);
@@ -601,7 +609,8 @@ function renderSidekickHud(plan) {
         <strong class="mono" id="hud-utc-clock" style="font-size:12px;color:var(--accent-gold);">${plan.utc.nowUtcIso.slice(11, 19)} UTC</strong>
       </div>
       <div class="flex-row" style="gap:4px;">
-        <button class="btn btn-xs" id="btn-hud-mcp-quick" ${mcpStatus.syncing ? "disabled" : ""} title="Trigger full live RSLTools + Gestal sync">${mcpStatus.syncing ? "Syncing..." : "Sync All"}</button>
+        ${desktopState.desktop_app ? `<button class="btn btn-xs ${desktopState.hud_topmost ? "btn-primary" : ""}" id="btn-hud-pin-top" title="Toggle Always on Top for the Sidekick HUD window">${desktopState.hud_topmost ? "Pinned ✓" : "Pin"}</button>` : ""}
+        <button class="btn btn-xs" id="btn-hud-mcp-quick" ${mcpStatus.syncing ? "disabled" : ""} title="Trigger full live Raid sync">${mcpStatus.syncing ? "Syncing..." : "Sync"}</button>
         <button class="btn btn-xs" id="btn-hud-weekend" title="Toggle 20m Weekend / 90m Standard">${plan.availMinutes <= 25 ? "90m" : "20m"}</button>
         <button class="btn btn-xs btn-primary" id="btn-exit-hud">Full</button>
       </div>
@@ -3961,34 +3970,64 @@ function renderSyncHub(plan) {
       </div>
     </div>
 
+    ${desktopState.desktop_app ? `
     <div class="card" style="margin-bottom:16px;">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Mobile / Linux Mint 24/7 Mirror Sync</h2>
-          <p class="card-subtitle">Automatically mirrors every live Windows Raid sync to your always-on Linux Mint PC so you can view &amp; update from your phone anywhere via Wi-Fi or Tailscale!</p>
+          <h2 class="card-title">Desktop App &amp; Window Behavior</h2>
+          <p class="card-subtitle">Closing the window minimizes quietly to your Windows System Tray (right-click the tray icon to quit or sync anytime)</p>
         </div>
-        <span class="badge ${store.db.settings?.linux_push_url ? (mcpStatus.last_mirror_utc ? "pass" : "info") : "muted"}">
-          ${store.db.settings?.linux_push_url ? (mcpStatus.last_mirror_utc ? "MIRROR ACTIVE ✓" : "CONFIGURED") : "NOT CONFIGURED"}
-        </span>
+        <span class="badge pass">Native Desktop App ✓</span>
       </div>
+      <div class="grid-3" style="gap:10px;">
+        <label class="gate-row" style="cursor:pointer;">
+          <div>
+            <strong>Dashboard Always on Top</strong>
+            <div class="muted-text">Keep main window above other apps</div>
+          </div>
+          <input type="checkbox" id="chk-desk-main-top" ${desktopState.main_topmost ? "checked" : ""} />
+        </label>
+        <label class="gate-row" style="cursor:pointer;">
+          <div>
+            <strong>Sidekick HUD Always on Top</strong>
+            <div class="muted-text">Keep slim rail pinned beside Raid</div>
+          </div>
+          <input type="checkbox" id="chk-desk-hud-top" ${desktopState.hud_topmost ? "checked" : ""} />
+        </label>
+        <label class="gate-row" style="cursor:pointer;">
+          <div>
+            <strong>Start with Windows</strong>
+            <div class="muted-text">Auto-launch quietly in System Tray</div>
+          </div>
+          <input type="checkbox" id="chk-desk-autostart" ${desktopState.start_with_windows ? "checked" : ""} />
+        </label>
+      </div>
+    </div>
+    ` : ""}
+
+    <details class="clean-drawer" style="margin-bottom:16px;">
+      <summary>
+        <span>Advanced: Mobile / Linux Network Mirror (Optional)</span>
+        <span class="badge ${store.db.settings?.linux_push_url ? (mcpStatus.last_mirror_utc ? "pass" : "info") : "muted"}">
+          ${store.db.settings?.linux_push_url ? (mcpStatus.last_mirror_utc ? "MIRROR ACTIVE ✓" : "CONFIGURED") : "OPTIONAL"}
+        </span>
+      </summary>
+      <p class="muted-text" style="margin:0 0 10px;">Optional: mirror live Windows Raid snapshots to a second local PC (such as a Linux Mint box) for phone viewing over Wi-Fi or Tailscale.</p>
       <div class="form-grid" style="grid-template-columns:2fr 2fr auto;gap:10px;align-items:end;">
         <div class="field">
-          <label>Linux Mint Server URL</label>
+          <label>Mirror Server URL</label>
           <input type="text" id="inp-mirror-url" value="${esc(store.db.settings?.linux_push_url || "")}" placeholder="http://192.168.0.12:8765" />
         </div>
         <div class="field">
-          <label>Sync Token (from <code>data/linux_sync_token.local.txt</code> on Mint)</label>
-          <input type="password" id="inp-mirror-token" value="${esc(store.db.settings?.linux_push_token || "")}" placeholder="Paste token from Mint" />
+          <label>Sync Token</label>
+          <input type="password" id="inp-mirror-token" value="${esc(store.db.settings?.linux_push_token || "")}" placeholder="Optional bearer token" />
         </div>
         <div class="field">
           <button class="btn btn-primary" id="btn-save-mirror" style="width:100%;">Save &amp; Mirror Now</button>
         </div>
       </div>
-      <div class="muted-text" style="font-size:12px;margin-top:8px;">
-        ${mcpStatus.last_mirror_note ? `<strong>Status:</strong> ${esc(mcpStatus.last_mirror_note)} • ` : ""}
-        <strong>On your phone:</strong> On home Wi-Fi open <code>http://192.168.0.12:8765</code>. Away on 5G, install free <strong>Tailscale</strong> on Mint + your phone and bookmark your Mint Tailscale IP (<code>http://100.x.y.z:8765</code>) to your Home Screen!
-      </div>
-    </div>
+      ${mcpStatus.last_mirror_note ? `<div class="muted-text" style="font-size:12px;margin-top:8px;"><strong>Status:</strong> ${esc(mcpStatus.last_mirror_note)}</div>` : ""}
+    </details>
 
     <div class="card" style="margin-bottom:16px;">
       <div class="card-header">
@@ -4162,6 +4201,48 @@ function renderSyncHub(plan) {
 // =========================================================================
 function bindViewEvents(plan) {
   // Sidekick HUD controls & 1-click zero-typing micro-actions
+  const btnHudPinTop = $("#btn-hud-pin-top");
+  if (btnHudPinTop) {
+    btnHudPinTop.addEventListener("click", async () => {
+      const next = !desktopState.hud_topmost;
+      const res = await store.setDesktopTopMost("hud", next);
+      if (res?.state) desktopState = res.state;
+      else desktopState.hud_topmost = next;
+      render();
+      showToast(next ? "Sidekick HUD pinned Always on Top" : "Sidekick HUD Always on Top turned off");
+    });
+  }
+  const chkDeskMainTop = $("#chk-desk-main-top");
+  if (chkDeskMainTop) {
+    chkDeskMainTop.addEventListener("change", async () => {
+      const res = await store.setDesktopTopMost("main", chkDeskMainTop.checked);
+      if (res?.state) desktopState = res.state;
+      else desktopState.main_topmost = chkDeskMainTop.checked;
+      render();
+      showToast(chkDeskMainTop.checked ? "Dashboard pinned Always on Top" : "Dashboard Always on Top turned off");
+    });
+  }
+  const chkDeskHudTop = $("#chk-desk-hud-top");
+  if (chkDeskHudTop) {
+    chkDeskHudTop.addEventListener("change", async () => {
+      const res = await store.setDesktopTopMost("hud", chkDeskHudTop.checked);
+      if (res?.state) desktopState = res.state;
+      else desktopState.hud_topmost = chkDeskHudTop.checked;
+      render();
+      showToast(chkDeskHudTop.checked ? "Sidekick HUD pinned Always on Top" : "Sidekick HUD Always on Top turned off");
+    });
+  }
+  const chkDeskAuto = $("#chk-desk-autostart");
+  if (chkDeskAuto) {
+    chkDeskAuto.addEventListener("change", async () => {
+      const res = await store.setDesktopAutostart(chkDeskAuto.checked);
+      if (res?.state) desktopState = res.state;
+      else desktopState.start_with_windows = chkDeskAuto.checked;
+      render();
+      showToast(chkDeskAuto.checked ? "Will auto-start quietly in Windows System Tray" : "Removed from Windows Startup");
+    });
+  }
+
   const btnExitHud = $("#btn-exit-hud");
   if (btnExitHud) {
     btnExitHud.addEventListener("click", () => { hudMode = false; render(); });
@@ -5402,13 +5483,29 @@ async function init() {
 
   const btnPopout = $("#btn-popout-hud");
   if (btnPopout) {
-    btnPopout.addEventListener("click", () => {
+    btnPopout.addEventListener("click", async () => {
+      if (desktopState.desktop_app) {
+        await store.openDesktopHud();
+        return;
+      }
       const left = Math.max(0, (window.screen?.availWidth || 1920) - 410);
       window.open(
         `${window.location.origin}/?hud=1`,
         "RaidF2PSidekickHUD",
         `width=400,height=920,left=${left},top=20,menubar=no,toolbar=no,location=no,status=no`
       );
+    });
+  }
+
+  const btnPinTop = $("#btn-pin-top");
+  if (btnPinTop) {
+    btnPinTop.addEventListener("click", async () => {
+      const next = !desktopState.main_topmost;
+      const res = await store.setDesktopTopMost("main", next);
+      if (res?.state) desktopState = res.state;
+      else desktopState.main_topmost = next;
+      render();
+      showToast(next ? "Window pinned Always on Top" : "Always on Top turned off");
     });
   }
 
@@ -5440,6 +5537,7 @@ async function init() {
   }
   autoSyncState.lastMtimeUtc = store.db?.meta?.last_updated_utc || "";
   mcpStatus = { ...mcpStatus, ...(await store.getMcpStatus()) };
+  desktopState = { ...desktopState, ...(await store.getDesktopState()) };
   const acctInfo = await store.getAccounts();
   if (acctInfo?.ok && Array.isArray(acctInfo.accounts)) savedAccounts = acctInfo.accounts;
   historyData = await store.getHistory(historyRange);

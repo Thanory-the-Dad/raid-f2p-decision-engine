@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFrameworks>net8.0-windows;net8.0</TargetFrameworks>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <LangVersion>12.0</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -10,18 +10,41 @@
     <RootNamespace>Raid.F2P.DecisionEngine</RootNamespace>
     <Platforms>x64;AnyCPU</Platforms>
     <PublishTrimmed>false</PublishTrimmed>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Product>Raid F2P Daily Decision Engine</Product>
+    <Description>Read-only Raid: Shadow Legends F2P Daily Decision Engine with Direct Unity 6 Live Sync</Description>
+    <Version>1.2.0</Version>
+    <FileVersion>1.2.0.0</FileVersion>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <DefineConstants>$(DefineConstants);WINDOWS_DESKTOP</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <OutputType>Exe</OutputType>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Raid.F2P.LiveSync\Raid.F2P.LiveSync.csproj" />
   </ItemGroup>
 
-  <!-- Single source of truth: embed web UI and seed defaults directly from repo root -->
+  <!-- Single source of truth: embed web UI, icon, and seed defaults directly from repo root -->
   <ItemGroup>
+    <EmbeddedResource Include="Assets\app.ico">
+      <LogicalName>Assets/app.ico</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="..\..\public\**\*">
       <LogicalName>Assets/public/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>

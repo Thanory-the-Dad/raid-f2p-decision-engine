@@ -1,4 +1,4 @@
-name: Build Windows Standalone App (.NET 8)
+name: Build Windows Desktop App (.NET 8 + WebView2)
 
 on:
   push:
@@ -25,38 +25,36 @@ jobs:
           dotnet-version: |
             8.0.x
 
-      - name: Restore & Build Native Solution
+      - name: Restore & Build Native Desktop App
         run: |
-          dotnet restore native\RaidF2PDecisionEngine.sln
-          dotnet build native\RaidF2PDecisionEngine.sln -c Release --no-restore
+          dotnet restore native\Raid.F2P.DecisionEngine\Raid.F2P.DecisionEngine.csproj
+          dotnet build native\Raid.F2P.DecisionEngine\Raid.F2P.DecisionEngine.csproj -c Release -f net8.0-windows --no-restore
 
-      - name: Publish Standalone Decision Engine (.exe)
+      - name: Publish Standalone Windows Desktop App (.exe)
         run: |
-          dotnet publish native\Raid.F2P.DecisionEngine\Raid.F2P.DecisionEngine.csproj -c Release -r win-x64 -p:SelfContained=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false -o publish\decision-engine
+          dotnet publish native\Raid.F2P.DecisionEngine\Raid.F2P.DecisionEngine.csproj -c Release -f net8.0-windows -r win-x64 -p:SelfContained=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false -o publish\decision-engine
 
-      - name: Publish Standalone CLI LiveSync (.exe)
-        run: |
-          dotnet publish native\Raid.F2P.LiveSync\Raid.F2P.LiveSync.csproj -c Release -r win-x64 -p:SelfContained=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishTrimmed=false -o publish\livesync
-
-      - name: Package Windows Zip Releases
+      - name: Prepare Release Docs
         shell: pwsh
         run: |
           Copy-Item -Force "native\Raid.F2P.DecisionEngine\README.txt" "publish\decision-engine\README.txt"
           Copy-Item -Force "LICENSE" "publish\decision-engine\LICENSE.txt"
           Copy-Item -Force "THIRD-PARTY-NOTICES.md" "publish\decision-engine\THIRD-PARTY-NOTICES.md"
-          Compress-Archive -Path "publish\decision-engine\*" -DestinationPath "publish\RaidF2P-DecisionEngine-win-x64.zip" -Force
-          Compress-Archive -Path "publish\livesync\*" -DestinationPath "publish\RaidF2P-LiveSync-win-x64.zip" -Force
 
-      - name: Upload Standalone Decision Engine Artifact
+      - name: Build 1-Click Windows Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "native\installer\RaidF2PDecisionEngine.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item "publish\installer\RaidF2PDecisionEngine-Setup.exe"
+
+      - name: Upload 1-Click Windows Installer Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RaidF2P-DecisionEngine-win-x64
-          path: publish/RaidF2P-DecisionEngine-win-x64.zip
-          retention-days: 30
-
-      - name: Upload CLI LiveSync Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: RaidF2P-LiveSync-win-x64
-          path: publish/RaidF2P-LiveSync-win-x64.zip
+          name: RaidF2P-DecisionEngine-Windows-Setup
+          path: publish/installer/RaidF2PDecisionEngine-Setup.exe
           retention-days: 30

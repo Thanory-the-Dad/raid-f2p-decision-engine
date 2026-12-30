@@ -35,11 +35,14 @@ internal static class Program
     private static string LastMirrorNote = "Not configured";
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
 
-    private static async Task<int> Main(string[] args)
+    [STAThread]
+    private static int Main(string[] args)
     {
         int port = 8765;
         bool openBrowser = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
         bool selfTest = false;
+        bool headless = false;
+        bool startMinimized = false;
         string? gasmOverride = null;
         string? metaOverride = null;
 
@@ -49,6 +52,9 @@ internal static class Program
             {
                 case "--port" when i + 1 < args.Length && int.TryParse(args[++i], out int p): port = p; break;
                 case "--no-browser": openBrowser = false; break;
+                case "--headless":
+                case "--no-window": headless = true; break;
+                case "--minimized": startMinimized = true; break;
                 case "--interval" when i + 1 < args.Length && int.TryParse(args[++i], out int iv): SyncIntervalSeconds = Math.Max(15, iv); break;
                 case "--linux-push" when i + 1 < args.Length: LinuxPushUrl = args[++i]; break;
                 case "--token" when i + 1 < args.Length: LinuxPushToken = args[++i]; break;
@@ -64,18 +70,14 @@ internal static class Program
         LoadEmbeddedAssets();
         InitDataDirectory();
 
-        Console.WriteLine("============================================================");
-        Console.WriteLine("  Raid F2P Daily Decision Engine — Standalone All-in-One");
-        Console.WriteLine($"  Dashboard : http://127.0.0.1:{port}/");
-        Console.WriteLine($"  HUD Mode  : http://127.0.0.1:{port}/?hud=1");
-        Console.WriteLine($"  Data Dir  : {DataDir}");
-        Console.WriteLine($"  Assets    : {EmbeddedAssets.Count} embedded web files");
-        if (!string.IsNullOrEmpty(LinuxPushUrl))
-            Console.WriteLine($"  Mirror    : {LinuxPushUrl}");
-        Console.WriteLine("============================================================");
-
         if (selfTest)
         {
+            Console.WriteLine("============================================================");
+            Console.WriteLine("  Raid F2P Daily Decision Engine — Standalone All-in-One");
+            Console.WriteLine($"  Dashboard : http://127.0.0.1:{port}/");
+            Console.WriteLine($"  Data Dir  : {DataDir}");
+            Console.WriteLine($"  Assets    : {EmbeddedAssets.Count} embedded web files");
+            Console.WriteLine("============================================================");
             var db = LoadDb();
             Console.WriteLine($"Self-test: loaded db.json (profile={db["meta"]?["profile_name"]}, embedded index.html={EmbeddedAssets.ContainsKey("public/index.html")})");
             if (!EmbeddedAssets.ContainsKey("public/index.html") || !EmbeddedAssets.ContainsKey("public/js/app.js"))
@@ -87,52 +89,126 @@ internal static class Program
             return 0;
         }
 
-        // Start local HTTP server
         string prefix = $"http://127.0.0.1:{port}/";
+
+#if WINDOWS_DESKTOP
+        Mutex? instanceMutex = null;
+        if (!headless)
+        {
+            instanceMutex = new Mutex(true, $"Local\\RaidF2PDecisionEngine_Port_{port}", out bool createdNew);
+            if (!createdNew)
+            {
+                // Already running in System Tray — wake up existing window and exit silently!
+                try
+                {
+                    using var pingClient = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+                    pingClient.PostAsync(prefix + "api/desktop/show", new StringContent("{}", Encoding.UTF8, "application/json"))
+                        .GetAwaiter().GetResult();
+                }
+                catch { }
+                instanceMutex.Dispose();
+                return 0;
+            }
+        }
+#endif
+
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
-        listener.Start();
-        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Server listening on {prefix} (Press Ctrl+C to stop)");
-
-        // Perform initial Raid 12.x Live Memory Sync BEFORE opening the browser
-        // so the dashboard loads with real live account data on frame #1 (not stale seed_db.json)
-        using var cts = new CancellationTokenSource();
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        try
         {
-            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Performing initial live sync from Raid.exe...");
-            var initialSync = RunDirectLiveSyncOnceAsync(gasmOverride, metaOverride);
-            await Task.WhenAny(initialSync, Task.Delay(TimeSpan.FromSeconds(10), cts.Token));
+            listener.Start();
+        }
+        catch (HttpListenerException)
+        {
+#if WINDOWS_DESKTOP
+            if (!headless)
+            {
+                try
+                {
+                    using var pingClient = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+                    pingClient.PostAsync(prefix + "api/desktop/show", new StringContent("{}", Encoding.UTF8, "application/json"))
+                        .GetAwaiter().GetResult();
+                }
+                catch { }
+                instanceMutex?.Dispose();
+                return 0;
+            }
+#endif
+            throw;
         }
 
-        _ = Task.Run(() => RunLiveSyncLoopAsync(gasmOverride, metaOverride, cts.Token));
+        using var cts = new CancellationTokenSource();
+
+        // Start HTTP listener loop immediately so the UI loads instantaneously
+        var httpLoopTask = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                HttpListenerContext ctx;
+                try
+                {
+                    var getCtxTask = listener.GetContextAsync();
+                    var completed = await Task.WhenAny(getCtxTask, Task.Delay(Timeout.Infinite, cts.Token));
+                    if (completed != getCtxTask) break;
+                    ctx = await getCtxTask;
+                }
+                catch (HttpListenerException) { break; }
+                catch (OperationCanceledException) { break; }
+
+                _ = Task.Run(() => HandleRequestAsync(ctx));
+            }
+        });
+
+        // Kick off initial Raid 12.x sync + background loop
+        _ = Task.Run(async () =>
+        {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                await RunDirectLiveSyncOnceAsync(gasmOverride, metaOverride);
+            await RunLiveSyncLoopAsync(gasmOverride, metaOverride, cts.Token);
+        });
+
+#if WINDOWS_DESKTOP
+        if (!headless)
+        {
+            EmbeddedAssets.TryGetValue("app.ico", out byte[]? iconBytes);
+            DesktopShell.Run(
+                baseUrl: prefix,
+                dataDir: DataDir,
+                iconBytes: iconBytes,
+                startMinimized: startMinimized,
+                syncTrigger: () => RunDirectLiveSyncOnceAsync(gasmOverride, metaOverride),
+                onQuit: () =>
+                {
+                    cts.Cancel();
+                    try { listener.Stop(); } catch { }
+                });
+            cts.Cancel();
+            try { listener.Stop(); } catch { }
+            try { instanceMutex?.ReleaseMutex(); } catch { }
+            instanceMutex?.Dispose();
+            return 0;
+        }
+#endif
+
+        Console.WriteLine("============================================================");
+        Console.WriteLine("  Raid F2P Daily Decision Engine — Standalone All-in-One");
+        Console.WriteLine($"  Dashboard : {prefix}");
+        Console.WriteLine($"  HUD Mode  : {prefix}?hud=1");
+        Console.WriteLine($"  Data Dir  : {DataDir}");
+        Console.WriteLine($"  Assets    : {EmbeddedAssets.Count} embedded web files");
+        if (!string.IsNullOrEmpty(LinuxPushUrl))
+            Console.WriteLine($"  Mirror    : {LinuxPushUrl}");
+        Console.WriteLine("============================================================");
+        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Server listening on {prefix} (Press Ctrl+C to stop)");
+
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
         if (openBrowser)
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo { FileName = prefix, UseShellExecute = true });
-            }
-            catch { }
+            try { Process.Start(new ProcessStartInfo { FileName = prefix, UseShellExecute = true }); } catch { }
         }
 
-        while (!cts.IsCancellationRequested)
-        {
-            HttpListenerContext ctx;
-            try
-            {
-                var getCtxTask = listener.GetContextAsync();
-                var completed = await Task.WhenAny(getCtxTask, Task.Delay(Timeout.Infinite, cts.Token));
-                if (completed != getCtxTask) break;
-                ctx = await getCtxTask;
-            }
-            catch (HttpListenerException) { break; }
-            catch (OperationCanceledException) { break; }
-
-            _ = Task.Run(() => HandleRequestAsync(ctx));
-        }
-
+        httpLoopTask.GetAwaiter().GetResult();
         return 0;
     }
 
@@ -455,6 +531,9 @@ internal static class Program
             }
             LastSyncNote = $"Live Direct Sync OK — {snap.AccountName} Lvl {snap.AccountLevel} | {energy}/{cap} E | {snap.Heroes.Count} champs | Rem {remnants}/100 | Prisms {prisms} | Q: D {qDailyDone}/{qDailyTot} A {qAdvDone}/{qAdvTot}{cbTag}";
             Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {LastSyncNote}");
+#if WINDOWS_DESKTOP
+            DesktopShell.UpdateSyncTooltip($"{snap.AccountName} ({energy}/{cap} E)");
+#endif
 
             // Optional mirror push to Linux Mint 24/7 server (reads CLI flags OR saved settings.linux_push_url)
             var (mUrl, mTok) = GetMirrorConfig(db);
@@ -698,6 +777,19 @@ internal static class Program
                     return;
                 }
 
+                if (path == "/api/desktop/state")
+                {
+#if WINDOWS_DESKTOP
+                    if (DesktopShell.IsActive)
+                    {
+                        await WriteJsonAsync(resp, 200, DesktopShell.GetState());
+                        return;
+                    }
+#endif
+                    await WriteJsonAsync(resp, 200, new { desktop_app = false, main_topmost = false, hud_topmost = false, hud_open = false, start_with_windows = false });
+                    return;
+                }
+
                 if (path == "/api/ai-snapshot")
                 {
                     var db = LoadDb();
@@ -805,6 +897,57 @@ internal static class Program
                     };
                     var (mOk, mMsg) = await PushMirrorAsync(mUrl, mTok, mirrorPayload);
                     await WriteJsonAsync(resp, mOk ? 200 : 502, new { ok = mOk, message = mMsg, last_mirror_utc = LastMirrorUtc?.ToString("o") });
+                    return;
+                }
+
+                if (path == "/api/desktop/show")
+                {
+#if WINDOWS_DESKTOP
+                    if (DesktopShell.IsActive) DesktopShell.ShowMainWindow();
+#endif
+                    await WriteJsonAsync(resp, 200, new { ok = true });
+                    return;
+                }
+
+                if (path == "/api/desktop/hud")
+                {
+#if WINDOWS_DESKTOP
+                    if (DesktopShell.IsActive) DesktopShell.ShowHudWindow();
+#endif
+                    await WriteJsonAsync(resp, 200, new { ok = true });
+                    return;
+                }
+
+                if (path == "/api/desktop/topmost")
+                {
+                    var reqObj = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
+                    string target = reqObj.Value<string>("target") ?? "main";
+                    bool enabled = reqObj.Value<bool?>("enabled") ?? false;
+#if WINDOWS_DESKTOP
+                    if (DesktopShell.IsActive)
+                    {
+                        DesktopShell.SetTopMost(target, enabled);
+                        await WriteJsonAsync(resp, 200, new { ok = true, state = DesktopShell.GetState() });
+                        return;
+                    }
+#endif
+                    await WriteJsonAsync(resp, 200, new { ok = false, desktop_app = false });
+                    return;
+                }
+
+                if (path == "/api/desktop/autostart")
+                {
+                    var reqObj = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
+                    bool enabled = reqObj.Value<bool?>("enabled") ?? false;
+#if WINDOWS_DESKTOP
+                    if (DesktopShell.IsActive)
+                    {
+                        DesktopShell.SetStartWithWindows(enabled);
+                        await WriteJsonAsync(resp, 200, new { ok = true, state = DesktopShell.GetState() });
+                        return;
+                    }
+#endif
+                    await WriteJsonAsync(resp, 200, new { ok = false, desktop_app = false });
                     return;
                 }
 

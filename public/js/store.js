@@ -170,6 +170,50 @@ export class DataStore {
     return data;
   }
 
+  async getDesktopState() {
+    if (this.mode !== "local_server") return { desktop_app: false, main_topmost: false, hud_topmost: false, hud_open: false, start_with_windows: false };
+    try {
+      const res = await fetch("/api/desktop/state", { cache: "no-store" });
+      if (res.ok) return res.json();
+    } catch {}
+    return { desktop_app: false, main_topmost: false, hud_topmost: false, hud_open: false, start_with_windows: false };
+  }
+
+  async setDesktopTopMost(target, enabled) {
+    if (this.mode !== "local_server") return { ok: false };
+    try {
+      const res = await fetch("/api/desktop/topmost", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target, enabled })
+      });
+      if (res.ok) return res.json();
+    } catch {}
+    return { ok: false };
+  }
+
+  async openDesktopHud() {
+    if (this.mode !== "local_server") return { ok: false };
+    try {
+      const res = await fetch("/api/desktop/hud", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      if (res.ok) return res.json();
+    } catch {}
+    return { ok: false };
+  }
+
+  async setDesktopAutostart(enabled) {
+    if (this.mode !== "local_server") return { ok: false };
+    try {
+      const res = await fetch("/api/desktop/autostart", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled })
+      });
+      if (res.ok) return res.json();
+    } catch {}
+    return { ok: false };
+  }
+
   async getHistory(range = "7d") {
     if (this.mode === "local_server") {
       try {
