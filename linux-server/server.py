@@ -165,6 +165,9 @@ def init_sqlite():
 
 
 def record_history_if_needed(conn: sqlite3.Connection, db: dict, source: str, force: bool = False):
+    meta = db.get("meta") or {}
+    if meta.get("is_seed_data"):
+        return
     acc = db.get("account_snapshot") or {}
     now_iso = utc_now_iso()
     now_dt = parse_iso_utc(now_iso)
@@ -180,6 +183,8 @@ def record_history_if_needed(conn: sqlite3.Connection, db: dict, source: str, fo
     cur_pri = int(acc.get("shards_primal") or 0)
     cur_sac = int(acc.get("shards_sacred") or 0)
     cur_sr = compute_sr_points(acc)
+    if cur_level == 0 and cur_energy == 0 and cur_gems == 0 and cur_silver <= 0.001 and cur_sr == 0:
+        return
     cur_dtg = int(acc.get("dt_gold_keys_today") if acc.get("dt_gold_keys_today") is not None else 10)
     cur_dts = int(acc.get("dt_silver_keys_today") if acc.get("dt_silver_keys_today") is not None else 10)
 
@@ -285,7 +290,41 @@ def query_history(range_key: str = "7d") -> dict:
                 ).fetchall()
             total_rows = conn.execute("SELECT COUNT(*) FROM resource_history").fetchone()[0]
 
-    items = [dict(r) for r in rows]
+    items = [
+        dict(r) for r in rows
+        if not (
+            (r["gems"] or 0) == 0
+            and float(r["silver_m"] or 0.0) <= 0.001
+            and (r["sr_points"] or 0) == 0
+            and (r["energy_curr"] or 0) == 0
+        )
+    ]
+    if not items:
+        cur_db = load_db()
+        acc = (cur_db or {}).get("account_snapshot") or {}
+        if not ((cur_db or {}).get("meta") or {}).get("is_seed_data"):
+            cur_sr = compute_sr_points(acc)
+            cur_gems = int(acc.get("gems") or 0)
+            cur_silver = round(float(acc.get("silver_m") or 0.0), 2)
+            cur_energy = int(acc.get("energy_curr") or 0)
+            if cur_gems > 0 or cur_silver > 0.001 or cur_sr > 0 or cur_energy > 0:
+                items = [{
+                    "recorded_utc": (cur_db.get("meta") or {}).get("last_updated_utc") or utc_now_iso(),
+                    "source": (cur_db.get("meta") or {}).get("last_sync_source") or "Live Snapshot",
+                    "account_level": int(acc.get("account_level") or 0),
+                    "energy_curr": cur_energy,
+                    "energy_cap": int(acc.get("energy_cap") or 130),
+                    "gems": cur_gems,
+                    "silver_m": cur_silver,
+                    "shards_mystery": int(acc.get("shards_mystery") or 0),
+                    "shards_ancient": int(acc.get("shards_ancient") or 0),
+                    "shards_void": int(acc.get("shards_void") or 0),
+                    "shards_primal": int(acc.get("shards_primal") or 0),
+                    "shards_sacred": int(acc.get("shards_sacred") or 0),
+                    "sr_points": cur_sr,
+                    "dt_gold_keys_today": int(acc.get("dt_gold_keys_today") if acc.get("dt_gold_keys_today") is not None else 10),
+                    "dt_silver_keys_today": int(acc.get("dt_silver_keys_today") if acc.get("dt_silver_keys_today") is not None else 10),
+                }]
     # Compute summary deltas across returned window (excluding migrated seed rows if live rows exist in 24h)
     summary = {}
     if len(items) >= 2:

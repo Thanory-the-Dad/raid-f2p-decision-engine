@@ -190,6 +190,8 @@ function cleanQuestTextClient(raw, req) {
   }
   s = s.replace(/\s*(?:of|\/)\s*\{\d+(?::[^}]+)?\}/gi, "")
        .replace(/\{\d+(?::[^}]+)?\}\s*/g, "")
+       .replace(/\((?:type|quantity|grade|level|rank|count|rarity|affinity|stage|boss)\)/gi, "")
+       .replace(/\bto\s+(?:grade|level)\s*$/i, "up")
        .replace(/\s{2,}/g, " ")
        .trim();
   return s;
@@ -239,8 +241,12 @@ function checkNearCapEnergyAlert(plan) {
     document.title = "Raid F2P Daily Decision Engine";
   }
 
-  if (en.curr < en.cap - 20) {
+  if (en.curr < en.nearCapThreshold) {
     capAlertFired = false;
+    const toastEl = $("#toast");
+    if (toastEl && toastEl.classList.contains("show") && /Energy at \d+\/\d+/.test(toastEl.textContent || "")) {
+      toastEl.classList.remove("show");
+    }
     return;
   }
   if (capAlertEnabled && en.isNearCap && !capAlertFired) {
@@ -1498,6 +1504,14 @@ function renderBank(plan) {
     if ((it.source === "live_rsl_opt" || it.source === "live_gestal_opt") && acc[it.key] == null) return false;
     return Number(acc[it.key] ?? 0) >= it.target;
   }).length;
+  const atFloorCount = allBankItems.filter(it => {
+    if (it.source === "manual" && !isItemLiveDirect(it) && !(verified[it.section] || (it.section === "brews_chickens" && verified.vault))) return false;
+    if (it.source === "hybrid_gestal" && !acc.food_synced_live && !verified[it.section]) return false;
+    if (it.source === "hybrid_mysteries" && !acc.mysteries_synced_live && !verified[it.section]) return false;
+    if ((it.source === "live_rsl_opt" || it.source === "live_gestal_opt") && acc[it.key] == null) return false;
+    return it.min > 0 && Number(acc[it.key] ?? 0) >= it.min;
+  }).length;
+  const floorEligibleCount = allBankItems.filter(it => it.min > 0).length;
   const unverifiedSections = [
     ...(!acc.potions_synced_live && !verified.potions ? ["Potions"] : []),
     ...(!acc.tomes_synced_live && !verified.tomes ? ["Skill Tomes"] : []),
@@ -1563,9 +1577,9 @@ function renderBank(plan) {
           <div class="kpi-foot">Floors: 25M Silver • 1,500 Gems</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Items At Goal</div>
-          <div class="kpi-value num">${atGoalCount} / ${allBankItems.length}</div>
-          <div class="kpi-foot">${acc.potions_synced_live ? "Potions & Shards LIVE" : (potionsVerified ? "Potions verified" : "Potions not entered")}</div>
+          <div class="kpi-label">Floors Met / Goals Met</div>
+          <div class="kpi-value num">${atFloorCount}/${floorEligibleCount} <span style="font-size:13px;color:var(--accent-gold);">• ${atGoalCount}/${allBankItems.length}</span></div>
+          <div class="kpi-foot">Min Floors Met • Comfort Goals Met • ${acc.potions_synced_live ? "Potions LIVE" : (potionsVerified ? "Potions verified" : "Potions unset")}</div>
         </div>
       </div>
     </div>
@@ -1723,6 +1737,24 @@ function renderReadiness(plan) {
           </thead>
           <tbody>
             ${r.checks.map(c => {
+              if (c.unknown) {
+                return `
+                <tr>
+                  <td>
+                    <strong>${esc(c.label)}</strong>
+                    <div class="muted-text">${esc(c.detail)}</div>
+                  </td>
+                  <td class="num muted-text"><strong>Unknown</strong></td>
+                  <td class="num">${c.min.toLocaleString()} ${esc(c.unit)}</td>
+                  <td class="num">${c.comfort.toLocaleString()} ${esc(c.unit)}</td>
+                  <td class="num muted-text">—</td>
+                  <td style="min-width:120px;">
+                    <div class="progress-track"><div class="progress-fill muted" style="width:0%"></div></div>
+                  </td>
+                  <td><span class="badge muted">UNKNOWN (NOT SET)</span></td>
+                </tr>
+              `;
+              }
               const pct = Math.min(100, Math.round((c.current / Math.max(1, c.min)) * 100));
               const cls = c.comfortable ? "pass" : c.passed ? "info" : "fail";
               return `
@@ -2018,23 +2050,27 @@ function renderBlockers(plan) {
           <input type="number" id="inp-dt-hard-floor" min="0" max="120" value="${dt.hardFloor}" />
         </div>
         <div class="field">
-          <label>Today's Keys Left (Max 10/day)</label>
-          <div class="flex-row" style="flex-wrap:nowrap;">
-            <input type="number" id="inp-dt-gold-today" min="0" max="10" value="${Math.min(10, Math.max(0, acc.dt_gold_keys_today ?? 10))}" title="Gold Keys today (max 10, no rollover)" />
-            <input type="number" id="inp-dt-silver-today" min="0" max="10" value="${Math.min(10, Math.max(0, acc.dt_silver_keys_today ?? 10))}" title="Silver Keys today (max 10, no rollover)" />
+          <label>Today's Gold / Silver Keys (Max 10/day)</label>
+          <div class="flex-row" style="flex-wrap:nowrap;gap:6px;">
+            <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--accent-gold);">Gold
+              <input type="number" id="inp-dt-gold-today" min="0" max="10" style="width:56px;" value="${Math.min(10, Math.max(0, acc.dt_gold_keys_today ?? 10))}" title="Gold Keys today (max 10, no rollover)" />
+            </label>
+            <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text-secondary);">Silver
+              <input type="number" id="inp-dt-silver-today" min="0" max="10" style="width:56px;" value="${Math.min(10, Math.max(0, acc.dt_silver_keys_today ?? 10))}" title="Silver Keys today (max 10, no rollover)" />
+            </label>
           </div>
         </div>
         <div class="field">
           <label>Normal SR Champ &amp; Frags (/100)</label>
           <div class="flex-row" style="flex-wrap:nowrap;">
-            <input type="text" id="inp-sr-norm-champ" value="${esc(dt.normalFragChamp)}" placeholder="e.g. Archmage Hellmut" />
+            <input type="text" id="inp-sr-norm-champ" value="${esc(dt.normalFragChamp === "Normal Secret Room Epic" ? "" : dt.normalFragChamp)}" placeholder="e.g. Archmage Hellmut" />
             <input type="number" id="inp-sr-norm-frags" min="0" max="100" value="${dt.normalFrags}" style="width:72px;" />
           </div>
         </div>
         <div class="field">
           <label>Hard SR Champ &amp; Frags (/100)</label>
           <div class="flex-row" style="flex-wrap:nowrap;">
-            <input type="text" id="inp-sr-hard-champ" value="${esc(dt.hardFragChamp)}" placeholder="e.g. Urost the Soulcage" />
+            <input type="text" id="inp-sr-hard-champ" value="${esc(dt.hardFragChamp === "Hard Secret Room Legendary" ? "" : dt.hardFragChamp)}" placeholder="e.g. Urost the Soulcage" />
             <input type="number" id="inp-sr-hard-frags" min="0" max="100" value="${dt.hardFrags}" style="width:72px;" />
           </div>
         </div>
@@ -2481,7 +2517,7 @@ function renderSchedule(plan) {
         </div>
         <div class="flex-row">
           <span class="muted-text">Preview / Time-Travel UTC:</span>
-          <input type="text" id="inp-sim-utc" style="width:210px;" placeholder="YYYY-MM-DDTHH:MM:SSZ (blank=live)" value="${esc(simVal)}" />
+          <input type="text" id="inp-sim-utc" style="width:265px;" placeholder="YYYY-MM-DDTHH:MM:SSZ (blank=live)" value="${esc(simVal)}" />
           <button class="btn btn-sm" id="btn-apply-sim">Apply</button>
           <button class="btn btn-sm" id="btn-sim-dec26">Dec 26 23:40Z</button>
           <button class="btn btn-sm" id="btn-sim-live">Live Clock</button>
@@ -2729,12 +2765,15 @@ function renderRoster(plan) {
               ${bookQueue.map((bk, idx) => {
                 const isNextEpic = rm.nextEpicBook && rm.nextEpicBook.champion === bk.champion;
                 const isNextLeg = rm.nextLegBook && rm.nextLegBook.champion === bk.champion;
-                const canBookNow = (isNextEpic && rm.canBookNextEpic) || (isNextLeg && rm.canBookNextLeg);
+                const remNeeded = Math.max(1, Number(bk.needed || 1) - Number(bk.spent || 0));
+                const ownedTierTomes = bk.tier === "Legendary" ? (rm.legTomes ?? 0) : (rm.epicTomes ?? 0);
+                const fullTomesReady = !bk.done && (isNextEpic || isNextLeg) && ownedTierTomes >= remNeeded;
+                const partialTomesOnHand = !bk.done && (isNextEpic || isNextLeg) && ownedTierTomes >= 1 && ownedTierTomes < remNeeded;
                 return `
-                <tr class="${bk.done ? "" : (canBookNow || idx === 0 ? "highlight-row" : "")}">
+                <tr class="${bk.done ? "" : (fullTomesReady || idx === 0 ? "highlight-row" : "")}">
                   <td>
                     <strong>${esc(bk.champion)}</strong>
-                    ${canBookNow ? `<span class="badge pass" style="font-size:10px;margin-left:4px;">TOME ON HAND</span>` : ""}
+                    ${fullTomesReady ? `<span class="badge pass" style="font-size:10px;margin-left:4px;">READY TO BOOK (${ownedTierTomes}/${remNeeded})</span>` : partialTomesOnHand ? `<span class="badge gold" style="font-size:10px;margin-left:4px;">HAVE ${ownedTierTomes}/${remNeeded}</span>` : ""}
                     <div class="muted-text" style="font-size:11px;">${esc(bk.reason)}</div>
                   </td>
                   <td><span class="badge ${bk.tier === "Legendary" ? "gold" : "void"}">${esc(bk.tier)}</span></td>
@@ -2840,7 +2879,7 @@ function renderRoster(plan) {
           <div><strong>Next 6★ Order:</strong> ${esc((roadmap.next_6_star || []).join(" → "))}</div>
           <div><strong>Minotaur Order (1 at a time):</strong> ${esc((roadmap.mastery_order || []).join(" → "))}</div>
           <div><strong>Great Hall Goal:</strong> ${esc(roadmap.great_hall_goal || "")}</div>
-          <div><strong>Live Arena Area Bonus:</strong> ${esc(roadmap.area_bonus_goal || "")}</div>
+          <div><strong>Live Arena Area Bonus:</strong> ${esc(/demon lord/i.test(roadmap.area_bonus_goal || "") ? "Hydra (Ignore DEF/RES/ACC/SPD) → FW Hard Grade 1 → Cursed City (NEVER Demon Lord SPD mid-tune! See Area Bonuses tab)" : (roadmap.area_bonus_goal || "Hydra → FW Hard → Cursed City"))}</div>
           <div><strong>Roster Lock Rules:</strong> ${esc(roadmap.roster_rules || "")}</div>
           ${(store.db.mission_holds || []).map((m, mIdx) => `
             <div class="alert ${m.active ? "warn" : "pass"}" style="margin:2px 0;padding:7px 10px;">
@@ -3026,11 +3065,11 @@ function renderRoster(plan) {
             <div style="padding:8px 10px;background:var(--bg-root);border:1px solid ${h.covered ? "rgba(52,211,153,0.45)" : "rgba(251,191,36,0.55)"};border-radius:6px;font-size:11.5px;">
               <div class="flex-between" style="gap:4px;">
                 <strong>${esc(h.head)}</strong>
-                <span class="badge ${h.covered ? "pass" : "warn"}" style="font-size:9.5px;">${h.covered ? "COVERED ✓" : "GAP"}</span>
+                <span class="badge ${h.covered ? "pass" : h.partial ? "gold" : "warn"}" style="font-size:9.5px;">${h.covered ? "COVERED ✓" : h.partial ? "PARTIAL" : "GAP"}</span>
               </div>
               <div class="muted-text" style="font-size:10.5px;margin-top:2px;">Need: <strong>${esc(h.counterLabel)}</strong></div>
               <div style="font-size:10.5px;margin-top:3px;color:${h.covered ? "var(--status-pass)" : "var(--status-warn)"};">
-                ${h.covered ? esc(h.coveredBy.slice(0, 2).join(", ")) : "Missing in Built 6★ Team 1"}
+                ${h.covered ? esc(h.coveredBy.slice(0, 2).join(", ")) : (h.missingRequiredTags?.length ? `Missing: ${esc(h.missingRequiredTags.join(" + "))}${h.coveredBy.length ? ` (have ${esc(h.coveredBy[0])})` : ""}` : "Missing in Built 6★ Team 1")}
               </div>
             </div>
           `).join("")}
@@ -3194,8 +3233,11 @@ function renderRoster(plan) {
           </div>
           <div style="display:grid;gap:5px;">
             <div><strong>Hydra Team 1:</strong> ${s.hydraBefore}/6 → <strong style="color:${s.hydraDelta > 0 ? "var(--status-pass)" : "var(--text-primary)"};">${s.hydraAfter}/6 Heads</strong> ${s.newHydraHeads.length ? `(+${esc(s.newHydraHeads.join(", "))})` : "(no new head)"}</div>
+            <div class="muted-text" style="font-size:11.5px;">↳ ${esc(s.hydraChestShift || "")}</div>
             <div><strong>Chimera 4-Form:</strong> ${s.chimeraBefore}/4 → <strong style="color:${s.chimeraDelta > 0 ? "var(--status-pass)" : "var(--text-primary)"};">${s.chimeraAfter}/4 Forms</strong> ${s.newChimeraForms.length ? `(+${esc(s.newChimeraForms.join(", "))})` : "(no new form)"}</div>
-            <div><strong>UNM Impact:</strong> ${esc(s.unmImpact)}</div>
+            <div class="muted-text" style="font-size:11.5px;">↳ ${esc(s.chimeraChestShift || "")}</div>
+            <div><strong>UNM Template &amp; Keys:</strong> ${esc(s.unmImpact)}</div>
+            <div class="muted-text" style="font-size:11.5px;">↳ ${esc(s.unmKeyShift || "")}</div>
             <div><strong>Book Cost:</strong> ${s.cdBooksLeft} CD Tomes left (${s.booksLeft} total) • <strong>Equipped Gear:</strong> ${s.equippedGear}/9</div>
           </div>
         </div>
@@ -3238,7 +3280,7 @@ function renderRoster(plan) {
                     <strong>${esc(t.name)}</strong> <span class="badge ${t.rarity === "Legendary" ? "gold" : "void"}" style="font-size:9.5px;">${esc(t.rarity)}</span>
                     <div class="muted-text" style="font-size:11px;">${t.rank}★ Lvl ${t.level}${t.unlocks.length ? ` • ${esc(t.unlocks.join(", "))}` : ""}</div>
                   </td>
-                  <td class="num"><span class="badge ${t.cdLeft === 0 ? "muted" : t.cdLeft === 1 ? "pass" : "gold"} mono">${t.cdLeft} CD</span></td>
+                  <td class="num"><span class="badge ${t.cdLeft === 0 ? "muted" : t.cdLeft === 1 ? "pass" : "gold"} mono">${esc(t.cdDisplay || `${t.cdLeft} CD`)}</span></td>
                   <td class="num mono">${t.booksLeft}/${t.booksTotal}</td>
                   <td><span class="badge ${t.badgeClass}" style="font-size:10px;">${esc(t.action)}</span></td>
                   <td><button class="btn btn-xs" data-roi-add-book="${esc(t.name)}" data-roi-tier="${esc(t.rarity)}" data-roi-cd="${t.cdLeft}" data-roi-tot="${t.booksLeft}">+ Queue</button></td>
@@ -3261,6 +3303,12 @@ function renderRoster(plan) {
         `;
       }).join("");
       bodyHtml = `
+        ${br.hydraPhase ? `
+          <div class="alert ${br.ownsMithrala ? "pass" : "info"}" style="margin-bottom:10px;padding:8px 12px;">
+            <div class="alert-title">${br.ownsMithrala ? "Mithrala Owned ✓ — Post-Mithrala Graduation Cascade" : "Pre-Mithrala Routing — Spread Keys for 4–6 Doubled Chests"} (${esc(br.hydraPhase.label)})</div>
+            <div class="alert-body">${esc(br.hydraPhase.detail)}</div>
+          </div>
+        ` : ""}
         <div class="grid-2" style="gap:10px;margin-bottom:10px;">
           <div style="padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:6px;">
             <div class="flex-between" style="margin-bottom:8px;">
@@ -3502,9 +3550,9 @@ function renderPlaybook(plan) {
 
       <div class="grid-3" style="margin-bottom:14px;">
         ${j.milestones.map(m => `
-          <div style="padding:9px 11px;background:var(--bg-root);border:1px solid ${m.done ? "rgba(52,211,153,0.45)" : (j.nextMilestone?.id === m.id ? "var(--accent-gold)" : "var(--border)")};border-radius:var(--radius-sm);">
+          <div style="padding:9px 11px;background:var(--bg-root);border:1px solid ${m.done ? "rgba(52,211,153,0.45)" : m.unknown ? "var(--border)" : (j.nextMilestone?.id === m.id ? "var(--accent-gold)" : "var(--border)")};border-radius:var(--radius-sm);">
             <div class="flex-between" style="gap:6px;">
-              <span class="badge ${m.done ? "pass" : j.nextMilestone?.id === m.id ? "gold" : "muted"}" style="font-size:10px;">${m.done ? "✓ DONE" : esc(m.day)}</span>
+              <span class="badge ${m.done ? "pass" : m.unknown ? "muted" : j.nextMilestone?.id === m.id ? "gold" : "muted"}" style="font-size:10px;">${m.done ? "✓ DONE" : m.unknown ? "UNKNOWN" : esc(m.day)}</span>
               <span class="mono muted-text" style="font-size:11px;">${esc(m.progress)}</span>
             </div>
             <div style="font-weight:700;font-size:12.5px;margin-top:5px;color:${m.done ? "var(--status-pass)" : "var(--text-primary)"};">${esc(m.label)}</div>
@@ -3887,7 +3935,7 @@ function renderSyncHub(plan) {
         <div class="field"><label>Phantom Shogun Stage</label><input type="text" data-dng-field="phantom_shogun" value="${esc(dng.phantom_shogun || "")}" placeholder="e.g. Stage 15 / 25" /></div>
         <div class="field"><label>Hydra Progress</label><input type="text" data-prof-field="hydra_status" value="${esc(prof.hydra_status || "")}" placeholder="e.g. Normal + Hard top chests" /></div>
         <div class="field"><label>Chimera Progress</label><input type="text" data-prof-field="chimera_status" value="${esc(prof.chimera_status || "")}" placeholder="e.g. Normal / Hard Quick Battle" /></div>
-        <div class="field"><label>Faction Wars Stars (/945)</label><input type="number" min="0" max="945" data-prof-field="faction_wars_stars" value="${prof.faction_wars_stars || 0}" /></div>
+        <div class="field"><label>Faction Wars Stars (/945)</label><input type="number" min="0" max="945" data-prof-field="faction_wars_stars" value="${prof.faction_wars_stars ? prof.faction_wars_stars : ""}" placeholder="Not set (0–945)" /></div>
         <div class="field"><label>Cursed City (Sintranos)</label><input type="text" data-prof-field="cursed_city_status" value="${esc(prof.cursed_city_status || "")}" placeholder="e.g. Normal 60 stages, energy parked" /></div>
         <div class="field"><label>Grim Forest Status</label><input type="text" data-prof-field="grim_forest_status" value="${esc(prof.grim_forest_status || "")}" placeholder="e.g. Casual / Weekend Skip" /></div>
         <div class="field"><label>Arena / TTA Tier</label><input type="text" id="inp-arena-tier" value="${esc(acc.arena_tier || "Gold V")}" placeholder="Gold V" /></div>
@@ -4500,9 +4548,9 @@ function bindViewEvents(plan) {
       acc.dt_gold_keys_today = Math.min(10, Math.max(0, Number($("#inp-dt-gold-today").value) || 0));
       acc.dt_silver_keys_today = Math.min(10, Math.max(0, Number($("#inp-dt-silver-today").value) || 0));
       acc.doom_tower_secret_rooms = acc.doom_tower_secret_rooms || { normal_cleared: [], hard_cleared: [] };
-      acc.doom_tower_secret_rooms.normal_frag_champ = $("#inp-sr-norm-champ").value.trim() || "Normal Secret Room Epic";
+      acc.doom_tower_secret_rooms.normal_frag_champ = $("#inp-sr-norm-champ").value.trim();
       acc.doom_tower_secret_rooms.normal_frags = Math.min(100, Math.max(0, Number($("#inp-sr-norm-frags").value) || 0));
-      acc.doom_tower_secret_rooms.hard_frag_champ = $("#inp-sr-hard-champ").value.trim() || "Hard Secret Room Legendary";
+      acc.doom_tower_secret_rooms.hard_frag_champ = $("#inp-sr-hard-champ").value.trim();
       acc.doom_tower_secret_rooms.hard_frags = Math.min(100, Math.max(0, Number($("#inp-sr-hard-frags").value) || 0));
       if (store.db.progression_blockers?.[0]) {
         store.db.progression_blockers[0].dt_normal_complete = acc.dt_norm_floor >= 120;
@@ -4957,11 +5005,22 @@ function bindViewEvents(plan) {
       acc.progression_profile.dungeons = acc.progression_profile.dungeons || {};
       document.querySelectorAll("[data-prof-field]").forEach(inp => {
         const key = inp.dataset.profField;
-        acc.progression_profile[key] = inp.type === "number" ? (Number(inp.value) || 0) : inp.value.trim();
+        const raw = inp.value.trim();
+        acc.progression_profile[key] = inp.type === "number" ? (raw === "" ? null : (Number(raw) || 0)) : raw;
       });
       document.querySelectorAll("[data-dng-field]").forEach(inp => {
         acc.progression_profile.dungeons[inp.dataset.dngField] = inp.value.trim();
       });
+      const anyDngSet = Object.values(acc.progression_profile.dungeons).some(v => Boolean(v));
+      if (anyDngSet) {
+        acc.stage20_configured = true;
+        acc.stage20_dungeons = {
+          dragon: /(?:^|[^\d])(?:2[0-9]|hard)/i.test(acc.progression_profile.dungeons.dragon || ""),
+          spider: /(?:^|[^\d])(?:2[0-9]|hard)/i.test(acc.progression_profile.dungeons.spider || ""),
+          fire_knight: /(?:^|[^\d])(?:2[0-9]|hard)/i.test(acc.progression_profile.dungeons.fire_knight || ""),
+          ice_golem: /(?:^|[^\d])(?:2[0-9]|hard)/i.test(acc.progression_profile.dungeons.ice_golem || "")
+        };
+      }
       acc.arena_tier = $("#inp-arena-tier").value.trim() || acc.arena_tier;
       acc.progression_profile.account_notes = $("#txt-account-notes").value.trim();
       store.db.meta.is_seed_data = false;
