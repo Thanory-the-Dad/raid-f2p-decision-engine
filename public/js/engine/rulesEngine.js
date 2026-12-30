@@ -305,7 +305,7 @@ export function evaluateFusionReadiness(account, settings, liveCcFusions = null)
 
 export function normalizeEventEntry(ev) {
   if (!ev) return ev;
-  const rawName = String(ev.name || "").trim();
+  const rawName = String(ev.name || "").replace(/\b(\d{2}-\d{2})-Stalwart\b/gi, "$1-2026").trim();
   const low = rawName.toLowerCase();
   let category = String(ev.category || "EVENT").toUpperCase();
   let displayName = rawName;
@@ -412,11 +412,15 @@ export function detectEventOverlaps(events, now, utc = null, settings = null, re
   const activeCvcEndUtc = cvcLiveClock?.isActive
     ? String(cvcLiveClock.endUtc || activeCvcPr[0]?.end_utc || activeCvcNonPr[0]?.end_utc || "")
     : String(activeCvcPr[0]?.end_utc || activeCvcNonPr[0]?.end_utc || "");
-  const cvcMinReached = Boolean(
-    activeCvcEndUtc &&
-    settings?.cvc_min_reached_end_utc &&
-    String(settings.cvc_min_reached_end_utc) === activeCvcEndUtc
-  );
+  const activeCvcCycleKey = activeCvcEndUtc ? activeCvcEndUtc.slice(0, 10) : "";
+  const savedCvcMinKey = String(settings?.cvc_min_reached_end_utc || "").slice(0, 10);
+  const manualCvcMinReached = Boolean(activeCvcCycleKey && savedCvcMinKey && savedCvcMinKey === activeCvcCycleKey);
+  const cvcClanMinPts = Number(settings?.cvc_clan_min_pts ?? 50000);
+  const liveCvcPts = (account?.live_cvc_points !== undefined && account?.live_cvc_points !== null && !isNaN(Number(account.live_cvc_points)))
+    ? Number(account.live_cvc_points)
+    : null;
+  const autoCvcMinReached = Boolean(liveCvcPts !== null && cvcClanMinPts > 0 && liveCvcPts >= cvcClanMinPts);
+  const cvcMinReached = autoCvcMinReached || manualCvcMinReached;
 
   // 1. Dungeon Tourney + Gear Hunters overlap or HOLD check
   let doubleDip = null;
@@ -526,22 +530,27 @@ export function detectEventOverlaps(events, now, utc = null, settings = null, re
     });
   }
 
-  // 4. CvC Personal Rewards vs Non-PR (Standard) guidance + Clan Min Reached support
+  // 4. CvC Personal Rewards vs Non-PR (Standard) guidance + Automated & Manual Clan Min Reached support
+  const cvcPtsTag = liveCvcPts !== null
+    ? ` • Live: ${liveCvcPts.toLocaleString()}${cvcClanMinPts > 0 ? ` / ${cvcClanMinPts.toLocaleString()}` : ""} pts`
+    : "";
   if (activeCvcPr.length > 0) {
     if (cvcMinReached) {
       recommendations.push({
         type: "LIVE_CVC_COMPLETE",
         severity: "pass",
-        canToggleCvcMin: true,
-        title: `PR CvC Personal Target Complete ✓ (Ends in ${formatDuration(activeCvcPr[0].msLeft)})`,
-        detail: "Marked complete for this CvC cycle ✓ Hold remaining Skill Tomes, Forge crafts & big point dumps for the next Personal Rewards CvC."
+        canToggleCvcMin: !autoCvcMinReached,
+        title: `PR CvC Personal Target Complete ✓${autoCvcMinReached ? " (AUTO)" : ""} (Ends in ${formatDuration(activeCvcPr[0].msLeft)}${cvcPtsTag})`,
+        detail: autoCvcMinReached
+          ? `Automatically verified via live Raid CvC points (${liveCvcPts.toLocaleString()} ≥ ${cvcClanMinPts.toLocaleString()} min) ✓ Hold remaining Skill Tomes & Forge dumps for the next Personal Rewards CvC.`
+          : "Marked complete for this CvC cycle ✓ Hold remaining Skill Tomes, Forge crafts & big point dumps for the next Personal Rewards CvC."
       });
     } else {
       recommendations.push({
         type: "LIVE_PR_CVC",
         severity: "pass",
         canToggleCvcMin: true,
-        title: `PR CvC LIVE NOW: ${activeCvcPr[0].name} (Ends in ${formatDuration(activeCvcPr[0].msLeft)})`,
+        title: `PR CvC LIVE NOW: ${activeCvcPr[0].name} (Ends in ${formatDuration(activeCvcPr[0].msLeft)}${cvcPtsTag})`,
         detail: "Personal Rewards CvC is active! Check clan win probability (>=70%) first — if winning, deploy Legendary Tomes (3,000 pts), Epic Tomes (1,000 pts), Forge crafts, Great Hall & Spider 20 runs now; if losing, hold books for the next PR CvC."
       });
     }
@@ -550,16 +559,18 @@ export function detectEventOverlaps(events, now, utc = null, settings = null, re
       recommendations.push({
         type: "LIVE_CVC_COMPLETE",
         severity: "pass",
-        canToggleCvcMin: true,
-        title: `Non-PR CvC Clan Minimum Reached ✓ (Ends in ${formatDuration(activeCvcNonPr[0].msLeft)})`,
-        detail: "Clan minimum complete for this Non-PR CvC cycle ✓ Ignore CvC points for the rest of the cycle and keep saving Tomes, Glyphs & Forge crafts for the next Personal Rewards CvC."
+        canToggleCvcMin: !autoCvcMinReached,
+        title: `Non-PR CvC Clan Minimum Reached ✓${autoCvcMinReached ? " (AUTO)" : ""} (Ends in ${formatDuration(activeCvcNonPr[0].msLeft)}${cvcPtsTag})`,
+        detail: autoCvcMinReached
+          ? `Automatically verified via live Raid CvC points (${liveCvcPts.toLocaleString()} ≥ ${cvcClanMinPts.toLocaleString()} min) ✓ Ignore CvC points for the rest of this Non-PR cycle and keep saving Tomes & Forge crafts for PR CvC.`
+          : "Clan minimum complete for this Non-PR CvC cycle ✓ Ignore CvC points for the rest of the cycle and keep saving Tomes, Glyphs & Forge crafts for the next Personal Rewards CvC."
       });
     } else {
       recommendations.push({
         type: "LIVE_NONPR_CVC",
         severity: "info",
         canToggleCvcMin: true,
-        title: `Non-PR CvC LIVE (Standard — Ends in ${formatDuration(activeCvcNonPr[0].msLeft)})`,
+        title: `Non-PR CvC LIVE (Standard — Ends in ${formatDuration(activeCvcNonPr[0].msLeft)}${cvcPtsTag})`,
         detail: "No Personal Rewards this cycle — hit your clan minimum through natural daily play only. HOLD Legendary/Epic Skill Tomes, Glyphs, Relic Crafts & Forge dumps for the next Personal Rewards CvC!"
       });
     }
@@ -585,8 +596,12 @@ export function detectEventOverlaps(events, now, utc = null, settings = null, re
     hasActiveFusion: active.some(e => e.category === "FUSION"),
     hasActiveCvcPr: activeCvcPr.length > 0,
     hasActiveCvcNonPr: activeCvcNonPr.length > 0,
-    activeCvcEndUtc,
+    activeCvcEndUtc: activeCvcCycleKey || activeCvcEndUtc,
     cvcMinReached,
+    autoCvcMinReached,
+    manualCvcMinReached,
+    liveCvcPts,
+    cvcClanMinPts,
     recommendations
   };
 }
@@ -1484,10 +1499,12 @@ export function evaluateSparringPitAdvisor(db, account, buildPriorities, account
 
   const emptySlots = slots.filter(s => s.is_empty);
   const maxedSlots = slots.filter(s => s.at_max_level);
-  const attentionSlots = emptySlots.length + maxedSlots.length;
+  const readySlots = slots.filter(s => !s.is_empty && !s.at_max_level && Boolean(s.ready_to_level_up));
+  const attentionSlots = emptySlots.length + maxedSlots.length + readySlots.length;
   const attentionSummary = [
     emptySlots.length > 0 ? `${emptySlots.length} empty slot${emptySlots.length > 1 ? "s" : ""}` : "",
-    maxedSlots.length > 0 ? `${maxedSlots.length} maxed champ${maxedSlots.length > 1 ? "s" : ""} (${maxedSlots.map(s => s.hero_name).join(", ")}) waiting to swap` : ""
+    maxedSlots.length > 0 ? `${maxedSlots.length} maxed champ${maxedSlots.length > 1 ? "s" : ""} (${maxedSlots.map(s => s.hero_name).join(", ")}) waiting to swap` : "",
+    readySlots.length > 0 ? `${readySlots.length} slot${readySlots.length > 1 ? "s" : ""} ready to click Level Up (${readySlots.map(s => s.hero_name).join(", ")})` : ""
   ].filter(Boolean).join(" & ");
 
   const rkIngs = new Set(["warmaiden", "diabolist", "spirithost", "justiciar"]);
@@ -4820,6 +4837,247 @@ export function evaluateRosterBreadth(db, teamComposer = null) {
   };
 }
 
+// Affinity-Aware & Condition-Restricted Event Team Builder (e.g. Dragon Turn Attack — Epics Only + Stage 20 Magic!)
+const DUNGEON_STAGE_AFFINITIES = {
+  dragon: [
+    { id: "s20", label: "Stage 20 Normal", affinity: "Magic", isDefault: true, note: "Best Fusion/Event PPE (1.113 DT PPE) — Magic boss (Spirit = Strong, Force = Weak!)" },
+    { id: "s16", label: "Stage 16 Normal", affinity: "Void", note: "Void boss (0 weak hits for any affinity)" },
+    { id: "s24", label: "Stage 24 Normal", affinity: "Spirit", note: "Spirit boss (Force = Strong, Magic = Weak)" },
+    { id: "s25", label: "Stage 25 Normal", affinity: "Magic", note: "Magic boss (Spirit = Strong, Force = Weak)" },
+    { id: "h1",  label: "Hard Stage 1", affinity: "Spirit", note: "Hard 1 Spirit boss (Force = Strong, Magic = Weak)" },
+    { id: "h5",  label: "Hard Stage 5", affinity: "Spirit", note: "Hard 5 Spirit boss (Force = Strong, Magic = Weak)" },
+    { id: "h10", label: "Hard Stage 10", affinity: "Force", note: "Hard 10 Force boss (Magic = Strong, Spirit = Weak)" }
+  ],
+  spider: [
+    { id: "s20", label: "Stage 20 Normal", affinity: "Spirit", isDefault: true, note: "Best Spider PPE — Spirit boss (Force = Strong, Magic = Weak!)" },
+    { id: "s10", label: "Stage 10 Normal (Anomaly)", affinity: "Magic", note: "Spider Tourney PPE anomaly — Magic boss (Spirit = Strong)" },
+    { id: "s24", label: "Stage 24 Normal", affinity: "Magic", note: "Magic boss (Spirit = Strong, Force = Weak)" },
+    { id: "s25", label: "Stage 25 Normal", affinity: "Force", note: "Force boss (Magic = Strong, Spirit = Weak)" },
+    { id: "h1",  label: "Hard Stage 1", affinity: "Magic", note: "Hard 1 Magic boss (Spirit = Strong)" },
+    { id: "h10", label: "Hard Stage 10", affinity: "Void", note: "Hard 10 Void boss (neutral)" }
+  ],
+  fire_knight: [
+    { id: "s20", label: "Stage 20 Normal", affinity: "Force", isDefault: true, note: "Best FK PPE — Force boss (Magic = Strong, Spirit = Weak!)" },
+    { id: "s16", label: "Stage 16 Normal", affinity: "Spirit", note: "Spirit boss (Force = Strong, Magic = Weak)" },
+    { id: "s24", label: "Stage 24 Normal", affinity: "Spirit", note: "Spirit boss (Force = Strong, Magic = Weak)" },
+    { id: "s25", label: "Stage 25 Normal", affinity: "Magic", note: "Magic boss (Spirit = Strong, Force = Weak)" },
+    { id: "h1",  label: "Hard Stage 1", affinity: "Force", note: "Hard 1 Force boss (Magic = Strong, Freeze drops shield)" }
+  ],
+  ice_golem: [
+    { id: "s20", label: "Stage 20 Normal", affinity: "Void", isDefault: true, note: "Best IG PPE — Void boss (0 weak hits for any affinity!)" },
+    { id: "s16", label: "Stage 16 Normal", affinity: "Force", note: "Force boss (Magic = Strong, Spirit = Weak)" },
+    { id: "s24", label: "Stage 24 Normal", affinity: "Magic", note: "Magic boss (Spirit = Strong, Force = Weak)" },
+    { id: "s25", label: "Stage 25 Normal", affinity: "Spirit", note: "Spirit boss (Force = Strong, Magic = Weak)" },
+    { id: "h1",  label: "Hard Stage 1", affinity: "Force", note: "Hard 1 Force boss (Magic = Strong)" }
+  ]
+};
+
+function getAffinityMatchup(champAffinity, bossAffinity) {
+  const c = String(champAffinity || "").toLowerCase();
+  const b = String(bossAffinity || "").toLowerCase();
+  if (!c || !b || c === "void" || b === "void" || c === b) {
+    return { status: "NEUTRAL", badge: "Neutral", cls: "muted", scoreDelta: 6, note: "0% weak-hit risk" };
+  }
+  // Raid triangle: Magic > Spirit > Force > Magic (Strong = champ beats boss)
+  const strong = (c === "spirit" && b === "magic") || (c === "force" && b === "spirit") || (c === "magic" && b === "force");
+  if (strong) {
+    return { status: "STRONG", badge: "Strong ✓", cls: "pass", scoreDelta: 18, note: "+15% Crit Rate, +30% Damage, 0% weak hits" };
+  }
+  return { status: "WEAK", badge: "Weak (35% glance)", cls: "fail", scoreDelta: -22, note: "-15% Crit Rate & 35% weak-hit chance (debuffs can glance!)" };
+}
+
+export function evaluateEventRestrictedTeams(db, activeEvents = [], stageOverrides = {}) {
+  const poolMap = new Map();
+  for (const c of [...(db.roster_champions || []), ...(db.build_candidates || [])]) {
+    if (!c || !c.name) continue;
+    const k = String(c.name).trim().toLowerCase();
+    const prev = poolMap.get(k);
+    const sc = Number(c.rank || 0) * 1000 + Number(c.level || 0) * 10 + Number(c.equipped_gear_count || 0);
+    const psc = prev ? (Number(prev.rank || 0) * 1000 + Number(prev.level || 0) * 10 + Number(prev.equipped_gear_count || 0)) : -1;
+    if (!prev || sc > psc) poolMap.set(k, c);
+  }
+  const fullBox = [...poolMap.values()];
+  const getTags = (c) => new Set([...(c.kit_tags || []), ...(c.role_tags || [])].map(t => String(t).toLowerCase()));
+
+  const results = [];
+  for (const ev of (activeEvents || [])) {
+    const nm = String(ev.name || "");
+    const low = nm.toLowerCase();
+    if (ev.category !== "DT_TOURNEY" && !/\bcondition\s*:/i.test(nm) && !/turn attack/i.test(nm)) continue;
+
+    const dng = extractDungeonFromEventName(nm);
+    const stageList = DUNGEON_STAGE_AFFINITIES[dng.key];
+    if (!stageList) continue;
+
+    const isTurnAttack = /turn attack|\bta\s+/i.test(nm);
+    const restrictions = [];
+    let reqRarity = null;
+    let reqAffinity = null;
+    let reqRole = null;
+    let reqFaction = null;
+
+    if (/\bepics?\b/i.test(nm)) { reqRarity = "Epic"; restrictions.push("Epics Only"); }
+    else if (/\brares?\b/i.test(nm)) { reqRarity = "Rare"; restrictions.push("Rares Only"); }
+    else if (/\blegendar(?:y|ies)\b/i.test(nm)) { reqRarity = "Legendary"; restrictions.push("Legendaries Only"); }
+
+    const affMatch = nm.match(/\b(magic|force|spirit|void)\s+(?:only|champs?|champions?)\b/i);
+    if (affMatch) { reqAffinity = affMatch[1][0].toUpperCase() + affMatch[1].slice(1).toLowerCase(); restrictions.push(`${reqAffinity} Only`); }
+
+    const roleMatch = nm.match(/\b(attack|defense|hp|support)\s+(?:only|champs?|champions?)\b/i);
+    if (roleMatch) { reqRole = roleMatch[1]; restrictions.push(`${reqRole} Only`); }
+
+    const knownFactions = [
+      "Banner Lords", "High Elves", "Sacred Order", "Barbarians", "Ogryn Tribes", "Lizardmen",
+      "Skinwalkers", "Orcs", "Demonspawn", "Undead Hordes", "Dark Elves", "Knight Revenant",
+      "Dwarves", "Shadowkin", "Sylvan Watchers", "Argonites"
+    ];
+    for (const fac of knownFactions) {
+      if (low.includes(fac.toLowerCase())) { reqFaction = fac; restrictions.push(`${fac} Only`); break; }
+    }
+
+    // Only build a special event team card if this tournament has a restriction OR is a Turn Attack speed-clear event!
+    if (restrictions.length === 0 && !isTurnAttack) continue;
+
+    const evKey = `${dng.key}::${ev.event_id || nm.slice(0, 24)}`;
+    const chosenStageId = stageOverrides?.[evKey] || "s20";
+    const stageSpec = stageList.find(s => s.id === chosenStageId) || stageList[0];
+
+    const eligible = fullBox.filter(c => {
+      if (reqRarity && String(c.rarity || "").toLowerCase() !== reqRarity.toLowerCase()) return false;
+      if (reqAffinity && String(c.affinity || "").toLowerCase() !== reqAffinity.toLowerCase()) return false;
+      if (reqRole && String(c.role || "").toLowerCase() !== reqRole.toLowerCase()) return false;
+      if (reqFaction && !normFactionName(c.faction).includes(normFactionName(reqFaction))) return false;
+      return true;
+    });
+
+    const slotsByDungeon = {
+      dragon: [
+        { role: "AoE Dec DEF + Speed / TM", tags: ["aoe_dec_def", "dec_def", "tm_boost", "inc_spd"] },
+        { role: "Boss Killer (Poison / Burn / Max HP)", tags: ["poison", "hp_burn", "aoe_hp_burn", "enemy_max_hp"], dpsOnly: true },
+        { role: isTurnAttack ? "Fast Wave Nuker #1" : "Primary Wave Nuker", tags: ["aoe_nuke", "enemy_max_hp", "ally_attack"], dpsOnly: true },
+        { role: isTurnAttack ? "Burst DPS / Ally Attack / Debuffer" : "Secondary DPS / Poison", tags: ["ally_attack", "poison", "weaken", "aoe_nuke", "hp_burn"], dpsOnly: true },
+        { role: "Reviver / Cleanse / Sustain Anchor", tags: ["revive", "cleanse", "block_debuffs", "heal", "shield"] }
+      ],
+      spider: [
+        { role: "AoE HP Burn / Max HP", tags: ["aoe_hp_burn", "hp_burn", "enemy_max_hp"] },
+        { role: "AoE Dec DEF / Weaken", tags: ["aoe_dec_def", "weaken", "hex"] },
+        { role: "Turn Meter Control", tags: ["tm_control", "dec_spd", "tm_boost"] },
+        { role: "Secondary Nuke / Burn / Reset", tags: ["enemy_max_hp", "cd_reset", "aoe_nuke", "hp_burn"] },
+        { role: "Shield / Revive / Tank", tags: ["shield", "revive", "block_damage", "heal"] }
+      ],
+      fire_knight: [
+        { role: "Multi-Hit / Ally Attack (Shield)", tags: ["ally_attack", "counterattack", "reflect_dmg", "dec_spd"] },
+        { role: "Turn Meter Drop + Dec SPD", tags: ["tm_control", "dec_spd", "tm_boost"] },
+        { role: "AoE Dec DEF / Wave Clear", tags: ["aoe_dec_def", "aoe_nuke", "weaken"] },
+        { role: "Boss DPS / Heal Reduction", tags: ["enemy_max_hp", "poison", "aoe_nuke", "weaken"] },
+        { role: "Revive / Cleanse / Sustain", tags: ["revive", "heal", "cleanse", "shield"] }
+      ],
+      ice_golem: [
+        { role: "Poison / HP Burn (Safe Boss Kills)", tags: ["poison", "aoe_hp_burn", "hp_burn"] },
+        { role: "Block Revive / Wave Clear", tags: ["block_revive", "aoe_nuke", "aoe_dec_def"] },
+        { role: "Decrease ATK + Debuffs", tags: ["dec_atk", "aoe_dec_def", "weaken"] },
+        { role: "Cleanse / Block Debuffs", tags: ["cleanse", "block_debuffs", "heal"] },
+        { role: "Reviver / Shield Anchor", tags: ["revive", "shield", "ally_prot", "heal"] }
+      ]
+    };
+
+    const slots = slotsByDungeon[dng.key] || slotsByDungeon.dragon;
+    const used = new Set();
+    const members = [];
+
+    for (const sl of slots) {
+      let best = null;
+      let bestScore = -9999;
+      let bestMatched = [];
+      let bestAff = null;
+
+      for (const c of eligible) {
+        const cn = String(c.name).trim().toLowerCase();
+        if (used.has(cn)) continue;
+        const tg = getTags(c);
+        const matched = (sl.tags || []).filter(t => tg.has(t));
+        const aff = getAffinityMatchup(c.affinity, stageSpec.affinity);
+
+        let sc = 0;
+        sc += matched.length * 24;
+        if (matched.length === 0) sc -= 24;
+        if (sl.dpsOnly && !(String(c.role || "").toLowerCase() === "attack" || tg.has("aoe_nuke") || tg.has("poison") || tg.has("hp_burn") || tg.has("enemy_max_hp"))) sc -= 20;
+
+        // Affinity weighting: pure healers/revivers aren't punished as hard for weak affinity since heals/revives don't glance!
+        const isSupportOnly = (tg.has("revive") || tg.has("heal") || tg.has("cleanse") || tg.has("block_damage")) && !sl.dpsOnly && !matched.some(t => ["aoe_dec_def", "dec_def", "poison", "hp_burn", "weaken"].includes(t));
+        sc += (aff.status === "WEAK" && isSupportOnly) ? -4 : aff.scoreDelta;
+
+        const rank = Number(c.rank || 0);
+        if (rank >= 6) sc += 28;
+        else if (rank === 5) sc += 12;
+        else if (rank === 4) sc += 3;
+        else sc -= 8;
+
+        if (c.masteries_done) sc += 7;
+        if (Number(c.equipped_gear_count || 0) >= 6) sc += 6;
+        if (isTurnAttack && (tg.has("aoe_dec_def") || tg.has("aoe_nuke") || tg.has("ally_attack") || tg.has("poison") || tg.has("enemy_max_hp"))) sc += 6;
+        if (Number(c.awakening || 0) > 0) sc += Math.min(6, Number(c.awakening) * 2);
+
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = c;
+          bestMatched = matched;
+          bestAff = aff;
+        }
+      }
+
+      if (best) {
+        used.add(String(best.name).trim().toLowerCase());
+        const rank = Number(best.rank || 0);
+        const gear = Number(best.equipped_gear_count || 0);
+        const maxSlots = Number(best.max_gear_slots || (Number(best.ascension || 0) >= 6 ? 9 : Number(best.ascension || 0) >= 5 ? 8 : rank >= 4 ? 7 : 6));
+        const flags = [];
+        if (rank < 6) flags.push({ label: `${rank}★ L${best.level || 1}`, cls: "warn" });
+        else if (!best.masteries_done) flags.push({ label: "Needs Mino 15", cls: "info" });
+        if (gear < maxSlots) flags.push({ label: `${gear}/${maxSlots} Gear`, cls: "muted" });
+        if (flags.length === 0) flags.push({ label: "READY ✓", cls: "pass" });
+
+        const isFiller = bestMatched.length === 0;
+        members.push({
+          name: best.name,
+          rarity: best.rarity,
+          affinity: best.affinity || "",
+          rank,
+          level: Number(best.level || 1),
+          roleLabel: isFiller ? `Slot Unfilled (Need ${sl.role}) — Best Eligible Filler` : sl.role,
+          isFiller,
+          matchedTags: bestMatched.map(formatTagLabel),
+          affinityMatch: bestAff,
+          flags
+        });
+      }
+    }
+
+    const strongCount = members.filter(m => m.affinityMatch?.status === "STRONG").length;
+    const weakCount = members.filter(m => m.affinityMatch?.status === "WEAK").length;
+    results.push({
+      eventKey: evKey,
+      eventName: nm,
+      dungeonKey: dng.key,
+      dungeonLabel: dng.label,
+      isTurnAttack,
+      restrictions,
+      restrictionLabel: restrictions.length > 0 ? restrictions.join(" • ") : "Open Roster (Fastest Turn Count)",
+      stageSpec,
+      stageOptions: stageList,
+      eligibleCount: eligible.length,
+      eligibleSixStars: eligible.filter(c => Number(c.rank || 0) >= 6).length,
+      strongCount,
+      weakCount,
+      affinityAdvice: weakCount === 0
+        ? `Zero weak-affinity debuffers against ${stageSpec.label} (${stageSpec.affinity}) ✓ (${strongCount} Strong affinity!).`
+        : `${weakCount} weak-affinity champ${weakCount > 1 ? "s" : ""} included due to roster depth — watch for 35% weak hits against ${stageSpec.label} (${stageSpec.affinity}), or switch to a neutral/favorable stage above!`,
+      members
+    });
+  }
+  return results;
+}
+
 export function evaluateTagAudit(db) {
   const all = [...(db.roster_champions || []), ...(db.build_candidates || [])];
   const byName = new Map();
@@ -5247,6 +5505,7 @@ export function buildDailyPlan(db, nowInput = null) {
   const buildPriorities = evaluateChampionBuildPriorities(db, account, accountStage, liveDynamics, doomTower, teamComposer);
   const shopsAdvisor = evaluateShopsAndMarket(db, account, accountStage, readiness, now);
   const sparringPitAdvisor = evaluateSparringPitAdvisor(db, account, buildPriorities, accountStage);
+  const eventRestrictedTeams = evaluateEventRestrictedTeams(db, overlaps.active || [], settings?.event_stage_overrides || {});
   const bookRoi = evaluateLiveBookRoi(db, account, buildPriorities, teamComposer);
   const rosterBreadth = evaluateRosterBreadth(db, teamComposer);
   const tagAudit = evaluateTagAudit(db);
@@ -5362,30 +5621,41 @@ export function buildDailyPlan(db, nowInput = null) {
       capTimeline.push({
         id: "sparring_pit",
         icon: "⚔️",
-        label: `Sparring Pit (${sparringPitAdvisor.attentionSlots} empty/maxed)`,
+        label: `Sparring Pit (${sparringPitAdvisor.attentionSlots} ready/empty/maxed)`,
         minsUntilCap: 0,
         timeText: "ACTION NOW!",
         beforeEnergyCap: true,
-        action: sparringPitAdvisor.attentionSummary || "Swap out maxed/empty Sparring Pit slots"
+        action: sparringPitAdvisor.attentionSummary || "Click Level Up or swap maxed/empty Sparring Pit slots"
       });
     } else if (sparringPitAdvisor.slots.length > 0) {
-      // Estimate soonest active slot check-in (~12h on Lv3, ~16h on Lv2, ~20h on Lv1)
-      const activeHours = sparringPitAdvisor.slots
+      // Use exact live next_level_utc / minutes_to_next_level computed from Hero.Experience + TrainingCamp XP/hr (zero fake "CHECK NOW"!)
+      const activePitTimers = sparringPitAdvisor.slots
         .filter(s => s.level > 0 && !s.is_empty && !s.at_max_level)
         .map(s => {
-          const targetHrs = s.level >= 3 ? 12 : s.level === 2 ? 16 : 20;
-          return Math.max(0, Math.round((targetHrs - Number(s.hours_in_slot || 0)) * 60));
-        });
-      if (activeHours.length > 0) {
-        const soonestPitMins = Math.min(...activeHours);
+          let minsLeft = null;
+          if (s.next_level_utc) {
+            const ms = new Date(s.next_level_utc).getTime() - now.getTime();
+            if (!isNaN(ms)) minsLeft = Math.max(0, Math.ceil(ms / 60000));
+          } else if (s.minutes_to_next_level !== undefined && s.minutes_to_next_level !== null) {
+            minsLeft = Math.max(0, Number(s.minutes_to_next_level));
+          }
+          return { slot: s, minsLeft };
+        })
+        .filter(x => x.minsLeft !== null);
+
+      if (activePitTimers.length > 0) {
+        activePitTimers.sort((a, b) => a.minsLeft - b.minsLeft);
+        const soonest = activePitTimers[0];
         capTimeline.push({
           id: "sparring_pit_check",
           icon: "⚔️",
-          label: "Sparring Pit Level-Up Tap",
-          minsUntilCap: soonestPitMins,
-          timeText: soonestPitMins === 0 ? "CHECK NOW" : formatDuration(soonestPitMins * 60000),
-          beforeEnergyCap: soonestPitMins <= energyMinsToCap,
-          action: "Tap ready Sparring Pit champs so passive XP doesn't stall between levels"
+          label: `Sparring Pit Next Level-Up (${soonest.slot.hero_name || `Slot #${soonest.slot.index + 1}`})`,
+          minsUntilCap: soonest.minsLeft,
+          timeText: soonest.minsLeft === 0 ? "READY TO LEVEL UP!" : formatDuration(soonest.minsLeft * 60000),
+          beforeEnergyCap: soonest.minsLeft <= energyMinsToCap,
+          action: soonest.minsLeft === 0
+            ? `Tap ${soonest.slot.hero_name || "Sparring Pit"} to advance level so passive XP keeps ticking!`
+            : `Next Sparring Pit level-up ready in ${formatDuration(soonest.minsLeft * 60000)} — tap to resume XP.`
         });
       }
     }
@@ -6225,6 +6495,7 @@ export function buildDailyPlan(db, nowInput = null) {
     grimForestDecks,
     shopsAdvisor,
     sparringPitAdvisor,
+    eventRestrictedTeams,
     bastionSweep,
     blockerReports,
     borgothPlan,

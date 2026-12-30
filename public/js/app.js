@@ -768,11 +768,12 @@ function renderDashboard(plan) {
         <div class="alert ${r.severity}" style="margin-bottom:8px;">
           <div class="flex-between" style="gap:8px;flex-wrap:wrap;">
             <div class="alert-title">${esc(r.title)}</div>
-            ${r.canToggleCvcMin ? `
-              <button class="btn btn-xs ${plan.overlaps.cvcMinReached ? "" : "btn-primary"}" data-toggle-cvc-min>
-                ${plan.overlaps.cvcMinReached ? "Undo Clan Min" : "Mark Clan Min Reached ✓"}
-              </button>
-            ` : ""}
+            ${r.canToggleCvcMin ? (plan.overlaps.autoCvcMinReached
+              ? `<span class="badge pass" style="font-size:10px;">AUTO VERIFIED ✓</span>`
+              : `<button class="btn btn-xs ${plan.overlaps.cvcMinReached ? "" : "btn-primary"}" data-toggle-cvc-min>
+                  ${plan.overlaps.cvcMinReached ? "Undo Clan Min" : "Mark Clan Min Reached ✓"}
+                </button>`
+            ) : ""}
           </div>
           <div class="alert-body">${esc(r.detail)}</div>
         </div>
@@ -1266,6 +1267,18 @@ function renderDashboard(plan) {
           </summary>
           <div style="margin-top:6px;">
             ${overlapHtml}
+            ${(plan.eventRestrictedTeams || []).length > 0 ? `
+              <div class="alert info" style="margin-top:8px;margin-bottom:4px;padding:8px 11px;">
+                <div class="flex-between" style="gap:8px;flex-wrap:wrap;">
+                  <div class="alert-title" style="font-size:12.5px;">Event Team Builder Ready: ${esc(plan.eventRestrictedTeams[0].dungeonLabel)} (${esc(plan.eventRestrictedTeams[0].restrictionLabel)})</div>
+                  <button class="btn btn-xs btn-primary" data-goto-tab="schedule">View Compliant Team →</button>
+                </div>
+                <div class="alert-body" style="font-size:11.5px;">
+                  ${esc(plan.eventRestrictedTeams[0].stageSpec.label)} (${esc(plan.eventRestrictedTeams[0].stageSpec.affinity)}):
+                  <strong>${esc(plan.eventRestrictedTeams[0].members.map(m => m.name).join(", "))}</strong>
+                </div>
+              </div>
+            ` : ""}
             <button class="btn btn-sm" data-goto-tab="schedule" style="margin-top:8px;">Edit Events</button>
           </div>
         </details>
@@ -3051,13 +3064,26 @@ function renderSchedule(plan) {
           <h2 class="card-title">Active &amp; Upcoming Rotating Events &amp; Tournaments</h2>
           <p class="card-subtitle">Live in-game Raid events &amp; tournaments merged with your custom YAML schedule — feeds the Double-Dip Radar &amp; Energy Sink automatically</p>
         </div>
-        <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+        <div class="flex-row" style="gap:6px;flex-wrap:wrap;align-items:center;">
           <span class="badge ${activeEvs.length > 0 ? "pass" : "muted"}">${activeEvs.length} Active Now</span>
           <span class="badge ${upcomingEvs.length > 0 ? "info" : "muted"}">${upcomingEvs.length} Upcoming</span>
           ${(plan.overlaps?.hasActiveCvcPr || plan.overlaps?.hasActiveCvcNonPr) ? `
-            <button class="btn btn-xs ${plan.overlaps.cvcMinReached ? "" : "btn-primary"}" data-toggle-cvc-min>
-              ${plan.overlaps.cvcMinReached ? "CvC Clan Min ✓ (Undo)" : "Mark CvC Clan Min Reached ✓"}
-            </button>
+            ${plan.overlaps.liveCvcPts !== null ? `
+              <span class="badge ${plan.overlaps.autoCvcMinReached ? "pass" : "info"} mono" title="Synced directly from live Raid CvC personal score">
+                CvC: ${Number(plan.overlaps.liveCvcPts).toLocaleString()} pts
+              </span>
+            ` : ""}
+            <label class="flex-row muted-text" style="gap:4px;font-size:11.5px;">
+              <span>Clan Min:</span>
+              <input type="number" id="inp-cvc-clan-min" min="0" step="5000" value="${Number(plan.overlaps.cvcClanMinPts ?? 50000)}" style="width:94px;padding:3px 6px;font-size:12px;" title="Auto-completes CvC focus once your live CvC personal points reach this target" />
+            </label>
+            ${plan.overlaps.autoCvcMinReached ? `
+              <span class="badge pass">CvC Clan Min ✓ (AUTO)</span>
+            ` : `
+              <button class="btn btn-xs ${plan.overlaps.cvcMinReached ? "" : "btn-primary"}" data-toggle-cvc-min>
+                ${plan.overlaps.cvcMinReached ? "CvC Clan Min ✓ (Undo)" : "Mark CvC Clan Min Reached ✓"}
+              </button>
+            `}
           ` : ""}
         </div>
       </div>
@@ -3107,6 +3133,86 @@ function renderSchedule(plan) {
         </div>
       ` : ""}
     </div>
+
+    ${(plan.eventRestrictedTeams || []).length > 0 ? `
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Event-Restricted &amp; Affinity-Aware Team Suggestions</h2>
+            <p class="card-subtitle">Automatically filters your live roster by active tournament restrictions (e.g., Epics Only) and weights Strong vs. Weak affinity against the selected dungeon stage</p>
+          </div>
+          <span class="badge pass">${plan.eventRestrictedTeams.length} Live Tournament${plan.eventRestrictedTeams.length > 1 ? "s" : ""}</span>
+        </div>
+        <div style="display:grid;gap:14px;">
+          ${plan.eventRestrictedTeams.map(et => `
+            <div style="padding:12px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+              <div class="flex-between" style="gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <div>
+                  <strong style="font-size:13.5px;">${esc(et.eventName)}</strong>
+                  <div class="flex-row" style="gap:5px;flex-wrap:wrap;margin-top:4px;">
+                    <span class="badge gold" style="font-size:10px;">${esc(et.dungeonLabel)}</span>
+                    <span class="badge void" style="font-size:10px;">${esc(et.restrictionLabel)}</span>
+                    <span class="badge info" style="font-size:10px;">${et.eligibleSixStars}×6★ / ${et.eligibleCount} Eligible Champs</span>
+                  </div>
+                </div>
+                <label class="flex-row muted-text" style="gap:6px;font-size:11.5px;">
+                  <span>Target Stage:</span>
+                  <select data-event-stage-select="${esc(et.eventKey)}" style="width:210px;padding:4px 8px;font-size:12px;">
+                    ${(et.stageOptions || []).map(st => `
+                      <option value="${esc(st.id)}" ${st.id === et.stageSpec.id ? "selected" : ""}>${esc(st.label)} (${esc(st.affinity)})</option>
+                    `).join("")}
+                  </select>
+                </label>
+              </div>
+              <div class="alert ${et.weakCount === 0 ? "pass" : "warn"}" style="margin-bottom:10px;padding:7px 10px;">
+                <div class="alert-body" style="font-size:12px;">${esc(et.affinityAdvice)}</div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Slot Role</th>
+                      <th>Champion</th>
+                      <th>Affinity vs ${esc(et.stageSpec.affinity)}</th>
+                      <th>Matched Kit</th>
+                      <th>Readiness</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${(et.members || []).map(m => {
+                      const affBadgeCls = m.affinityMatch?.status === "STRONG" ? "pass" : m.affinityMatch?.status === "WEAK" ? "fail" : "muted";
+                      return `
+                        <tr>
+                          <td style="font-size:12px;"><strong>${esc(m.roleLabel)}</strong></td>
+                          <td>
+                            <strong>${esc(m.name)}</strong>
+                            <span class="muted-text" style="font-size:11px;">(${esc(m.rarity)} ${m.rank}★ L${m.level})</span>
+                          </td>
+                          <td>
+                            <span class="badge ${affBadgeCls}" style="font-size:10px;">
+                              ${esc(m.affinity || "—")} • ${esc(m.affinityMatch?.label || "Neutral")}
+                            </span>
+                          </td>
+                          <td style="font-size:11.5px;">
+                            ${(m.matchedTags || []).length > 0
+                              ? m.matchedTags.map(t => `<span class="badge info" style="font-size:10px;margin:1px;">${esc(t)}</span>`).join("")
+                              : `<span class="muted-text">Best eligible filler</span>`}
+                          </td>
+                          <td>
+                            ${(m.flags || []).map(f => `<span class="badge ${f.cls}" style="font-size:10px;margin:1px;">${esc(f.label)}</span>`).join("")}
+                          </td>
+                        </tr>
+                      `;
+                    }).join("")}
+                    ${(et.members || []).length === 0 ? `<tr><td colspan="5" class="muted-text">No eligible champions found for ${esc(et.restrictionLabel)} in your synced roster.</td></tr>` : ""}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    ` : ""}
 
     <div class="card">
       <div class="card-header">
@@ -4088,19 +4194,36 @@ function renderRoster(plan) {
         </div>
 
         ${sp.slots.length > 0 ? `
-          <div class="grid-5" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:12px;">
+          <div class="grid-5" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;margin-bottom:12px;">
             ${sp.slots.map(sl => {
               const locked = Number(sl.level || 0) <= 0;
-              const statusCls = locked ? "muted" : (sl.is_empty || sl.at_max_level ? "warn" : "pass");
-              const statusTxt = locked ? "LOCKED" : sl.is_empty ? "EMPTY!" : sl.at_max_level ? "MAXED — SWAP!" : `TRAINING (${sl.hours_in_slot}h)`;
+              const nowMs = new Date(plan.utc?.nowIso || Date.now()).getTime();
+              let minsToNext = null;
+              if (!locked && !sl.is_empty && !sl.at_max_level) {
+                if (sl.ready_to_level_up) minsToNext = 0;
+                else if (sl.next_level_utc) {
+                  const targetMs = new Date(sl.next_level_utc).getTime();
+                  if (!isNaN(targetMs)) minsToNext = Math.max(0, Math.round((targetMs - nowMs) / 60000));
+                } else if (sl.minutes_to_next_level != null && !isNaN(Number(sl.minutes_to_next_level))) {
+                  minsToNext = Math.max(0, Math.round(Number(sl.minutes_to_next_level)));
+                }
+              }
+              const isReadyNow = !locked && !sl.is_empty && !sl.at_max_level && (sl.ready_to_level_up || minsToNext === 0);
+              const needsClick = sl.is_empty || sl.at_max_level || isReadyNow;
+              const statusCls = locked ? "muted" : (needsClick ? "warn" : "pass");
+              const statusTxt = locked ? "LOCKED"
+                : sl.is_empty ? "EMPTY!"
+                : sl.at_max_level ? "MAXED — SWAP!"
+                : isReadyNow ? "READY TO LEVEL UP!"
+                : (minsToNext != null ? `Next Lvl: ${formatDuration(minsToNext * 60000)}` : `TRAINING (${sl.hours_in_slot}h)`);
               return `
-                <div style="padding:9px 10px;background:var(--bg-root);border:1px solid ${sl.is_empty || sl.at_max_level ? "var(--accent-gold)" : "var(--border)"};border-radius:var(--radius-sm);font-size:11.5px;">
+                <div style="padding:9px 10px;background:var(--bg-root);border:1px solid ${needsClick ? "var(--accent-gold)" : "var(--border)"};border-radius:var(--radius-sm);font-size:11.5px;">
                   <div class="flex-between" style="gap:4px;">
                     <strong>Slot #${sl.index + 1}</strong>
                     <span class="badge ${statusCls}" style="font-size:9px;">${statusTxt}</span>
                   </div>
                   <div style="margin-top:5px;font-weight:700;">${locked ? "Slot Locked" : sl.is_empty ? "No champion placed" : esc(sl.hero_name || `Hero #${sl.hero_id}`)}</div>
-                  <div class="muted-text" style="font-size:10.5px;">${locked ? "Unlock to Lv1 after Gem Mine Lv3" : sl.is_empty ? "Drop #1 pick below in!" : `${sl.hero_grade}★ Lvl ${sl.hero_level}/${sl.max_level} • Pit Lv ${sl.level}`}</div>
+                  <div class="muted-text" style="font-size:10.5px;">${locked ? "Unlock to Lv1 after Gem Mine Lv3" : sl.is_empty ? "Drop #1 pick below in!" : `${sl.hero_grade}★ Lvl ${sl.hero_level}/${sl.max_level} • Pit Lv ${sl.level}${sl.xp_per_hour ? ` • ${Number(sl.xp_per_hour).toLocaleString()} XP/h` : ""}`}</div>
                 </div>
               `;
             }).join("")}
@@ -5094,13 +5217,41 @@ function bindViewEvents(plan) {
   document.querySelectorAll("[data-toggle-cvc-min]").forEach(btn => {
     btn.addEventListener("click", async () => {
       store.db.settings = store.db.settings || {};
-      const endKey = plan.overlaps?.activeCvcEndUtc || "";
+      const endKey = String(plan.overlaps?.activeCvcEndUtc || plan.utc?.cvc?.endUtc || new Date().toISOString()).slice(0, 10);
       if (!endKey) return;
       const nowReached = !plan.overlaps?.cvcMinReached;
       store.db.settings.cvc_min_reached_end_utc = nowReached ? endKey : "";
       await store.save(store.db);
+      autoSyncState.lastMtimeUtc = store.db?.meta?.last_updated_utc || autoSyncState.lastMtimeUtc;
       render();
-      showToast(nowReached ? "Marked CvC Clan Minimum Reached ✓ — personal focus complete for this cycle!" : "Cleared CvC Clan Minimum flag.");
+      showToast(nowReached ? "Marked CvC Clan Minimum Reached ✓ — stays locked for this entire CvC cycle!" : "Cleared CvC Clan Minimum flag.");
+    });
+  });
+
+  const inpCvcMin = $("#inp-cvc-clan-min");
+  if (inpCvcMin) {
+    inpCvcMin.addEventListener("change", async () => {
+      const val = Math.max(0, Math.round(Number(inpCvcMin.value) || 0));
+      store.db.settings = store.db.settings || {};
+      store.db.settings.cvc_clan_min_pts = val;
+      await store.save(store.db);
+      autoSyncState.lastMtimeUtc = store.db?.meta?.last_updated_utc || autoSyncState.lastMtimeUtc;
+      render();
+      showToast(`Saved CvC Clan Minimum target: ${val.toLocaleString()} pts (auto-verified from live CvC score).`);
+    });
+  }
+
+  document.querySelectorAll("[data-event-stage-select]").forEach(sel => {
+    sel.addEventListener("change", async () => {
+      const evKey = sel.dataset.eventStageSelect;
+      if (!evKey) return;
+      store.db.settings = store.db.settings || {};
+      store.db.settings.event_stage_overrides = store.db.settings.event_stage_overrides || {};
+      store.db.settings.event_stage_overrides[evKey] = sel.value;
+      await store.save(store.db);
+      autoSyncState.lastMtimeUtc = store.db?.meta?.last_updated_utc || autoSyncState.lastMtimeUtc;
+      render();
+      showToast(`Updated event team affinity for ${sel.options[sel.selectedIndex]?.text || sel.value}.`);
     });
   });
 

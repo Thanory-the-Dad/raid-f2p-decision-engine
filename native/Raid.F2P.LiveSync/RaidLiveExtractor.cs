@@ -12,7 +12,16 @@ public sealed class RaidMetadataOffsets
     public ulong StaticData_HeroData { get; init; }
     public ulong StaticData_SkillData { get; init; }
     public ulong StaticData_RelicData { get; init; }
+    public ulong StaticData_TrainingCampData { get; init; }
     public ulong StaticData_StaticDataLocalization { get; init; }
+    public ulong StaticHeroData_HeroExperienceByKey { get; init; }
+    public ulong StaticTrainingCampData_XpByHeroGradeBySlotLevel { get; init; }
+    public ulong Hero_Experience { get; init; }
+    public ulong Quest_Id { get; init; }
+    public ulong Quest_GlobalEventInfo { get; init; }
+    public ulong GlobalEventQuestInfo_TournamentKindId { get; init; }
+    public ulong GlobalEventQuestInfo_GlobalEventSoloTypeId { get; init; }
+    public ulong TrainingCampSlotInfo_EffectBonusPower { get; init; }
     public ulong StaticRelicData_RelicTypeById { get; init; }
     public ulong StaticRelicData_RelicTypes { get; init; }
     public ulong RelicType_Id { get; init; }
@@ -408,7 +417,16 @@ public sealed class RaidMetadataOffsets
             StaticData_HeroData = TryFieldOffset("SharedModel.Meta.ClientStaticData", "HeroData"),
             StaticData_SkillData = TryFieldOffset("SharedModel.Meta.ClientStaticData", "SkillData"),
             StaticData_RelicData = TryFieldOffset("SharedModel.Meta.ClientStaticData", "RelicData"),
+            StaticData_TrainingCampData = TryFieldOffset("SharedModel.Meta.ClientStaticData", "TrainingCampData"),
             StaticData_StaticDataLocalization = TryFieldOffset("SharedModel.Meta.ClientStaticData", "StaticDataLocalization"),
+            StaticHeroData_HeroExperienceByKey = TryFieldOffset("SharedModel.Meta.Heroes.StaticHeroData", "HeroExperienceByKey"),
+            StaticTrainingCampData_XpByHeroGradeBySlotLevel = TryFieldOffset("SharedModel.Meta.TrainingCamp.StaticTrainingCampData", "XpByHeroGradeBySlotLevel"),
+            Hero_Experience = TryFieldOffset("SharedModel.Meta.Heroes.Hero", "Experience"),
+            Quest_Id = TryFieldOffset("SharedModel.Meta.Quests.Data.Quest", "Id"),
+            Quest_GlobalEventInfo = TryFieldOffset("SharedModel.Meta.Quests.Data.Quest", "GlobalEventInfo"),
+            GlobalEventQuestInfo_TournamentKindId = TryFieldOffset("SharedModel.Meta.GlobalEvents.Entities.GlobalEventQuestInfo", "TournamentKindId"),
+            GlobalEventQuestInfo_GlobalEventSoloTypeId = TryFieldOffset("SharedModel.Meta.GlobalEvents.Entities.GlobalEventQuestInfo", "GlobalEventSoloTypeId"),
+            TrainingCampSlotInfo_EffectBonusPower = TryFieldOffset("SharedModel.Meta.TrainingCamp.TrainingCampSlotInfo", "EffectBonusPower"),
             StaticRelicData_RelicTypeById = TryFieldOffset("SharedModel.Meta.Relics.StaticData.StaticRelicData", "_relicTypeById"),
             StaticRelicData_RelicTypes = TryFieldOffset("SharedModel.Meta.Relics.StaticData.StaticRelicData", "RelicTypes"),
             RelicType_Id = TryFieldOffset("SharedModel.Meta.Relics.StaticData.RelicType", "Id"),
@@ -750,6 +768,7 @@ public sealed class LiveHeroEntry
     public int Role { get; set; }
     public int Grade { get; set; }
     public int Level { get; set; }
+    public int Experience { get; set; }
     public int Ascension { get; set; }
     public int Awakening { get; set; }
     public int EmpowerLevel { get; set; }
@@ -989,6 +1008,10 @@ public sealed class LiveSparringPitSlot
     public bool IsAutoLevelUp { get; set; }
     public DateTime? TrainingStartUtc { get; set; }
     public double HoursInSlot { get; set; }
+    public int? MinutesToNextLevel { get; set; }
+    public bool ReadyToLevelUp { get; set; }
+    public int XpPerHour { get; set; }
+    public DateTime? NextLevelUtc { get; set; }
 }
 
 public sealed class LiveRaidSnapshot
@@ -1029,6 +1052,7 @@ public sealed class LiveRaidSnapshot
     public string? GlobalEventsDataJson { get; set; }
     public bool? LiveCvcActive { get; set; }
     public bool? LiveCvcIsPr { get; set; }
+    public int? LiveCvcPoints { get; set; }
     public Dictionary<int, int> DoomTowerStageIndicator { get; set; } = new();
     public int DoomTowerSeenSecretChambers { get; set; }
     public List<string> Warnings { get; set; } = new();
@@ -1168,6 +1192,8 @@ public static class RaidLiveExtractor
         var staticHeroTypes = new Dictionary<int, ulong>();
         var staticSkillTypes = new Dictionary<int, ulong>();
         var staticRelicTypes = new Dictionary<int, ulong>();
+        var staticHeroExpByKey = new Dictionary<int, int>();
+        var staticPitXpBySlotAndGrade = new Dictionary<int, Dictionary<int, int>>();
         ulong staticLocalizationDictPtr = 0;
         try
         {
@@ -1181,6 +1207,17 @@ public static class RaidLiveExtractor
                     {
                         if (off.StaticData_StaticDataLocalization > 0)
                             staticLocalizationDictPtr = mem.ReadUInt64(sdPtr + off.StaticData_StaticDataLocalization);
+
+                        if (off.StaticData_TrainingCampData > 0 && off.StaticTrainingCampData_XpByHeroGradeBySlotLevel > 0)
+                        {
+                            ulong tcd = mem.ReadUInt64(sdPtr + off.StaticData_TrainingCampData);
+                            if (tcd >= 0x10000)
+                            {
+                                var outer = mem.ReadDictionaryIntPointer(mem.ReadUInt64(tcd + off.StaticTrainingCampData_XpByHeroGradeBySlotLevel), 16);
+                                foreach (var (slotLv, innerPtr) in outer)
+                                    staticPitXpBySlotAndGrade[slotLv] = mem.ReadDictionaryIntInt(innerPtr, 16);
+                            }
+                        }
 
                         if (off.StaticData_RelicData > 0)
                         {
@@ -1207,6 +1244,8 @@ public static class RaidLiveExtractor
                             {
                                 if (off.StaticHeroData_HeroTypeById > 0)
                                     staticHeroTypes = mem.ReadDictionaryIntPointer(mem.ReadUInt64(shd + off.StaticHeroData_HeroTypeById), 30000);
+                                if (off.StaticHeroData_HeroExperienceByKey > 0)
+                                    staticHeroExpByKey = mem.ReadDictionaryIntInt(mem.ReadUInt64(shd + off.StaticHeroData_HeroExperienceByKey), 2000);
                                 if (staticHeroTypes.Count == 0 && off.StaticHeroData_HeroTypes > 0 && off.HeroType_Id > 0)
                                 {
                                     foreach (ulong htPtr in mem.ReadListPointers(mem.ReadUInt64(shd + off.StaticHeroData_HeroTypes), 30000))
@@ -1598,6 +1637,7 @@ public static class RaidLiveExtractor
                             int typeId = mem.ReadInt32(heroPtr + off.Hero_TypeId);
                             int grade = mem.ReadInt32(heroPtr + off.Hero_Grade);
                             int level = mem.ReadInt32(heroPtr + off.Hero_Level);
+                            int heroExp = off.Hero_Experience > 0 ? mem.ReadInt32(heroPtr + off.Hero_Experience) : 0;
                             bool locked = mem.ReadBool(heroPtr + off.Hero_Locked);
                             bool inStorage = mem.ReadBool(heroPtr + off.Hero_InStorage);
                             bool inBathhouse = mem.ReadBool(heroPtr + off.Hero_InBathhouse);
@@ -1757,6 +1797,7 @@ public static class RaidLiveExtractor
                                 Role = role,
                                 Grade = grade,
                                 Level = level,
+                                Experience = heroExp,
                                 Ascension = asc,
                                 MaxGearSlots = maxSlots,
                                 BaseSpeed = baseSpd,
@@ -2098,6 +2139,7 @@ public static class RaidLiveExtractor
         catch (Exception ex) { snap.Warnings.Add($"Inbox: {ex.Message}"); }
 
         // 7. Live Quests (Daily, Weekly, Monthly via PeriodicData + Advanced Daily via OpenedStates)
+        var openedQuestPoints = new Dictionary<int, int>();
         try
         {
             ulong qWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_Quests);
@@ -2186,7 +2228,7 @@ public static class RaidLiveExtractor
                                 if (subPtr < 0x10000) continue;
                                 int req = mem.ReadInt32(subPtr + 0x10);
                                 int col = mem.ReadInt32(subPtr + 0x14);
-                                if (req > 0 && req <= 1000000 && col >= 0 && col <= req * 10)
+                                if (req > 0 && req <= 100000000 && col >= 0 && col <= Math.Max(req * 10L, 100000000L))
                                     return (Math.Min(col, req), req);
                             }
                         }
@@ -2342,6 +2384,7 @@ public static class RaidLiveExtractor
                         int stateId = mem.ReadInt32(stPtr + off.QuestState_StateId);
                         bool prizeGiven = off.QuestState_PrizeGiven > 0 && mem.ReadBool(stPtr + off.QuestState_PrizeGiven);
                         var (col, req) = ReadQuestProgress(stPtr);
+                        if (col > 0 || req > 0) openedQuestPoints[qId] = col;
                         var (catId, qName, qDesc, qNameKey, qDescKey) = ReadQuestMeta(qId, req);
 
                         if (catId == 16) // AdvancedDaily
@@ -2448,6 +2491,12 @@ public static class RaidLiveExtractor
                         var isPr = InspectQuestCvcPr(cachedQuest);
                         if (isPr.HasValue)
                             snap.LiveCvcIsPr = isPr.Value;
+                        if (cachedQuest >= 0x10000 && off.Quest_Id > 0)
+                        {
+                            int cvcQId = mem.ReadInt32(cachedQuest + off.Quest_Id);
+                            if (cvcQId > 0 && openedQuestPoints.TryGetValue(cvcQId, out int cvcPts))
+                                snap.LiveCvcPoints = cvcPts;
+                        }
                     }
                 }
             }
@@ -2476,6 +2525,43 @@ public static class RaidLiveExtractor
                             try { return new DateTime(ticks, DateTimeKind.Utc); } catch { return null; }
                         }
 
+                        static string TournamentKindName(int kindId) => kindId switch
+                        {
+                            1 => "Clan Boss Tournament",
+                            2 => "Ice Golem Tournament",
+                            3 => "Minotaur Mastery Tournament",
+                            4 => "Gear Enhancement Tournament",
+                            5 => "Champion Training Tournament",
+                            6 => "Champion Chase Tournament",
+                            7 => "Fire Knight Tournament",
+                            8 => "Dragon Tournament",
+                            9 => "Spider Tournament",
+                            10 => "Classic Arena Takedown",
+                            11 => "Arena Win Streak Tournament",
+                            12 => "Campaign Tournament",
+                            13 => "Tag Team Arena Tournament",
+                            14 => "Soul Chase Tournament",
+                            15 => "Dragon Turn Attack",
+                            16 => "Spider Turn Attack",
+                            17 => "Ice Golem Turn Attack",
+                            18 => "Fire Knight Turn Attack",
+                            19 => "Sand Devil Turn Attack",
+                            20 => "Event Dungeon Tournament",
+                            21 => "Gear Ascension Tournament",
+                            _ => ""
+                        };
+                        static string TournamentKindCat(int kindId) => kindId switch
+                        {
+                            2 or 7 or 8 or 9 or 15 or 16 or 17 or 18 => "DT_TOURNEY",
+                            4 => "GEAR_ENHANCE",
+                            5 => "CHAMP_TRAIN",
+                            6 => "CHAMP_CHASE",
+                            10 or 11 or 13 => "ARENA_TOURNEY",
+                            14 => "SOUL_EVENT",
+                            19 or 21 => "ASCENSION_TOURNEY",
+                            _ => ""
+                        };
+
                         var evPtrs = mem.ReadListPointers(mem.ReadUInt64(eventsData + off.GlobalEventsData_Events), 256);
                         foreach (ulong evPtr in evPtrs)
                         {
@@ -2483,10 +2569,26 @@ public static class RaidLiveExtractor
                             ulong qPtr = qDataPtr >= 0x10000 ? mem.ReadUInt64(qDataPtr + off.GlobalEventQuestData_Quest) : 0;
 
                             bool? isPr = qPtr >= 0x10000 ? InspectQuestCvcPr(qPtr) : null;
-                            if (isPr.HasValue && !snap.LiveCvcIsPr.HasValue)
-                                snap.LiveCvcIsPr = isPr.Value;
+                            if (isPr.HasValue)
+                            {
+                                if (!snap.LiveCvcIsPr.HasValue) snap.LiveCvcIsPr = isPr.Value;
+                                if (!snap.LiveCvcPoints.HasValue && off.Quest_Id > 0)
+                                {
+                                    int cvcQId = mem.ReadInt32(qPtr + off.Quest_Id);
+                                    if (cvcQId > 0 && openedQuestPoints.TryGetValue(cvcQId, out int pts))
+                                        snap.LiveCvcPoints = pts;
+                                }
+                            }
 
-                            // Read event name (Quest.Name -> Quest.Description -> InterfaceSettingsJson fallback) & Start/End UTC
+                            int tourneyKindId = 0;
+                            if (qPtr >= 0x10000 && off.Quest_GlobalEventInfo > 0 && off.GlobalEventQuestInfo_TournamentKindId > 0)
+                            {
+                                ulong geInfo = mem.ReadUInt64(qPtr + off.Quest_GlobalEventInfo);
+                                if (geInfo >= 0x10000 && mem.ReadBool(geInfo + off.GlobalEventQuestInfo_TournamentKindId))
+                                    tourneyKindId = mem.ReadInt32(geInfo + off.GlobalEventQuestInfo_TournamentKindId + 4);
+                            }
+
+                            // Read event name (Quest.Name -> Quest.Description -> InterfaceSettingsJson -> TournamentKindId fallback)
                             string evName = "";
                             if (qPtr >= 0x10000)
                             {
@@ -2513,6 +2615,8 @@ public static class RaidLiveExtractor
                                     catch { }
                                 }
                             }
+                            if (string.IsNullOrWhiteSpace(evName) && tourneyKindId > 0)
+                                evName = TournamentKindName(tourneyKindId);
 
                             DateTime? stUtc = null, enUtc = null;
                             if (off.GlobalEvent_DateCondition > 0)
@@ -2524,12 +2628,13 @@ public static class RaidLiveExtractor
                                     if (off.GlobalRatingDateCondition_End > 0) enUtc = ReadNullableDate(dcPtr + off.GlobalRatingDateCondition_End);
                                 }
                             }
-                            if (!string.IsNullOrWhiteSpace(evName) && stUtc.HasValue && enUtc.HasValue)
+                            if (!string.IsNullOrWhiteSpace(evName) && enUtc.HasValue && enUtc.Value > DateTime.UtcNow.AddHours(-1))
                             {
-                                // Resolve raw champion IDs inside event titles (e.g. "Fuse 10940 Soul + 10930 Soul" -> real hero names!)
-                                evName = System.Text.RegularExpressions.Regex.Replace(evName, @"\b(\d{4,6})\b(?=\s*(?:Soul|Frag|Hero|Champ|Event|\+|$))", m =>
+                                stUtc ??= DateTime.UtcNow.AddHours(-1);
+                                // Resolve raw champion IDs inside event titles ONLY when explicitly followed by Soul/Frag/Hero/Champ (NEVER replace years like 2026!)
+                                evName = System.Text.RegularExpressions.Regex.Replace(evName, @"(?<!-)\b(\d{4,6})\b(?=\s+(?:Soul|Frag|Hero|Champ)\b)", m =>
                                 {
-                                    if (int.TryParse(m.Groups[1].Value, out int hid))
+                                    if (int.TryParse(m.Groups[1].Value, out int hid) && !(hid >= 2000 && hid <= 2099))
                                     {
                                         ulong htPtr = 0;
                                         if (!staticHeroTypes.TryGetValue(hid, out htPtr))
@@ -2550,7 +2655,9 @@ public static class RaidLiveExtractor
                                 string low = evName.ToLowerInvariant();
                                 bool isDungeonName = low.Contains("dragon") || low.Contains("spider") || low.Contains("fire knight") || low.Contains("ice golem");
                                 bool isTaDungeon = System.Text.RegularExpressions.Regex.IsMatch(low, @"\bta\s+(?:dragon|spider|fire knight|ice golem)\b");
+                                string enumCat = tourneyKindId > 0 ? TournamentKindCat(tourneyKindId) : "";
                                 string cat = isPr.HasValue ? (isPr.Value ? "CVC_PR" : "CVC_NONPR")
+                                    : !string.IsNullOrEmpty(enumCat) ? enumCat
                                     : (low.Contains("get artifacts") || low.Contains("dungeon divers") || low.Contains("gear hunters")) ? "GEAR_HUNTERS"
                                     : (low.Contains("upgrade artifacts") || low.Contains("gear enhancement") || low.Contains("artifact enhancement")) ? "GEAR_ENHANCE"
                                     : (isTaDungeon || (isDungeonName && (low.Contains("tournament") || low.Contains("turn attack") || low.Contains("attack")))) ? "DT_TOURNEY"
@@ -3635,6 +3742,43 @@ public static class RaidLiveExtractor
                             }
                         }
                         heroMapById.TryGetValue(hid, out var hObj);
+                        int xpPerHr = 0;
+                        int? minsToNext = null;
+                        bool readyToLevel = false;
+                        DateTime? nextLvlUtc = null;
+
+                        if (lvl > 0 && hObj != null && hObj.Grade > 0 && hObj.Level < hObj.Grade * 10)
+                        {
+                            // Exact XP/hr from StaticTrainingCampData (with Raid's published Lv1/2/3 fallback rates)
+                            if (staticPitXpBySlotAndGrade.TryGetValue(lvl, out var byGrade) && byGrade.TryGetValue(hObj.Grade, out int staticRate) && staticRate > 0)
+                                xpPerHr = staticRate;
+                            else
+                                xpPerHr = (lvl switch { 1 => 2000, 2 => 2500, _ => 3000 }) + Math.Max(1, hObj.Grade) * 500;
+
+                            if (off.TrainingCampSlotInfo_EffectBonusPower > 0 && mem.ReadBool(sPtr + off.TrainingCampSlotInfo_EffectBonusPower))
+                            {
+                                double bonus = mem.ReadDouble(sPtr + off.TrainingCampSlotInfo_EffectBonusPower + 8);
+                                if (bonus > 0 && bonus < 5.0) xpPerHr = (int)Math.Round(xpPerHr * (1.0 + bonus));
+                            }
+
+                            // Look up exact XP required for current level -> next level from StaticHeroData.HeroExperienceByKey
+                            int xpRequired = 0;
+                            if (staticHeroExpByKey.TryGetValue(hObj.Grade * 100 + hObj.Level, out int k1) && k1 > 0) xpRequired = k1;
+                            else if (staticHeroExpByKey.TryGetValue(hObj.Grade * 1000 + hObj.Level, out int k2) && k2 > 0) xpRequired = k2;
+                            else if (staticHeroExpByKey.TryGetValue(hObj.Level, out int k3) && k3 > 0) xpRequired = k3;
+
+                            if (xpRequired > 0 && xpPerHr > 0 && startDt.HasValue)
+                            {
+                                double elapsedHrs = Math.Max(0, (nowUtc - startDt.Value).TotalHours);
+                                double earned = hObj.Experience + elapsedHrs * xpPerHr;
+                                double remXp = Math.Max(0, xpRequired - earned);
+                                int mins = (int)Math.Ceiling((remXp / xpPerHr) * 60.0);
+                                minsToNext = Math.Max(0, mins);
+                                readyToLevel = minsToNext == 0;
+                                nextLvlUtc = nowUtc.AddMinutes(minsToNext.Value);
+                            }
+                        }
+
                         snap.SparringPitSlots.Add(new LiveSparringPitSlot
                         {
                             Index = idx,
@@ -3647,6 +3791,10 @@ public static class RaidLiveExtractor
                             IsAutoLevelUp = autoUp,
                             TrainingStartUtc = startDt,
                             HoursInSlot = hrs,
+                            MinutesToNextLevel = minsToNext,
+                            ReadyToLevelUp = readyToLevel,
+                            XpPerHour = xpPerHr,
+                            NextLevelUtc = nextLvlUtc,
                         });
                     }
                     if (snap.SparringPitSlots.Count > 0)

@@ -641,10 +641,90 @@ assert(formatTagLabel("block_buffs+hex") === "Block Buffs + Hex" && formatTagLab
 assert(b23Plan.bastionSweep.capsBeforeEnergy.some(x => x.id === "gem_mine"), "Bastion Cap Timer must flag Gem Mine (14/15, caps in 96m) before Energy (231m)");
 assert(b23Plan.bastionSweep.capsBeforeEnergy.some(x => x.id === "classic_arena"), "Bastion Cap Timer must flag Classic Arena (8/10, caps in 120m) before Energy (231m)");
 
-print("ALL UNIVERSAL COLD-START & DEC 30 v1.2.23 QA SIGN-OFF REGRESSION TESTS PASSED!");
+// =========================================================================
+// TEST 23: Build #24 (v1.2.24) — Stalwart Date Cleanup, Auto CvC Clan Min,
+//          Event-Restricted Affinity Teams (Dragon 20 Epics), & Exact Sparring Pit Timer
+// =========================================================================
+const b24Now = new Date("2026-12-30T22:00:00Z");
+const b24Db = {
+  ...b23Db,
+  settings: {
+    ...(b23Db.settings || {}),
+    cvc_clan_min_pts: 50000,
+    cvc_min_reached_end_utc: ""
+  },
+  account_snapshot: {
+    ...b23Db.account_snapshot,
+    live_cvc_points: 54000,
+    energy_curr: 40,
+    energy_cap: 129
+  },
+  live_global_events: [
+    { name: "Upgrade Artifacts (3d), 29-12-Stalwart", category: "GEAR_ENHANCE", start_utc: "2026-12-29T08:00:00Z", end_utc: "2027-01-01T08:00:00Z", source: "live_raid" },
+    { name: "CvC#146, 29-12-Stalwart", category: "CVC_NONPR", start_utc: "2026-12-29T09:00:00Z", end_utc: "2026-12-31T09:00:00.0000000Z", source: "live_raid" },
+    { name: "Turn Attack — TA Dragon (2d) + Condition: Epics + 40 ST, 30-12-Stalwart", category: "DT_TOURNEY", start_utc: "2026-12-29T11:00:00Z", end_utc: "2026-12-31T11:00:00Z", source: "live_raid" },
+    { name: "Soul Chase Tournament", category: "SOUL_EVENT", start_utc: "2026-12-28T09:00:00Z", end_utc: "2026-12-31T09:00:00Z", source: "live_raid" }
+  ],
+  live_sparring_pit: {
+    unlocked_slots: 5,
+    slots: [
+      { index: 0, level: 2, hero_id: 1, hero_name: "Food A", hero_grade: 4, hero_level: 32, max_level: 40, is_empty: false, at_max_level: false, hours_in_slot: 19.6, minutes_to_next_level: 155, ready_to_level_up: false, xp_per_hour: 3400, next_level_utc: new Date(b24Now.getTime() + 155 * 60000).toISOString() },
+      { index: 1, level: 1, hero_id: 2, hero_name: "Food B", hero_grade: 4, hero_level: 28, max_level: 40, is_empty: false, at_max_level: false, hours_in_slot: 22.1, minutes_to_next_level: 210, ready_to_level_up: false, xp_per_hour: 2600, next_level_utc: new Date(b24Now.getTime() + 210 * 60000).toISOString() }
+    ]
+  },
+  roster_champions: [
+    ...(b23Db.roster_champions || []),
+    { name: "Deacon Armstrong", rarity: "Epic", affinity: "Spirit", role: "Support", rank: 6, level: 60, ascension: 6, equipped_gear_count: 9, masteries_done: true, kit_tags: ["aoe_dec_def", "tm_boost", "leech"] },
+    { name: "Venomage", rarity: "Epic", affinity: "Magic", role: "Support", rank: 6, level: 60, ascension: 6, equipped_gear_count: 9, masteries_done: true, kit_tags: ["poison", "dec_def", "dec_atk"] },
+    { name: "Fayne", rarity: "Epic", affinity: "Spirit", role: "Attack", rank: 6, level: 60, ascension: 6, equipped_gear_count: 9, masteries_done: true, kit_tags: ["poison", "dec_def", "weaken"] },
+    { name: "Geomancer", rarity: "Epic", affinity: "Force", role: "Attack", rank: 6, level: 60, ascension: 6, equipped_gear_count: 9, masteries_done: true, kit_tags: ["hp_burn", "tm_control"] },
+    { name: "Thor Faehammer", rarity: "Legendary", affinity: "Magic", role: "Attack", rank: 6, level: 60, ascension: 6, equipped_gear_count: 9, masteries_done: true, kit_tags: ["aoe_nuke"] }
+  ]
+};
+const b24Plan = buildDailyPlan(b24Db, b24Now);
+
+// 1. Stalwart date bug cleaned on all cached events + Soul Chase present
+assert(b24Plan.overlaps.active.every(e => !/-Stalwart/i.test(e.name)), "B24-1: Cached '-Stalwart' year bug must be auto-repaired to '-2026'");
+assert(b24Plan.overlaps.active.some(e => /Soul Chase Tournament/i.test(e.name) && e.category === "SOUL_EVENT"), "B24-1: Soul Chase Tournament must appear in active events");
+
+// 2. Automated CvC Clan Min + Manual YYYY-MM-DD persistence across fractional ISO strings
+assert(b24Plan.overlaps.autoCvcMinReached === true && b24Plan.overlaps.cvcMinReached === true, "B24-2: Live CvC 54,000 >= 50,000 min must auto-mark CvC Clan Min Reached");
+const b24ManualDb = {
+  ...b24Db,
+  account_snapshot: { ...b24Db.account_snapshot, live_cvc_points: 12000 },
+  settings: { ...b24Db.settings, cvc_min_reached_end_utc: "2026-12-31" }
+};
+const b24ManualPlan = buildDailyPlan(b24ManualDb, b24Now);
+assert(b24ManualPlan.overlaps.autoCvcMinReached === false && b24ManualPlan.overlaps.cvcMinReached === true, "B24-2: Manual CvC toggle saved as YYYY-MM-DD must persist despite .0000000Z live endUtc");
+
+// 3. Event-Restricted & Affinity-Aware Team Suggestions (Dragon 20 Magic Epics Only)
+assert((b24Plan.eventRestrictedTeams || []).length === 1, "B24-3: Must generate restricted team card for TA Dragon Epics Only");
+const dragonTeam = b24Plan.eventRestrictedTeams[0];
+assert(dragonTeam.stageSpec.id === "s20" && dragonTeam.stageSpec.affinity === "Magic", "B24-3: Dragon default stage must be Stage 20 Normal (Magic)");
+assert(dragonTeam.members.length === 5 && dragonTeam.members.every(m => m.rarity === "Epic"), "B24-3: Epics-only Dragon team must contain strictly 5 Epics (zero Legendaries/Rares)");
+const deaconPick = dragonTeam.members.find(m => /Deacon|Fayne|Rector|Uugo/i.test(m.name) && m.affinity === "Spirit");
+assert(deaconPick && deaconPick.affinityMatch?.status === "STRONG", "B24-3: Spirit Epics must be marked STRONG against Magic Stage 20 Dragon");
+// Switching stage to Stage 24 (Spirit) flips Force to STRONG
+const b24S24Db = {
+  ...b24Db,
+  settings: { ...b24Db.settings, event_stage_overrides: { [dragonTeam.eventKey]: "s24" } }
+};
+const b24S24Team = buildDailyPlan(b24S24Db, b24Now).eventRestrictedTeams[0];
+assert(b24S24Team.stageSpec.id === "s24" && b24S24Team.stageSpec.affinity === "Spirit", "B24-3: Stage override must switch Dragon to Stage 24 (Spirit)");
+const geoOnS24 = b24S24Team.members.find(m => m.affinity === "Force");
+assert(!geoOnS24 || geoOnS24.affinityMatch?.status === "STRONG", "B24-3: Force Epics must be STRONG on Stage 24 (Spirit)");
+
+// 4. Exact Sparring Pit Countdown (never fake CHECK NOW when >2h remain!)
+const pitTimerRow = b24Plan.bastionSweep.capTimeline.find(x => x.id === "sparring_pit_check");
+assert(b24Plan.sparringPitAdvisor.attentionSlots === 0, "B24-4: Sparring Pit with >2h left on all slots must have 0 attentionSlots");
+assert(pitTimerRow && pitTimerRow.minsUntilCap >= 150 && !/CHECK NOW/i.test(pitTimerRow.timeText), `B24-4: Sparring Pit timer must show ~2h 35m (got ${pitTimerRow?.timeText})`);
+
+print("ALL UNIVERSAL COLD-START & DEC 30 v1.2.24 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);
 print(`  Live Book ROI #1: ${qaPlan.bookRoi.targets[0].name} (${qaPlan.bookRoi.targets[0].cdDisplay})`);
 print(`  Hydra Mischief  : covered=${mischief.covered}, partial=${mischief.partial} -> +Thisbe delta=+${qaSim.simA.hydraDelta}`);
 print(`  5-Gate Waterfall: Gate 1=${g1.status} | Active Focus=Gate ${activeGates[0].gate}`);
 print(`  True Speed Check: Base 102 + 255 disp + 19% Aura = ${tsAura.trueSpeed}`);
+print(`  Dragon 20 Epics : ${dragonTeam.members.map(m => `${m.name} [${m.affinity}/${m.affinityMatch?.status}]`).join(", ")}`);
+print(`  Sparring Pit Min: ${pitTimerRow.timeText} (${pitTimerRow.minsUntilCap}m)`);

@@ -590,6 +590,10 @@ public static class DecisionEnginePayloadBuilder
                 is_auto_level_up = sl.IsAutoLevelUp,
                 hours_in_slot = sl.HoursInSlot,
                 training_start_utc = sl.TrainingStartUtc?.ToString("o"),
+                minutes_to_next_level = sl.MinutesToNextLevel,
+                ready_to_level_up = sl.ReadyToLevelUp,
+                xp_per_hour = sl.XpPerHour,
+                next_level_utc = sl.NextLevelUtc?.ToString("o"),
             }).ToList(),
         } : null;
 
@@ -664,6 +668,7 @@ public static class DecisionEnginePayloadBuilder
                 {
                     live_cvc_active = s.LiveCvcActive,
                     live_cvc_is_pr = liveCvcIsPr,
+                    live_cvc_points = s.LiveCvcPoints,
                     account_level = s.AccountLevel,
                     account_power = s.AccountPower,
                     energy_curr = (int)Math.Floor(GetRes(s, 1)),
