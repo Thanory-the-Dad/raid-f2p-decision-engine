@@ -512,14 +512,14 @@ internal sealed class DesktopBrowserForm : Form
         Text = title;
         Icon = icon;
         TopMost = topMost;
-        BackColor = Color.FromArgb(11, 14, 20);
+        BackColor = Color.FromArgb(11, 12, 14);
         ShowInTaskbar = true;
         if (isHud) FormBorderStyle = FormBorderStyle.Sizable;
 
         _webView = new WebView2
         {
             Dock = DockStyle.Fill,
-            DefaultBackgroundColor = Color.FromArgb(11, 14, 20),
+            DefaultBackgroundColor = Color.FromArgb(11, 12, 14),
         };
         Controls.Add(_webView);
 
