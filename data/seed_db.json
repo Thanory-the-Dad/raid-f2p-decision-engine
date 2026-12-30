@@ -29,7 +29,7 @@
       "rsl_export_dir": ""
     },
     "cvc_anchor_tuesday_utc": "2026-12-29T09:00:00Z",
-    "cvc_anchor_is_pr": true,
+    "cvc_anchor_is_pr": false,
     "two_x_anchor_friday_utc": "2026-12-25T08:00:00Z",
     "two_x_anchor_type": "Ancient",
     "adv_quest_cap": 275

@@ -179,7 +179,17 @@ public sealed class RaidMetadataOffsets
     public ulong UserAllianceData_ChimeraData { get; init; }
     public ulong UserAllianceChimeraData_MaxSingleDamage { get; init; }
 
-    // Global Events
+    // Global Events & CvC Personal Rewards Detection
+    public ulong UserWrapper_CvcTournament { get; init; }
+    public ulong CvcTournamentWrapper_CvcData { get; init; }
+    public ulong CvcTournamentWrapper_CachedQuest { get; init; }
+    public ulong UserCvcData_QuestActive { get; init; }
+    public ulong GlobalEventsWrapper_EventsData { get; init; }
+    public ulong GlobalEventsData_Events { get; init; }
+    public ulong GlobalEvent_QuestData { get; init; }
+    public ulong GlobalEventQuestData_Quest { get; init; }
+    public ulong Quest_CvcTournamentInfo { get; init; }
+    public ulong GlobalEventCvcTournamentInfo_PersonalRewardsByLeague { get; init; }
     public ulong GlobalEventsWrapper_DataJson { get; init; }
 
     // Doom Tower & Stage Progress (Dungeons, Iron Twins, Sand Devil, Shogun, Faction Wars)
@@ -430,6 +440,16 @@ public sealed class RaidMetadataOffsets
             UserAllianceData_ChimeraData = TryFieldOffset("SharedModel.Meta.Alliances.UserAllianceData", "ChimeraData"),
             UserAllianceChimeraData_MaxSingleDamage = TryFieldOffset("SharedModel.Meta.Alliances.Chimera.UserAllianceChimeraData", "MaxSingleDamageByChimeraDifficulty"),
 
+            UserWrapper_CvcTournament = TryFieldOffset("Client.Model.Guard.UserWrapper", "CvcTournament"),
+            CvcTournamentWrapper_CvcData = TryFieldOffset("Client.Model.Gameplay.CvcTournament.CvcTournamentWrapper", "CvcData"),
+            CvcTournamentWrapper_CachedQuest = TryFieldOffset("Client.Model.Gameplay.CvcTournament.CvcTournamentWrapper", "_cachedQuest"),
+            UserCvcData_QuestActive = TryFieldOffset("SharedModel.Meta.CvcTournament.User.UserCvcData", "QuestActive"),
+            GlobalEventsWrapper_EventsData = TryFieldOffset("Client.Model.Gameplay.GlobalEvents.GlobalEventsWrapper", "EventsData"),
+            GlobalEventsData_Events = TryFieldOffset("SharedModel.Meta.GlobalEvents.Entities.GlobalEventsDataForUser", "Events"),
+            GlobalEvent_QuestData = TryFieldOffset("SharedModel.Meta.GlobalEvents.Entities.GlobalEvent", "QuestData"),
+            GlobalEventQuestData_Quest = TryFieldOffset("SharedModel.Meta.GlobalEvents.Entities.GlobalEventQuestData", "Quest"),
+            Quest_CvcTournamentInfo = TryFieldOffset("SharedModel.Meta.Quests.Data.Quest", "CvcTournamentInfo"),
+            GlobalEventCvcTournamentInfo_PersonalRewardsByLeague = TryFieldOffset("SharedModel.Meta.GlobalEvents.Entities.GlobalEventCvcTournamentInfo", "PersonalRewardsByLeague"),
             GlobalEventsWrapper_DataJson = FieldOffset("Client.Model.Gameplay.GlobalEvents.GlobalEventsWrapper", "DataJson"),
 
             DoomTowerWrapper_StageData = FieldOffset("Client.Model.Gameplay.DoomTower.DoomTowerWrapper", "StageData"),
@@ -578,6 +598,8 @@ public sealed class LiveRaidSnapshot
     public LiveClanProgressData? ClanProgress { get; set; }
     public LiveStageProgressData? StageProgress { get; set; }
     public string? GlobalEventsDataJson { get; set; }
+    public bool? LiveCvcActive { get; set; }
+    public bool? LiveCvcIsPr { get; set; }
     public Dictionary<int, int> DoomTowerStageIndicator { get; set; } = new();
     public int DoomTowerSeenSecretChambers { get; set; }
     public List<string> Warnings { get; set; } = new();
@@ -1693,15 +1715,72 @@ public static class RaidLiveExtractor
         }
         catch (Exception ex) { snap.Warnings.Add($"Quests: {ex.Message}"); }
 
-        // 8. Live Global Events JSON
+        // 8. Live Global Events JSON & CvC Personal Rewards Detection
         try
         {
+            bool? InspectQuestCvcPr(ulong questPtr)
+            {
+                if (questPtr < 0x10000 || off.Quest_CvcTournamentInfo == 0 || off.GlobalEventCvcTournamentInfo_PersonalRewardsByLeague == 0)
+                    return null;
+                ulong cvcInfoPtr = mem.ReadUInt64(questPtr + off.Quest_CvcTournamentInfo);
+                if (cvcInfoPtr < 0x10000) return null;
+                ulong prListPtr = mem.ReadUInt64(cvcInfoPtr + off.GlobalEventCvcTournamentInfo_PersonalRewardsByLeague);
+                if (prListPtr < 0x10000) return false;
+                return mem.ReadListPointers(prListPtr, 16).Count > 0;
+            }
+
+            if (off.UserWrapper_CvcTournament > 0)
+            {
+                ulong cvcWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_CvcTournament);
+                if (cvcWrapper >= 0x10000)
+                {
+                    if (off.CvcTournamentWrapper_CvcData > 0 && off.UserCvcData_QuestActive > 0)
+                    {
+                        ulong cvcData = mem.ReadUInt64(cvcWrapper + off.CvcTournamentWrapper_CvcData);
+                        if (cvcData >= 0x10000)
+                            snap.LiveCvcActive = mem.ReadBool(cvcData + off.UserCvcData_QuestActive);
+                    }
+                    if (off.CvcTournamentWrapper_CachedQuest > 0)
+                    {
+                        ulong cachedQuest = mem.ReadUInt64(cvcWrapper + off.CvcTournamentWrapper_CachedQuest);
+                        var isPr = InspectQuestCvcPr(cachedQuest);
+                        if (isPr.HasValue)
+                            snap.LiveCvcIsPr = isPr.Value;
+                    }
+                }
+            }
+
             ulong geWrapper = mem.ReadUInt64(userWrapper + off.UserWrapper_GlobalEvents);
             if (geWrapper >= 0x10000)
             {
                 string rawJson = mem.ReadManagedString(mem.ReadUInt64(geWrapper + off.GlobalEventsWrapper_DataJson));
                 if (!string.IsNullOrWhiteSpace(rawJson))
                     snap.GlobalEventsDataJson = rawJson;
+
+                if (!snap.LiveCvcIsPr.HasValue
+                    && off.GlobalEventsWrapper_EventsData > 0
+                    && off.GlobalEventsData_Events > 0
+                    && off.GlobalEvent_QuestData > 0
+                    && off.GlobalEventQuestData_Quest > 0)
+                {
+                    ulong eventsData = mem.ReadUInt64(geWrapper + off.GlobalEventsWrapper_EventsData);
+                    if (eventsData >= 0x10000)
+                    {
+                        var evPtrs = mem.ReadListPointers(mem.ReadUInt64(eventsData + off.GlobalEventsData_Events), 128);
+                        foreach (ulong evPtr in evPtrs)
+                        {
+                            ulong qDataPtr = mem.ReadUInt64(evPtr + off.GlobalEvent_QuestData);
+                            if (qDataPtr < 0x10000) continue;
+                            ulong qPtr = mem.ReadUInt64(qDataPtr + off.GlobalEventQuestData_Quest);
+                            var isPr = InspectQuestCvcPr(qPtr);
+                            if (isPr.HasValue)
+                            {
+                                snap.LiveCvcIsPr = isPr.Value;
+                                break;
+                            }
+                        }
+                    }
+                }
             }
         }
         catch { }

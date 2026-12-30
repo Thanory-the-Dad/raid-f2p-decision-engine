@@ -298,7 +298,7 @@ export function evaluateFusionReadiness(account, settings, liveCcFusions = null)
   };
 }
 
-export function detectEventOverlaps(events, now) {
+export function detectEventOverlaps(events, now, utc = null) {
   const nowMs = now.getTime();
   const in48hMs = nowMs + 48 * 3600 * 1000;
 
@@ -334,8 +334,31 @@ export function detectEventOverlaps(events, now) {
   const activeGe = active.filter(e => e.category === "GEAR_ENHANCE");
   const activeCc = active.filter(e => e.category === "CHAMP_CHASE");
   const upcomingCc = upcoming48h.filter(e => e.category === "CHAMP_CHASE");
-  const activeCvcPr = active.filter(e => e.category === "CVC_PR");
+  const activeCvcPrRaw = active.filter(e => e.category === "CVC_PR");
+  const activeCvcNonPrRaw = active.filter(e => e.category === "CVC_NONPR");
   const upcomingCvcPr = upcoming48h.filter(e => e.category === "CVC_PR");
+
+  // Reconcile active CvC with live Raid detection / UTC CvC cycle when active
+  const cvcLiveClock = utc?.cvc || null;
+  let activeCvcPr = activeCvcPrRaw;
+  let activeCvcNonPr = activeCvcNonPrRaw;
+  if (cvcLiveClock?.isActive) {
+    if (cvcLiveClock.isPr === false) {
+      activeCvcPr = [];
+      if (activeCvcNonPr.length === 0) {
+        activeCvcNonPr = activeCvcPrRaw.length > 0
+          ? activeCvcPrRaw.map(e => ({ ...e, category: "CVC_NONPR", name: "Clan vs. Clan (No Personal Rewards)" }))
+          : [{ name: "Clan vs. Clan (No Personal Rewards)", category: "CVC_NONPR", msLeft: Math.max(0, new Date(cvcLiveClock.endUtc).getTime() - nowMs) }];
+      }
+    } else if (cvcLiveClock.isPr === true && cvcLiveClock.detectedLive) {
+      activeCvcNonPr = [];
+      if (activeCvcPr.length === 0) {
+        activeCvcPr = activeCvcNonPrRaw.length > 0
+          ? activeCvcNonPrRaw.map(e => ({ ...e, category: "CVC_PR", name: "Clan vs. Clan (Personal Rewards)" }))
+          : [{ name: "Clan vs. Clan (Personal Rewards)", category: "CVC_PR", msLeft: Math.max(0, new Date(cvcLiveClock.endUtc).getTime() - nowMs) }];
+      }
+    }
+  }
 
   // 1. Dungeon Tourney + Gear Hunters overlap or HOLD check
   for (const dt of activeDt) {
@@ -392,13 +415,20 @@ export function detectEventOverlaps(events, now) {
     });
   }
 
-  // 4. PR CvC live vs upcoming hold
+  // 4. CvC Personal Rewards vs Non-PR (Standard) guidance
   if (activeCvcPr.length > 0) {
     recommendations.push({
       type: "LIVE_PR_CVC",
       severity: "pass",
       title: `PR CvC LIVE NOW: ${activeCvcPr[0].name} (Ends in ${formatDuration(activeCvcPr[0].msLeft)})`,
       detail: "Personal Rewards CvC is active! Check clan win probability (>=70%) first — if winning, deploy Legendary Tomes (3,000 pts), Epic Tomes (1,000 pts), Forge crafts, Great Hall & Spider 20 runs now; if losing, hold books for the next PR CvC."
+    });
+  } else if (activeCvcNonPr.length > 0) {
+    recommendations.push({
+      type: "LIVE_NONPR_CVC",
+      severity: "info",
+      title: `Non-PR CvC LIVE (Standard — Ends in ${formatDuration(activeCvcNonPr[0].msLeft)})`,
+      detail: "No Personal Rewards this cycle — hit your clan minimum through natural daily play only. HOLD Legendary/Epic Skill Tomes, Glyphs, Relic Crafts & Forge dumps for the next Personal Rewards CvC!"
     });
   } else if (upcomingCvcPr.length > 0) {
     recommendations.push({
@@ -417,6 +447,7 @@ export function detectEventOverlaps(events, now) {
     hasActiveGE: activeGe.length > 0,
     hasActiveFusion: active.some(e => e.category === "FUSION"),
     hasActiveCvcPr: activeCvcPr.length > 0,
+    hasActiveCvcNonPr: activeCvcNonPr.length > 0,
     recommendations
   };
 }
@@ -451,10 +482,38 @@ export function computeLiveEnergy(account, now) {
   };
 }
 
-export function applyAutomaticRollovers(db, now) {
+export function recordActiveLoginDay(db, now = new Date()) {
+  if (!db?.settings) return false;
+  const curDay = Number(db.settings.account_day || 0);
+  if (curDay <= 0) return false;
+  const todayUtc = now.toISOString().slice(0, 10);
+  const lastUtc = String(db.settings.account_day_last_utc || "");
+  if (!lastUtc) {
+    db.settings.account_day_last_utc = todayUtc;
+    return true;
+  }
+  if (todayUtc > lastUtc) {
+    db.settings.account_day = curDay + 1;
+    db.settings.account_day_last_utc = todayUtc;
+    return true;
+  }
+  return false;
+}
+
+export function applyAutomaticRollovers(db, now, opts = {}) {
   let mutated = false;
   const acc = db.account_snapshot;
   const todayUtc = now.toISOString().slice(0, 10);
+
+  // 0. Auto-count Login Day # upward (+1 per UTC day with observed Raid sync or user activity)
+  const sawActivityToday = Boolean(
+    opts?.userActive
+    || (acc?.snapshot_utc && String(acc.snapshot_utc).slice(0, 10) === todayUtc && !db?.meta?.is_seed_data)
+    || (db?.daily_task_state?.date_utc === todayUtc && (db.daily_task_state.completed_ids || []).length > 0)
+  );
+  if (sawActivityToday && recordActiveLoginDay(db, now)) {
+    mutated = true;
+  }
 
   // 1. Daily 00:00 UTC rollover -> refill DT Gold/Silver Keys to 10/10 & reset daily task state
   if (acc.last_rollover_date_utc && acc.last_rollover_date_utc < todayUtc) {
@@ -3982,12 +4041,12 @@ export function buildDailyPlan(db, nowInput = null) {
   const account = db.account_snapshot;
   const settings = db.settings;
 
-  const utc = computeUtcSchedule(now, settings);
+  const utc = computeUtcSchedule(now, settings, account);
   const accountStage = detectAccountStage(account, db.roster_champions || [], settings);
   const unlocked = accountStage.unlockedModes;
   const ccFusions = evaluateRepeatableCcFusions(account, db.live_cc_fusions);
   const readiness = evaluateFusionReadiness(account, settings, db.live_cc_fusions);
-  const overlaps = detectEventOverlaps(db.calendar_events, now);
+  const overlaps = detectEventOverlaps(db.calendar_events, now, utc);
   const availMinutes = Number(settings.available_minutes || 90);
 
   // Determine Operating Mode (Stage 2)

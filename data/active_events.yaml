@@ -54,15 +54,15 @@ events:
     priority_tag: OVERLAP_ACTIVE
     reward_label: "Overlaps Spider Tourney (Stage 20 = 0.76 PPE)"
 
-  - event_id: cvc-pr-dec29
-    name: "Clan vs. Clan (Personal Rewards)"
-    category: CVC_PR
+  - event_id: cvc-nonpr-dec29
+    name: "Clan vs. Clan (No Personal Rewards)"
+    category: CVC_NONPR
     start_utc: "2026-12-29T09:00:00Z"
     end_utc: "2026-12-31T09:00:00Z"
-    target_pts: 200000
+    target_pts: 50000
     current_pts: 0
-    priority_tag: HOLD_BOOKS_GLYPHS_FORGE
-    reward_label: "Hold Skill Tomes, Glyphs, Relic Crafts & Forge until Tue 09:00 UTC"
+    priority_tag: NATURAL_PLAY_ONLY
+    reward_label: "Standard CvC (No Personal Rewards) — natural daily play only; hold Skill Tomes, Glyphs & Forge for PR CvC (Jan 12)"
 
   - event_id: jan-2027-fusion-est
     name: "Estimated January 2027 Fusion Window"

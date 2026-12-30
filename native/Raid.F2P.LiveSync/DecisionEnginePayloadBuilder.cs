@@ -410,6 +410,26 @@ public static class DecisionEnginePayloadBuilder
             relickeeper_sets_ready = rkReady,
         } : null;
 
+        // Fallback: inspect GlobalEventsDataJson for PersonalRewardsByLeague if direct CvC struct was not populated
+        bool? liveCvcIsPr = s.LiveCvcIsPr;
+        if (!liveCvcIsPr.HasValue && !string.IsNullOrWhiteSpace(s.GlobalEventsDataJson))
+        {
+            try
+            {
+                var root = JToken.Parse(s.GlobalEventsDataJson);
+                foreach (var cvcInfo in root.SelectTokens("$..CvcTournamentInfo"))
+                {
+                    if (cvcInfo is JObject co)
+                    {
+                        var prArr = co["PersonalRewardsByLeague"] as JArray;
+                        liveCvcIsPr = prArr != null && prArr.Count > 0;
+                        break;
+                    }
+                }
+            }
+            catch { }
+        }
+
         return new
         {
             source_label = "Raid.F2P.LiveSync (Direct Unity 6 Memory — All)",
@@ -422,6 +442,8 @@ public static class DecisionEnginePayloadBuilder
                 },
                 account_snapshot = new
                 {
+                    live_cvc_active = s.LiveCvcActive,
+                    live_cvc_is_pr = liveCvcIsPr,
                     account_level = s.AccountLevel,
                     account_power = s.AccountPower,
                     energy_curr = (int)Math.Floor(GetRes(s, 1)),
@@ -650,6 +672,60 @@ public static class DecisionEnginePayloadBuilder
                 merged.Add(clone);
             }
             db["roster_champions"] = merged;
+        }
+
+        if (db["settings"] is not JObject settingsObj)
+        {
+            settingsObj = new JObject();
+            db["settings"] = settingsObj;
+        }
+
+        // Sync live Raid CvC Personal Rewards status when detected directly from Raid memory
+        if (incomingAcc != null && incomingAcc["live_cvc_is_pr"]?.Type == JTokenType.Boolean)
+        {
+            bool isPrLive = incomingAcc.Value<bool>("live_cvc_is_pr");
+            bool isActiveLive = incomingAcc.Value<bool?>("live_cvc_active") ?? false;
+            if (isActiveLive)
+            {
+                settingsObj["live_cvc_is_pr"] = isPrLive;
+                settingsObj["live_cvc_detected_utc"] = DateTime.UtcNow.ToString("o");
+                // Keep any currently active CvC calendar event aligned with live Raid truth
+                if (db["calendar_events"] is JArray calArr)
+                {
+                    var nowUtc = DateTime.UtcNow;
+                    foreach (var evTok in calArr)
+                    {
+                        if (evTok is not JObject evObj) continue;
+                        string cat = (evObj.Value<string>("category") ?? "").Trim().ToUpperInvariant();
+                        if (cat != "CVC_PR" && cat != "CVC_NONPR") continue;
+                        if (DateTime.TryParse(evObj.Value<string>("start_utc"), out var st)
+                            && DateTime.TryParse(evObj.Value<string>("end_utc"), out var en)
+                            && nowUtc >= st.ToUniversalTime() && nowUtc <= en.ToUniversalTime())
+                        {
+                            evObj["category"] = isPrLive ? "CVC_PR" : "CVC_NONPR";
+                            evObj["name"] = isPrLive ? "Clan vs. Clan (Personal Rewards)" : "Clan vs. Clan (No Personal Rewards)";
+                            evObj["priority_tag"] = isPrLive ? "HOLD_BOOKS_GLYPHS_FORGE" : "NATURAL_PLAY_ONLY";
+                        }
+                    }
+                }
+            }
+        }
+
+        // Auto-increment player Login Day # by +1 on each new UTC day that sees live Raid activity
+        int curLoginDay = settingsObj.Value<int?>("account_day") ?? 0;
+        if (curLoginDay > 0)
+        {
+            string todayUtc = DateTime.UtcNow.ToString("yyyy-MM-dd");
+            string lastDayUtc = settingsObj.Value<string>("account_day_last_utc") ?? "";
+            if (string.IsNullOrEmpty(lastDayUtc))
+            {
+                settingsObj["account_day_last_utc"] = todayUtc;
+            }
+            else if (string.CompareOrdinal(todayUtc, lastDayUtc) > 0)
+            {
+                settingsObj["account_day"] = curLoginDay + 1;
+                settingsObj["account_day_last_utc"] = todayUtc;
+            }
         }
 
         if (db["meta"] is not JObject meta)

@@ -117,9 +117,10 @@ export function computeChimeraStatus(now) {
   };
 }
 
-export function computeCvcCycle(now, settings) {
+export function computeCvcCycle(now, settings, account = null) {
   const anchor = new Date(settings?.cvc_anchor_tuesday_utc || "2026-12-29T09:00:00Z");
-  const anchorIsPr = settings?.cvc_anchor_is_pr !== false;
+  // Dec 29, 2026 is Standard (Non-PR) CvC; Jan 12, 2027 is Personal Rewards CvC.
+  const anchorIsPr = settings?.cvc_anchor_is_pr === true;
   const twoWeeksMs = 14 * 86400 * 1000;
   const cvcDurationMs = 48 * 3600 * 1000;
 
@@ -133,13 +134,29 @@ export function computeCvcCycle(now, settings) {
     end = new Date(start.getTime() + cvcDurationMs);
   }
 
-  const isPr = Math.abs(cycleIndex) % 2 === 0 ? anchorIsPr : !anchorIsPr;
+  let isPr = Math.abs(cycleIndex) % 2 === 0 ? anchorIsPr : !anchorIsPr;
   const isActive = now.getTime() >= start.getTime() && now.getTime() <= end.getTime();
+  let detectedLive = false;
+
+  // Prefer live Raid 12.x CvcTournament PersonalRewardsByLeague detection when CvC is active
+  if (isActive) {
+    if (account?.live_cvc_active === true && typeof account?.live_cvc_is_pr === "boolean") {
+      isPr = account.live_cvc_is_pr;
+      detectedLive = true;
+    } else if (typeof settings?.live_cvc_is_pr === "boolean" && settings?.live_cvc_detected_utc) {
+      const detMs = new Date(settings.live_cvc_detected_utc).getTime();
+      if (!isNaN(detMs) && detMs >= start.getTime() && detMs <= end.getTime()) {
+        isPr = settings.live_cvc_is_pr;
+        detectedLive = true;
+      }
+    }
+  }
 
   return {
     isActive,
     isPr,
-    label: isPr ? "Personal Rewards CvC" : "Non-PR CvC",
+    detectedLive,
+    label: isPr ? "Personal Rewards CvC" : "Non-PR CvC (Standard)",
     startUtc: start.toISOString(),
     endUtc: end.toISOString(),
     countdownText: isActive
@@ -179,7 +196,7 @@ export function computeTwoXCycle(now, settings) {
   };
 }
 
-export function computeUtcSchedule(now, settings) {
+export function computeUtcSchedule(now, settings, account = null) {
   const dow = now.getUTCDay();
   const dayName = DAY_NAMES[dow];
   const todayAffinity = DAILY_AFFINITY_MAP[dow];
@@ -207,7 +224,7 @@ export function computeUtcSchedule(now, settings) {
 
   const liveArena = computeLiveArenaStatus(now);
   const chimera = computeChimeraStatus(now);
-  const cvc = computeCvcCycle(now, settings);
+  const cvc = computeCvcCycle(now, settings, account);
   const twoX = computeTwoXCycle(now, settings);
 
   const timers = [
@@ -282,7 +299,15 @@ export function computeUtcSchedule(now, settings) {
       msLeft: 0,
       countdown: cvc.countdownText,
       urgent: cvc.isActive && cvc.isPr,
-      note: cvc.isPr ? "Hold Skill Tomes, Glyphs, Forge & Relic crafts for PR CvC!" : "Non-PR CvC — save books & big dumps for PR CvC."
+      detectedLive: cvc.detectedLive,
+      isPr: cvc.isPr,
+      note: cvc.isPr
+        ? (cvc.isActive
+            ? "PR CvC LIVE — check clan win% (≥70%) before spending Skill Tomes, Glyphs & Forge!"
+            : "Hold Skill Tomes, Glyphs, Forge & Relic crafts for PR CvC!")
+        : (cvc.isActive
+            ? "Non-PR CvC LIVE — natural daily play only; hold Skill Tomes, Glyphs & Forge for PR CvC!"
+            : "Non-PR CvC next — save books & big dumps for Personal Rewards CvC.")
     },
     {
       id: "two_x_cycle",

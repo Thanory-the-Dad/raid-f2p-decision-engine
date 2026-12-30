@@ -3,6 +3,8 @@
 
 import {
   buildDailyPlan,
+  applyAutomaticRollovers,
+  recordActiveLoginDay,
   computeTrueSpeed,
   simulateWhatIfBuild,
   buildAutoFilledRoadmap
@@ -312,6 +314,69 @@ assert(itDemytha && itDemytha.flags.some(f => f.kind === "books"), "Iron Twins T
 // Unmastered 6*s (e.g. Valeria/Nagis/Blacktusk) carry Needs Mino 15 flag when selected
 const anyMinoFlag = Object.values(actTop3).flatMap(a => a.teams).flatMap(t => t.members).some(m => m.flags.some(f => f.kind === "mino"));
 assert(anyMinoFlag, "Unmastered 6* champions in Top 3 teams must display Needs Mino 15 flag");
+
+// =========================================================================
+// TEST 13: CvC PR vs. Non-PR Detection (Anchor + Live Raid Override)
+// =========================================================================
+const nonPrDec29Plan = buildDailyPlan({
+  ...qaDb,
+  settings: { ...qaDb.settings, cvc_anchor_tuesday_utc: "2026-12-29T09:00:00Z", cvc_anchor_is_pr: false },
+  calendar_events: [{
+    event_id: "cvc-nonpr-dec29",
+    name: "Clan vs. Clan (No Personal Rewards)",
+    category: "CVC_NONPR",
+    start_utc: "2026-12-29T09:00:00Z",
+    end_utc: "2026-12-31T09:00:00Z"
+  }]
+}, new Date("2026-12-29T18:00:00Z"));
+assert(nonPrDec29Plan.utc.cvc.isActive === true && nonPrDec29Plan.utc.cvc.isPr === false, "Dec 29 2026 CvC must evaluate as active Non-PR CvC");
+assert(nonPrDec29Plan.overlaps.hasActiveCvcNonPr === true && nonPrDec29Plan.overlaps.hasActiveCvcPr === false, "Non-PR CvC must not trigger PR CvC spend advice");
+assert(nonPrDec29Plan.overlaps.recommendations.some(r => r.type === "LIVE_NONPR_CVC"), "Non-PR CvC must emit LIVE_NONPR_CVC hold-books advisory");
+
+const prJan12Plan = buildDailyPlan({
+  ...qaDb,
+  settings: { ...qaDb.settings, cvc_anchor_tuesday_utc: "2026-12-29T09:00:00Z", cvc_anchor_is_pr: false },
+  calendar_events: []
+}, new Date("2027-01-12T18:00:00Z"));
+assert(prJan12Plan.utc.cvc.isActive === true && prJan12Plan.utc.cvc.isPr === true, "Jan 12 2027 CvC must alternate to Personal Rewards CvC");
+
+// Live Raid memory (live_cvc_active=true, live_cvc_is_pr=false) overrides stale saved anchor=true & stale CVC_PR event
+const liveOverridePlan = buildDailyPlan({
+  ...qaDb,
+  settings: { ...qaDb.settings, cvc_anchor_tuesday_utc: "2026-12-29T09:00:00Z", cvc_anchor_is_pr: true },
+  account_snapshot: { ...qaDb.account_snapshot, live_cvc_active: true, live_cvc_is_pr: false },
+  calendar_events: [{
+    event_id: "cvc-pr-dec29",
+    name: "Clan vs. Clan (Personal Rewards)",
+    category: "CVC_PR",
+    start_utc: "2026-12-29T09:00:00Z",
+    end_utc: "2026-12-31T09:00:00Z"
+  }]
+}, new Date("2026-12-29T18:00:00Z"));
+assert(liveOverridePlan.utc.cvc.isPr === false && liveOverridePlan.utc.cvc.detectedLive === true, "Live Raid CvC PR=false must override stale anchor");
+assert(liveOverridePlan.overlaps.hasActiveCvcPr === false && liveOverridePlan.overlaps.hasActiveCvcNonPr === true, "Live Raid CvC PR=false must override stale CVC_PR calendar event");
+
+// =========================================================================
+// TEST 14: Login Day Auto-Count Upward strictly on Active UTC Days
+// =========================================================================
+const loginDb = {
+  meta: { is_seed_data: false },
+  settings: { account_day: 68, account_day_last_utc: "2026-12-29" },
+  account_snapshot: { snapshot_utc: "2026-12-29T15:00:00Z", dt_gold_keys_today: 10, dt_silver_keys_today: 10 },
+  daily_task_state: { date_utc: "2026-12-29", completed_ids: [] }
+};
+// Same UTC day activity does not double-count
+assert(recordActiveLoginDay(loginDb, new Date("2026-12-29T22:00:00Z")) === false && loginDb.settings.account_day === 68, "Same UTC day must stay Day 68");
+// Next day with NO activity (app left idle in tray, old snapshot_utc) must NOT increment
+applyAutomaticRollovers(loginDb, new Date("2026-12-30T08:00:00Z"));
+assert(loginDb.settings.account_day === 68, "Idle tray rollover without activity must NOT inflate Login Day");
+// Next day WITH live Raid sync snapshot_utc increments +1 -> Day 69
+loginDb.account_snapshot.snapshot_utc = "2026-12-30T14:00:00Z";
+applyAutomaticRollovers(loginDb, new Date("2026-12-30T14:05:00Z"));
+assert(loginDb.settings.account_day === 69 && loginDb.settings.account_day_last_utc === "2026-12-30", "Active UTC day must increment Login Day to 69");
+// Skipping 3 offline days and logging in Jan 3 increments strictly by +1 -> Day 70 (NOT +4)
+assert(recordActiveLoginDay(loginDb, new Date("2027-01-03T12:00:00Z")) === true, "New active day after gap must return true");
+assert(loginDb.settings.account_day === 70 && loginDb.settings.account_day_last_utc === "2027-01-03", "Skipped offline days must only increment +1 on next active login day");
 
 print("ALL UNIVERSAL COLD-START & DEC 29 QA SIGN-OFF REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);

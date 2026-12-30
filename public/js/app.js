@@ -16,6 +16,7 @@ import {
 import {
   buildDailyPlan,
   applyAutomaticRollovers,
+  recordActiveLoginDay,
   computeTrueSpeed,
   simulateWhatIfBuild,
   buildAutoFilledRoadmap
@@ -2591,13 +2592,17 @@ function renderSchedule(plan) {
       <div class="grid-3">
         ${plan.utc.timers.map(t => `
           <div class="kpi-card" style="border-color:${t.urgent ? "rgba(245,185,66,0.55)" : "var(--border)"}">
-            <div class="flex-between">
+            <div class="flex-between" style="gap:6px;">
               <span class="kpi-label">${esc(t.name)}</span>
-              ${t.urgent ? `<span class="badge gold">ACTIVE / URGENT</span>` : ""}
+              <span class="flex-row" style="gap:4px;">
+                ${t.detectedLive ? `<span class="badge pass" style="font-size:9.5px;">LIVE</span>` : ""}
+                ${t.urgent ? `<span class="badge gold">ACTIVE / URGENT</span>` : ""}
+              </span>
             </div>
             <div class="kpi-value num" style="font-size:17px;color:${t.urgent ? "var(--accent-gold)" : "var(--text-primary)"}">${esc(t.countdown)}</div>
             <div class="muted-text">${esc(t.schedule)}</div>
             <div class="kpi-foot" style="margin-top:4px;">${esc(t.note)}</div>
+            ${t.id === "cvc_cycle" ? `<div style="margin-top:6px;"><button class="btn btn-xs" id="btn-flip-cvc-pr" title="Flip Personal Rewards vs. Standard CvC cycle if Plarium shifts the schedule">Flip PR ↔ Non-PR</button></div>` : ""}
           </div>
         `).join("")}
       </div>
@@ -3714,7 +3719,8 @@ function renderPlaybook(plan) {
         </div>
         <div class="flex-row" style="gap:8px;flex-wrap:wrap;">
           <label for="inp-account-day" class="muted-text" style="font-size:12px;">My Login Day #:</label>
-          <input type="number" id="inp-account-day" min="0" max="999" value="${j.manualDay || ""}" placeholder="Auto (~${j.estimatedDay})" style="width:92px;padding:3px 7px;" />
+          <input type="number" id="inp-account-day" min="0" max="999" value="${j.manualDay || ""}" placeholder="Auto (~${j.estimatedDay})" style="width:92px;padding:3px 7px;" title="${j.manualDay > 0 ? `Auto-counts +1 each UTC day with Raid sync or app activity${store.db.settings?.account_day_last_utc ? ` (last counted: ${store.db.settings.account_day_last_utc} UTC)` : ""}` : "Enter your Raid Login Reward day — auto-counts +1 on each active day"}" />
+          ${j.manualDay > 0 ? `<span class="badge info" style="font-size:10px;" title="Automatically increments by +1 on every UTC day where Raid sync or dashboard activity is seen">Auto +1/active day</span>` : ""}
           <span class="badge ${j.milestonesDone >= 6 ? "pass" : "gold"}">${j.milestonesDone} / ${j.milestones.length} Milestones</span>
         </div>
       </div>
@@ -4435,6 +4441,7 @@ function bindViewEvents(plan) {
       const set = new Set(store.db.daily_task_state.completed_ids || []);
       if (chk.checked) set.add(id); else set.delete(id);
       store.db.daily_task_state.completed_ids = [...set];
+      if (chk.checked) recordActiveLoginDay(store.db, getEffectiveNow());
       await store.save(store.db);
       render();
     });
@@ -4627,16 +4634,17 @@ function bindViewEvents(plan) {
     });
   }
 
-  // Optional Login Day # for Day 1-90 Journey tracker
+  // Optional Login Day # for Day 1-90 Journey tracker (auto-counts +1 per active UTC day)
   const inpAccountDay = $("#inp-account-day");
   if (inpAccountDay) {
     inpAccountDay.addEventListener("change", async () => {
       store.db.settings = store.db.settings || {};
       const val = Math.max(0, Math.min(999, Number(inpAccountDay.value) || 0));
       store.db.settings.account_day = val;
+      store.db.settings.account_day_last_utc = val > 0 ? getEffectiveNow().toISOString().slice(0, 10) : null;
       await store.save(store.db);
       render();
-      showToast(val > 0 ? `Updated Login Day to Day ${val}` : "Reset Login Day to Auto-Estimate");
+      showToast(val > 0 ? `Updated Login Day to Day ${val} (will auto-count +1 each active day)` : "Reset Login Day to Auto-Estimate");
     });
   }
 
@@ -4895,6 +4903,34 @@ function bindViewEvents(plan) {
       await store.save(store.db);
       render();
       showToast("Switched to live system UTC clock");
+    });
+  }
+  const btnFlipCvcPr = $("#btn-flip-cvc-pr");
+  if (btnFlipCvcPr) {
+    btnFlipCvcPr.addEventListener("click", async () => {
+      store.db.settings = store.db.settings || {};
+      const now = getEffectiveNow();
+      const nextIsPr = !Boolean(plan.utc?.cvc?.isPr);
+      // Flip anchor parity so current/upcoming cycle immediately switches PR <-> Non-PR
+      const curAnchorIsPr = store.db.settings.cvc_anchor_is_pr === true;
+      store.db.settings.cvc_anchor_is_pr = !curAnchorIsPr;
+      delete store.db.settings.live_cvc_is_pr;
+      delete store.db.settings.live_cvc_detected_utc;
+      // Align any currently active CvC calendar event too
+      const nowMs = now.getTime();
+      for (const ev of store.db.calendar_events || []) {
+        if (ev.category !== "CVC_PR" && ev.category !== "CVC_NONPR") continue;
+        const st = new Date(ev.start_utc).getTime();
+        const en = new Date(ev.end_utc).getTime();
+        if (!isNaN(st) && !isNaN(en) && nowMs >= st && nowMs <= en) {
+          ev.category = nextIsPr ? "CVC_PR" : "CVC_NONPR";
+          ev.name = nextIsPr ? "Clan vs. Clan (Personal Rewards)" : "Clan vs. Clan (No Personal Rewards)";
+          ev.priority_tag = nextIsPr ? "HOLD_BOOKS_GLYPHS_FORGE" : "NATURAL_PLAY_ONLY";
+        }
+      }
+      await store.save(store.db);
+      render();
+      showToast(`CvC switched to ${nextIsPr ? "Personal Rewards CvC" : "Non-PR CvC (Standard)"}`);
     });
   }
   const btnSaveEvents = $("#btn-save-events");

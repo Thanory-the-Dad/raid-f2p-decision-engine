@@ -613,6 +613,8 @@ class RaidHandler(BaseHTTPRequestHandler):
                         "books_rare", "books_epic", "books_leg", "books_myth", "tomes_synced_live",
                         "inbox_refills", "inbox_total_items", "inbox_expiring_soon", "inbox_synced_live",
                         "gear_backlog_12_15", "gear_backlog_synced_live",
+                        "live_cvc_active", "live_cvc_is_pr",
+                        "stage20_synced_live", "stage20_dungeons", "live_stage_progress",
                         "snapshot_utc",
                     ]
                     for k in live_keys:
@@ -667,6 +669,36 @@ class RaidHandler(BaseHTTPRequestHandler):
                                 c["has_bloodshield"] = bool(ov["has_bloodshield"])
                         merged_roster.append(c)
                     db["roster_champions"] = merged_roster
+
+                settings = db.setdefault("settings", {})
+                # Sync live Raid CvC Personal Rewards detection
+                incoming_acc_cvc = pushed_db.get("account_snapshot") or {}
+                if isinstance(incoming_acc_cvc.get("live_cvc_is_pr"), bool) and incoming_acc_cvc.get("live_cvc_active"):
+                    is_pr_live = bool(incoming_acc_cvc["live_cvc_is_pr"])
+                    settings["live_cvc_is_pr"] = is_pr_live
+                    settings["live_cvc_detected_utc"] = utc_now_iso()
+                    now_dt = utc_now()
+                    for ev in db.get("calendar_events") or []:
+                        cat = str(ev.get("category") or "").strip().upper()
+                        if cat not in ("CVC_PR", "CVC_NONPR"):
+                            continue
+                        st = parse_iso_utc(ev.get("start_utc") or "")
+                        en = parse_iso_utc(ev.get("end_utc") or "")
+                        if st and en and st <= now_dt <= en:
+                            ev["category"] = "CVC_PR" if is_pr_live else "CVC_NONPR"
+                            ev["name"] = "Clan vs. Clan (Personal Rewards)" if is_pr_live else "Clan vs. Clan (No Personal Rewards)"
+                            ev["priority_tag"] = "HOLD_BOOKS_GLYPHS_FORGE" if is_pr_live else "NATURAL_PLAY_ONLY"
+
+                # Auto-increment Login Day # by +1 on each new UTC day with live Raid sync activity
+                cur_login_day = int(settings.get("account_day") or 0)
+                if cur_login_day > 0:
+                    today_utc = utc_now().strftime("%Y-%m-%d")
+                    last_day_utc = str(settings.get("account_day_last_utc") or "")
+                    if not last_day_utc:
+                        settings["account_day_last_utc"] = today_utc
+                    elif today_utc > last_day_utc:
+                        settings["account_day"] = cur_login_day + 1
+                        settings["account_day_last_utc"] = today_utc
 
                 if pushed_db.get("meta", {}).get("profile_name"):
                     db.setdefault("meta", {})["profile_name"] = pushed_db["meta"]["profile_name"]
