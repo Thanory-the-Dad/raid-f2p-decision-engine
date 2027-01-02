@@ -587,6 +587,11 @@ export function generateChampionCandidates(db, allArtifacts, spec, opts = {}) {
       return true;
     });
     const pruned = selectSlotCandidates(eligible, spec, scalingStat, opts.perSlotLimit || 15);
+    // Always preserve champion's currently equipped piece in this slot so Minimal-Swap mode can keep it!
+    if (selfHeroId > 0) {
+      const curEq = eligible.find(a => a.hero === selfHeroId);
+      if (curEq && !pruned.some(p => p.id === curEq.id)) pruned.unshift(curEq);
+    }
     // Allow null (empty slot) only if 0 eligible items exist for this slot
     slotPools[sid] = pruned.length > 0 ? pruned : [null];
   }
@@ -639,11 +644,17 @@ export function generateChampionCandidates(db, allArtifacts, spec, opts = {}) {
         if (c.minRes && st.res + resHeadroom < Number(c.minRes)) prunePen += 3500;
         if (c.minCr && st.cr + crHeadroom < Number(c.minCr)) prunePen += 3500;
 
+        // Gentle Minimal-Swap preference (never overrides hard floors!)
+        const keepBias = Math.max(0, Math.min(100, Number(opts.keepEquippedBias || 0)));
+        const keptBonus = (keepBias > 0 && selfHeroId > 0)
+          ? nextPieces.filter(p => p.hero === selfHeroId).length * (keepBias / 100) * 280
+          : 0;
+
         nextBeam.push({
           pieces: nextPieces,
           stats: st,
           eval: sc,
-          rankScore: sc.totalScore - prunePen
+          rankScore: sc.totalScore + keptBonus - prunePen
         });
       }
     }
@@ -690,6 +701,54 @@ export function generateChampionCandidates(db, allArtifacts, spec, opts = {}) {
   return { candidates: finalBuilds, slotPools, base, globals, scalingStat };
 }
 
+// Compute the shortest, fastest Raid in-game locator for any artifact piece (0-filter top rank, 1-filter, or direct swap)
+export function computePieceLocator(p, allArts, champ, ownerMap) {
+  const slotLabel = SLOT_BY_ID[p.slot]?.label || `Slot ${p.slot}`;
+  const setName = getSetName(p.set);
+  const selfHeroId = Number(champ?.champ_id || 0);
+  if (p.hero > 0 && p.hero === selfHeroId) {
+    return { shortText: "Already Equipped ✓", mode: "equipped" };
+  }
+  if (p.hero > 0) {
+    const owner = ownerMap.get(p.hero) || `Champ #${p.hero}`;
+    return { shortText: `Swap from ${owner} (${slotLabel})`, mode: "swap_champ" };
+  }
+  // Unequipped inventory piece — compute exact position under Raid's Rank -> Level -> Rarity sort!
+  const isAcc = SLOT_BY_ID[p.slot]?.isAccessory;
+  const champFrac = Number(champ?.faction_id || 0);
+  const raidSort = (a, b) => (b.rank - a.rank) || (b.lvl - a.lvl) || (b.rar - a.rar) || (a.id - b.id);
+  const invSlot = allArts
+    .filter(a => a.hero === 0 && a.slot === p.slot && (!isAcc || champFrac <= 0 || a.frac === 0 || a.frac === champFrac))
+    .sort(raidSort);
+  const overallIdx = invSlot.findIndex(a => a.id === p.id) + 1;
+  if (overallIdx > 0 && overallIdx <= 6) {
+    return { shortText: `Inventory: #${overallIdx} in ${slotLabel} (Rank/Lvl sort — no filter!)`, mode: "inv_top" };
+  }
+
+  const pStat = Number(p.rawPrimary?.[0] || 0);
+  const pPct = Number(p.rawPrimary?.[2] || 0);
+  const primName = `${STAT_ID_LABELS[pStat] || ""}${pPct ? "%" : ""}`;
+
+  const bySet = p.set > 0 ? invSlot.filter(a => a.set === p.set) : [];
+  const byPrim = invSlot.filter(a => Number(a.rawPrimary?.[0] || 0) === pStat && Number(a.rawPrimary?.[2] || 0) === pPct);
+  const byBoth = p.set > 0 ? bySet.filter(a => Number(a.rawPrimary?.[0] || 0) === pStat && Number(a.rawPrimary?.[2] || 0) === pPct) : byPrim;
+
+  const setIdx = bySet.findIndex(a => a.id === p.id) + 1;
+  const primIdx = byPrim.findIndex(a => a.id === p.id) + 1;
+  const bothIdx = byBoth.findIndex(a => a.id === p.id) + 1;
+
+  if (setIdx > 0 && bySet.length <= 6) {
+    return { shortText: `1-Filter: Set ${setName} → #${setIdx} of ${bySet.length} (${p.rank}★ +${p.lvl})`, mode: "inv_filter" };
+  }
+  if (primIdx > 0 && byPrim.length <= 6) {
+    return { shortText: `1-Filter: Main ${primName} → #${primIdx} of ${byPrim.length} (${p.rank}★ +${p.lvl})`, mode: "inv_filter" };
+  }
+  if (bothIdx > 0 && p.set > 0) {
+    return { shortText: `Filter: ${setName} + ${primName} → #${bothIdx} of ${byBoth.length} (${p.rank}★ +${p.lvl})`, mode: "inv_filter" };
+  }
+  return { shortText: `Inventory: #${Math.max(1, overallIdx)} of ${invSlot.length} in ${slotLabel} (${p.rank}★ +${p.lvl})`, mode: "inv_filter" };
+}
+
 // Single-Champion Optimizer entry point
 export function optimizeSingleChampion(db, spec, opts = {}) {
   const t0 = Date.now();
@@ -708,13 +767,18 @@ export function optimizeSingleChampion(db, spec, opts = {}) {
     const orderedPieces = ARTIFACT_SLOTS
       .map(sl => b.pieces.find(p => p.slot === sl.id))
       .filter(Boolean)
-      .map(p => ({
-        ...p,
-        slotLabel: SLOT_BY_ID[p.slot]?.label || `Slot ${p.slot}`,
-        setName: getSetName(p.set),
-        ownerName: p.hero > 0 ? (ownerMap.get(p.hero) || `Champ #${p.hero}`) : "Inventory (Unequipped)",
-        alreadyOnChamp: p.hero > 0 && p.hero === Number(b.champ.champ_id || 0)
-      }));
+      .map(p => {
+        const loc = computePieceLocator(p, allArts, b.champ, ownerMap);
+        return {
+          ...p,
+          slotLabel: SLOT_BY_ID[p.slot]?.label || `Slot ${p.slot}`,
+          setName: getSetName(p.set),
+          ownerName: p.hero > 0 ? (ownerMap.get(p.hero) || `Champ #${p.hero}`) : "Inventory (Unequipped)",
+          alreadyOnChamp: p.hero > 0 && p.hero === Number(b.champ.champ_id || 0),
+          locatorText: loc.shortText,
+          locatorMode: loc.mode
+        };
+      });
     return { ...b, orderedPieces, swapsNeeded: orderedPieces.filter(p => !p.alreadyOnChamp).length };
   });
   return {
@@ -756,11 +820,13 @@ export function optimizeTeamJoint(db, teamSpecs, opts = {}) {
   });
 
   // Helper: evaluate Whole-Team Capability Objective for an array of builds (indexed by teamSpecs order)
+  const keepBias = Math.max(0, Math.min(100, Number(opts.keepEquippedBias || 0)));
   const evaluateWholeTeam = (buildsByIdx) => {
     let allMetCount = 0;
     let totalMissPen = 0;
     let weightedNormSum = 0;
     let minNorm = 999;
+    let totalKept = 0;
 
     for (let i = 0; i < buildsByIdx.length; i++) {
       const b = buildsByIdx[i];
@@ -775,10 +841,15 @@ export function optimizeTeamJoint(db, teamSpecs, opts = {}) {
       const norm = Math.max(0, Math.min(120, (b.eval.rawPerf / meta.topPerf) * 100));
       weightedNormSum += norm * meta.weight;
       if (norm < minNorm) minNorm = norm;
+      const cid = Number(meta.spec.champ?.champ_id || 0);
+      if (cid > 0) totalKept += b.pieces.filter(p => p && p.hero === cid).length;
     }
     if (minNorm === 999) minNorm = 0;
-    const teamScore = allMetCount * 10000 - totalMissPen + weightedNormSum + 25 * minNorm;
-    return { teamScore, allMetCount, totalChamps: buildsByIdx.length, totalMissPen, weightedNormSum, minNorm };
+    // Keep-Equipped bonus is scaled gently so it NEVER beats meeting a hard floor (+10,000),
+    // but avoids pointless 1-2% churn when keepEquippedBias > 0!
+    const keepBonus = (keepBias / 100) * totalKept * 3.5;
+    const teamScore = allMetCount * 10000 - totalMissPen + weightedNormSum + 25 * minNorm + keepBonus;
+    return { teamScore, allMetCount, totalChamps: buildsByIdx.length, totalMissPen, weightedNormSum, minNorm, totalKept };
   };
 
   // --- BASELINE: Top-Down Greedy Sequential (Champ 1 -> Champ 2 -> ... -> Champ N) ---
@@ -1024,13 +1095,18 @@ export function optimizeTeamJoint(db, teamSpecs, opts = {}) {
     const ordered = ARTIFACT_SLOTS
       .map(sl => b.pieces.find(p => p.slot === sl.id))
       .filter(Boolean)
-      .map(p => ({
-        ...p,
-        slotLabel: SLOT_BY_ID[p.slot]?.label || `Slot ${p.slot}`,
-        setName: getSetName(p.set),
-        ownerName: p.hero > 0 ? (ownerMap.get(p.hero) || `Champ #${p.hero}`) : "Inventory (Unequipped)",
-        alreadyOnChamp: p.hero > 0 && p.hero === Number(b.champ.champ_id || 0)
-      }));
+      .map(p => {
+        const loc = computePieceLocator(p, allArts, b.champ, ownerMap);
+        return {
+          ...p,
+          slotLabel: SLOT_BY_ID[p.slot]?.label || `Slot ${p.slot}`,
+          setName: getSetName(p.set),
+          ownerName: p.hero > 0 ? (ownerMap.get(p.hero) || `Champ #${p.hero}`) : "Inventory (Unequipped)",
+          alreadyOnChamp: p.hero > 0 && p.hero === Number(b.champ.champ_id || 0),
+          locatorText: loc.shortText,
+          locatorMode: loc.mode
+        };
+      });
     const swapsNeeded = ordered.filter(p => !p.alreadyOnChamp).length;
     return { ...b, orderedPieces: ordered, swapsNeeded };
   };

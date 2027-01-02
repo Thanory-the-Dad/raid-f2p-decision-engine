@@ -33,7 +33,6 @@ internal static class Program
     private static string LastSyncNote = "Waiting for Raid.exe...";
     private static DateTime? LastMirrorUtc;
     private static string LastMirrorNote = "Not configured";
-    private static GearAutoEquipper? AutoEquipper;
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
 
     private const string GitHubRepo = "Thanory-the-Dad/raid-f2p-decision-engine";
@@ -341,7 +340,6 @@ internal static class Program
             : "default";
         if (string.IsNullOrWhiteSpace(ActiveAccountId)) ActiveAccountId = "default";
         SelectAccountPaths(ActiveAccountId);
-        AutoEquipper = new GearAutoEquipper(DataDir, ReadQuickLiveSnapshot);
 
         if (!File.Exists(DbPath) && EmbeddedAssets.TryGetValue("data/seed_db.json", out var seedBytes))
             File.WriteAllBytes(DbPath, seedBytes);
@@ -543,20 +541,6 @@ internal static class Program
             GameInitError = ex.Message;
             return false;
         }
-    }
-
-    private static LiveRaidSnapshot? ReadQuickLiveSnapshot()
-    {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return null;
-        if (!EnsureGameMetadataLoaded(null, null)) return null;
-        var proc = Process.GetProcessesByName("Raid").FirstOrDefault();
-        if (proc == null) return null;
-        try
-        {
-            using var mem = new ExternalMemoryReader(proc);
-            return RaidLiveExtractor.ReadSnapshot(mem, PeLayout!, MetaOffsets!);
-        }
-        catch { return null; }
     }
 
     private static async Task<(bool Ok, string Message)> RunDirectLiveSyncOnceAsync(string? gasmOverride = null, string? metaOverride = null)
@@ -817,28 +801,6 @@ internal static class Program
                     return;
                 }
 
-                if (path == "/api/gear/calibration")
-                {
-                    await WriteJsonAsync(resp, 200, new
-                    {
-                        ok = true,
-                        supported = RuntimeInformation.IsOSPlatform(OSPlatform.Windows),
-                        calibration = AutoEquipper?.GetCalibration()
-                    });
-                    return;
-                }
-
-                if (path == "/api/gear/auto-equip/status")
-                {
-                    await WriteJsonAsync(resp, 200, new
-                    {
-                        ok = true,
-                        supported = RuntimeInformation.IsOSPlatform(OSPlatform.Windows),
-                        status = AutoEquipper?.GetStatus()
-                    });
-                    return;
-                }
-
                 if (path == "/api/sync/detect")
                 {
                     await WriteJsonAsync(resp, 200, new
@@ -1049,48 +1011,6 @@ internal static class Program
                     if (DesktopShell.IsActive) DesktopShell.ShowHudWindow();
 #endif
                     await WriteJsonAsync(resp, 200, new { ok = true });
-                    return;
-                }
-
-                if (path == "/api/gear/calibrate/capture")
-                {
-                    var reqObj = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
-                    string anchor = reqObj.Value<string>("anchor") ?? "";
-                    int delaySec = reqObj.Value<int?>("delay_seconds") ?? 3;
-                    if (AutoEquipper == null)
-                    {
-                        await WriteJsonAsync(resp, 500, new { ok = false, error = "Auto-Equipper not initialized." });
-                        return;
-                    }
-                    var (cOk, cMsg, prof) = await AutoEquipper.CaptureAnchorPointAsync(anchor, delaySec);
-                    await WriteJsonAsync(resp, 200, new { ok = cOk, message = cMsg, calibration = prof });
-                    return;
-                }
-
-                if (path == "/api/gear/calibrate/reset")
-                {
-                    var prof = AutoEquipper?.ResetCalibration();
-                    await WriteJsonAsync(resp, 200, new { ok = true, message = "Reset calibration to standard 16:9 defaults.", calibration = prof });
-                    return;
-                }
-
-                if (path == "/api/gear/auto-equip")
-                {
-                    var eqReq = JsonConvert.DeserializeObject<GearAutoEquipper.AutoEquipRequest>(body);
-                    if (AutoEquipper == null || eqReq == null)
-                    {
-                        await WriteJsonAsync(resp, 400, new { ok = false, error = "Invalid auto-equip request." });
-                        return;
-                    }
-                    var (eOk, eMsg) = AutoEquipper.StartAutoEquip(eqReq);
-                    await WriteJsonAsync(resp, 200, new { ok = eOk, message = eMsg, status = AutoEquipper.GetStatus() });
-                    return;
-                }
-
-                if (path == "/api/gear/auto-equip/abort")
-                {
-                    AutoEquipper?.RequestAbort("Stopped from Decision Engine UI.");
-                    await WriteJsonAsync(resp, 200, new { ok = true, status = AutoEquipper?.GetStatus() });
                     return;
                 }
 

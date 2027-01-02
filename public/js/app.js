@@ -85,13 +85,13 @@ let gearOptState = {
   assume60: true,
   auraSpdPct: 0,
   enemyDef: 2400,
-  fgrConfirmed: true,
+  keepEquippedBias: 35,
   single: { champKey: "", goal: "damage", minSpd: "", maxSpd: "", minAcc: "", minRes: "", minCr: "100", minHp: "", minDef: "", requiredSetId: "", forbidTuneUnsafe: false },
   teamRows: [],
   result: null
 };
 let arenaSubTab = "classic"; // "classic" | "tag"
-let gearAutoEquipState = { supported: false, calibration: null, status: null, capturingAnchor: "", pollTimer: null };
+let gearWatchState = { enabled: false, timer: null };
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "")
@@ -649,6 +649,60 @@ function renderSidekickHud(plan) {
         `).join("")}
       </div>
     `;
+  } else if (hudSubTab === "gear") {
+    const cl = store.db.settings?.active_gear_checklist || null;
+    const liveChamp = cl ? [...(store.db.roster_champions || []), ...(store.db.build_candidates || [])].find(c => Number(c.champ_id || 0) === Number(cl.heroId || 0)) : null;
+    const eqSet = new Set((liveChamp?.equipped_artifact_ids || []).map(Number));
+    const items = (cl?.pieces || []).map(p => ({ ...p, verified: eqSet.has(Number(p.id)) }));
+    const verCnt = items.filter(x => x.verified).length;
+    const remaining = items.filter(x => !x.verified);
+    subBody = !cl ? `
+      <div class="hud-card">
+        <strong style="font-size:12px;">Live Fitting Room Checkoff</strong>
+        <div class="muted-text" style="font-size:11px;margin-top:5px;">
+          Run the <strong>Gear</strong> optimizer in the main window and click <strong>Pin to Live Checkoff</strong> on any champion to get an instant slot-by-slot Fitting Room checklist right here beside Raid!
+        </div>
+      </div>
+    ` : `
+      <div class="hud-card">
+        <div class="flex-between" style="margin-bottom:5px;">
+          <strong style="font-size:12px;">${esc(cl.heroName)} (${verCnt}/${items.length} ✓)</strong>
+          <div class="flex-row" style="gap:4px;">
+            <button class="btn btn-xs ${gearWatchState.enabled ? "btn-primary" : ""}" id="btn-gear-watch-toggle">${gearWatchState.enabled ? "Live 3s: ON" : "Watch 3s"}</button>
+            <button class="btn btn-xs" id="btn-gear-checklist-clear" title="Clear checklist">×</button>
+          </div>
+        </div>
+        <div class="progress-track" style="margin-bottom:7px;">
+          <div class="progress-fill ${verCnt === items.length ? "pass" : "gold"}" style="width:${items.length ? Math.round((verCnt / items.length) * 100) : 0}%"></div>
+        </div>
+        ${verCnt === items.length ? `
+          <div class="alert pass" style="padding:7px;margin-bottom:6px;">
+            <div class="alert-title" style="font-size:11.5px;">All ${items.length}/${items.length} Pieces Verified!</div>
+            <div class="alert-body" style="font-size:10.5px;">Hit <strong>Equip</strong> in Raid's Fitting Room and save as a <strong>Global Gear Preset</strong> so you can re-equip in 1 click forever!</div>
+          </div>
+        ` : `
+          <div style="display:grid;gap:5px;">
+            ${remaining.map(p => `
+              <div style="padding:6px 7px;background:var(--bg-root);border:1px solid var(--accent-gold);border-radius:5px;font-size:11px;">
+                <div class="flex-between">
+                  <strong>${esc(p.slotLabel)} • ${esc(p.setName)}</strong>
+                  <span class="mono" style="font-size:10px;">${p.rank}★ +${p.lvl}</span>
+                </div>
+                <div style="font-size:10.5px;color:var(--accent-gold);margin-top:2px;">${esc(p.primaryLabel)} • ${esc(p.locatorText)}</div>
+              </div>
+            `).join("")}
+          </div>
+        `}
+        ${verCnt > 0 && remaining.length > 0 ? `
+          <details style="margin-top:6px;">
+            <summary class="muted-text" style="cursor:pointer;font-size:10.5px;">Verified Equipped (${verCnt})</summary>
+            <div style="margin-top:4px;display:grid;gap:3px;">
+              ${items.filter(x => x.verified).map(p => `<div class="muted-text" style="font-size:10.5px;text-decoration:line-through;">✓ ${esc(p.slotLabel)}: ${esc(p.setName)} (${esc(p.primaryLabel)})</div>`).join("")}
+            </div>
+          </details>
+        ` : ""}
+      </div>
+    `;
   } else {
     const dq = store.db.live_quests?.groups?.find(g => g.group === "daily");
     const aq = store.db.live_quests?.groups?.find(g => g.group === "advanced");
@@ -744,6 +798,7 @@ function renderSidekickHud(plan) {
     <div class="hud-subnav">
       <button class="hud-subtab ${hudSubTab === "queue" ? "active" : ""}" data-hud-sub="queue">Queue (${openTasks.length})</button>
       <button class="hud-subtab ${hudSubTab === "keys" ? "active" : ""}" data-hud-sub="keys">Keys</button>
+      <button class="hud-subtab ${hudSubTab === "gear" ? "active" : ""}" data-hud-sub="gear">Gear${store.db.settings?.active_gear_checklist ? " •" : ""}</button>
       <button class="hud-subtab ${hudSubTab === "sr" ? "active" : ""}" data-hud-sub="sr">SR (${dt.normCleared}/12)</button>
       <button class="hud-subtab ${hudSubTab === "sync" ? "active" : ""}" data-hud-sub="sync">Sync</button>
     </div>
@@ -4699,7 +4754,7 @@ function renderGearOptimizer(plan) {
     <div class="table-wrap" style="margin-top:8px;">
       <table>
         <thead>
-          <tr><th>Slot</th><th>Set</th><th>Rank/Lvl</th><th>Main Stat</th><th>Substats (Incl. Glyphs)</th><th>Currently On</th></tr>
+          <tr><th>Slot</th><th>Set</th><th>Rank/Lvl</th><th>Main Stat</th><th>Substats (Incl. Glyphs)</th><th>Fastest Raid Locator</th></tr>
         </thead>
         <tbody>
           ${(b.orderedPieces || []).map(p => `
@@ -4710,8 +4765,8 @@ function renderGearOptimizer(plan) {
               <td class="mono" style="font-size:11.5px;"><strong>${esc(p.primaryLabel)}</strong></td>
               <td class="muted-text" style="font-size:11px;">${esc(fmtSubstats(p.rawSubstats))}</td>
               <td>
-                <span class="badge ${p.alreadyOnChamp ? "pass" : p.hero > 0 ? "warn" : "muted"}" style="font-size:10px;">
-                  ${p.alreadyOnChamp ? "Equipped ✓" : p.hero > 0 ? `Swap from ${esc(p.ownerName)}` : "Inventory"}
+                <span class="badge ${p.alreadyOnChamp ? "pass" : p.locatorMode === "swap_champ" ? "warn" : p.locatorMode === "inv_top" ? "info" : "muted"}" style="font-size:10px;">
+                  ${esc(p.locatorText || (p.alreadyOnChamp ? "Already Equipped ✓" : p.ownerName))}
                 </span>
               </td>
             </tr>
@@ -4798,8 +4853,8 @@ function renderGearOptimizer(plan) {
                 <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
                   <span class="badge ${b.swapsNeeded === 0 ? "pass" : "gold"}" style="font-size:10px;">${b.swapsNeeded} Piece Swap${b.swapsNeeded === 1 ? "" : "s"} Needed</span>
                   ${b.champ.champ_id && b.swapsNeeded > 0 ? `
-                    <button class="btn btn-xs btn-primary" data-gear-auto-equip="team:${idx}" ${gearAutoEquipState.status?.running ? "disabled" : ""} title="Open ${esc(b.champ.name)}'s Artifacts screen in Raid first, then click to auto-equip hands-off (ESC = instant stop)">
-                      ⚡ Auto-Equip in Raid
+                    <button class="btn btn-xs btn-primary" data-gear-checklist="team:${idx}" title="Pin this build to the Live Fitting Room & Pop-Out Rail checkoff (100% read-only auto-verification)">
+                      ✓ Pin to Live Checkoff
                     </button>
                   ` : ""}
                 </div>
@@ -4837,8 +4892,8 @@ function renderGearOptimizer(plan) {
                 <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
                   <span class="badge ${b.swapsNeeded === 0 ? "pass" : "gold"}" style="font-size:10px;">${b.swapsNeeded} Swap${b.swapsNeeded === 1 ? "" : "s"} Needed</span>
                   ${b.champ.champ_id && b.swapsNeeded > 0 ? `
-                    <button class="btn btn-xs btn-primary" data-gear-auto-equip="single:${idx}" ${gearAutoEquipState.status?.running ? "disabled" : ""} title="Open ${esc(b.champ.name)}'s Artifacts screen in Raid first, then click to auto-equip hands-off (ESC = instant stop)">
-                      ⚡ Auto-Equip in Raid
+                    <button class="btn btn-xs btn-primary" data-gear-checklist="single:${idx}" title="Pin this build to the Live Fitting Room & Pop-Out Rail checkoff (100% read-only auto-verification)">
+                      ✓ Pin to Live Checkoff
                     </button>
                   ` : ""}
                 </div>
@@ -4892,53 +4947,32 @@ function renderGearOptimizer(plan) {
         </div>
       ` : ""}
 
-      ${gearAutoEquipState.status && gearAutoEquipState.status.phase && gearAutoEquipState.status.phase !== "idle" ? `
-        <div class="alert ${gearAutoEquipState.status.running ? "warn" : gearAutoEquipState.status.phase === "completed" ? "pass" : "fail"}" style="margin-bottom:12px;">
-          <div class="flex-between" style="gap:8px;flex-wrap:wrap;">
-            <div class="alert-title">
-              Auto-Equip (${esc(gearAutoEquipState.status.heroName || "Champion")}): ${gearAutoEquipState.status.completedSlots}/${gearAutoEquipState.status.totalSlots} Verified — ${esc(gearAutoEquipState.status.message)}
+      ${(() => {
+        const cl = store.db.settings?.active_gear_checklist || null;
+        if (!cl) return "";
+        const liveCh = [...(store.db.roster_champions || []), ...(store.db.build_candidates || [])].find(c => Number(c.champ_id || 0) === Number(cl.heroId || 0));
+        const eqSet = new Set((liveCh?.equipped_artifact_ids || []).map(Number));
+        const items = (cl.pieces || []).map(p => ({ ...p, verified: eqSet.has(Number(p.id)) }));
+        const verCnt = items.filter(x => x.verified).length;
+        const rem = items.filter(x => !x.verified);
+        return `
+          <div class="alert ${verCnt === items.length ? "pass" : "info"}" style="margin-bottom:12px;border-color:${verCnt === items.length ? "var(--status-pass)" : "var(--accent-gold)"};">
+            <div class="flex-between" style="gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <div class="alert-title">Live Fitting Room Checkoff: ${esc(cl.heroName)} (${verCnt}/${items.length} Verified Equipped ✓)</div>
+              <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-xs ${gearWatchState.enabled ? "btn-primary" : ""}" id="btn-gear-watch-toggle">${gearWatchState.enabled ? "Live Watch 3s: ON ✓" : "Start Live Watch (3s)"}</button>
+                <button class="btn btn-xs" id="btn-gear-checklist-popout">Open in Pop-Out Rail</button>
+                <button class="btn btn-xs" id="btn-gear-checklist-clear">Clear</button>
+              </div>
             </div>
-            ${gearAutoEquipState.status.running ? `<button class="btn btn-sm" id="btn-gear-auto-abort" style="background:var(--status-fail);color:#fff;border-color:var(--status-fail);">🛑 STOP AUTO-EQUIP (ESC)</button>` : ""}
-          </div>
-          ${(gearAutoEquipState.status.log || []).length > 0 ? `
-            <div class="mono muted-text" style="font-size:11px;margin-top:6px;max-height:110px;overflow-y:auto;line-height:1.45;">
-              ${gearAutoEquipState.status.log.slice(-8).map(l => `<div>${esc(l)}</div>`).join("")}
+            <div class="alert-body">
+              ${verCnt === items.length
+                ? `<strong>All ${items.length}/${items.length} pieces verified in live Raid memory!</strong> Hit <strong>Equip</strong> in Raid's Fitting Room and save a <strong>Global Gear Preset</strong> so you can re-equip this build in 1 click forever.`
+                : `Open <strong>${esc(cl.heroName)}</strong> in Raid's Fitting Room — remaining swaps auto-check green as you equip them:<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:6px;margin-top:7px;">${rem.map(p => `<div style="padding:6px 8px;background:var(--bg-root);border:1px solid var(--border);border-radius:5px;font-size:11.5px;"><strong>${esc(p.slotLabel)}</strong> • ${esc(p.setName)} (${p.rank}★ +${p.lvl}, ${esc(p.primaryLabel)})<div style="color:var(--accent-gold);font-size:11px;">${esc(p.locatorText)}</div></div>`).join("")}</div>`}
             </div>
-          ` : ""}
-        </div>
-      ` : ""}
-
-      <details class="clean-drawer" style="margin-bottom:12px;">
-        <summary>
-          <span>Hands-Off Gear Auto-Equip Calibration &amp; Safety Rails (Gear-Only • Zero Combat Automation)</span>
-          <span class="badge ${gearAutoEquipState.calibration?.calibratedByUser ? "pass" : "info"}">
-            ${gearAutoEquipState.calibration?.calibratedByUser ? "Custom Calibrated ✓" : "Standard 16:9 Defaults"}
-          </span>
-        </summary>
-        <div style="margin-top:8px;font-size:12px;">
-          <div class="muted-text" style="margin-bottom:8px;">
-            <strong>How it works safely:</strong> Zero DLL injection, zero memory writes, and strictly gear-only (zero auto-battle). Open the target champion's <strong>Artifacts</strong> screen in Raid (with <em>Hide Equipped</em> unchecked &amp; sorted by <em>Rank/Level</em>), click <strong>⚡ Auto-Equip in Raid</strong> on any build below, and take your hands off the mouse. <strong>Press ESC or move your mouse anytime to abort immediately.</strong>
           </div>
-          <label style="display:flex;align-items:center;gap:6px;margin-bottom:10px;cursor:pointer;font-weight:600;">
-            <input type="checkbox" id="gear-fgr-confirm" ${gearOptState.fgrConfirmed ? "checked" : ""} />
-            Confirm Free Gear Removal (0 Silver swap cost) before Auto-Equip runs
-          </label>
-          <div style="font-size:11.5px;font-weight:700;margin-bottom:6px;">1-Time Screen Calibration (Optional — click any button, then hover your mouse over that spot in Raid for 3 seconds):</div>
-          <div class="flex-row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px;">
-            ${[
-              ["weapon", "Weapon Slot"], ["shield", "Shield Slot"], ["gloves", "Gloves Slot"], ["boots", "Boots Slot"],
-              ["ring", "Ring Slot"], ["banner", "Banner Slot"],
-              ["grid_tl", "Grid Top-Left Tile"], ["grid_br", "Grid Bottom-Right Tile"],
-              ["equip", "Equip Button"], ["swap_confirm", "Swap Confirm Popup"]
-            ].map(([k, lbl]) => `
-              <button class="btn btn-xs" data-gear-cal-capture="${k}" ${gearAutoEquipState.capturingAnchor ? "disabled" : ""}>
-                ${gearAutoEquipState.capturingAnchor === k ? "Hover in Raid (3s)..." : `Capture ${lbl}`}
-              </button>
-            `).join("")}
-            <button class="btn btn-xs" id="btn-gear-cal-reset" style="margin-left:auto;">Reset 16:9 Defaults</button>
-          </div>
-        </div>
-      </details>
+        `;
+      })()}
 
       <div class="flex-between" style="gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <div class="flex-row" style="gap:6px;">
@@ -4984,6 +5018,10 @@ function renderGearOptimizer(plan) {
         <div class="field">
           <label>Team Speed Aura (%)</label>
           <input type="number" id="gear-aura-spd" min="0" max="40" value="${Number(gearOptState.auraSpdPct || 0)}" placeholder="0, 19, 24..." />
+        </div>
+        <div class="field">
+          <label>Keep Current Gear (Minimal Swaps): <strong id="gear-keep-bias-val" class="mono">${gearOptState.keepEquippedBias}%</strong></label>
+          <input type="range" id="gear-keep-bias" min="0" max="100" step="5" value="${Number(gearOptState.keepEquippedBias || 0)}" title="0% = Full Rebuild (Max Stats) • 35% = Smart Minimal Swaps • 100% = Bare Minimum Swaps (still hits all hard floors!)" />
         </div>
         <div class="field" style="display:flex;flex-direction:column;justify-content:center;gap:5px;">
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;"><input type="checkbox" id="gear-project16" ${gearOptState.project16 ? "checked" : ""} /> Project +16 Main Stats</label>
@@ -6968,6 +7006,8 @@ function bindViewEvents(plan) {
     if (lvlEl) gearOptState.minLevel = Number(lvlEl.value) || 0;
     const auraEl = $("#gear-aura-spd");
     if (auraEl) gearOptState.auraSpdPct = Number(auraEl.value) || 0;
+    const keepEl = $("#gear-keep-bias");
+    if (keepEl) gearOptState.keepEquippedBias = Number(keepEl.value) || 0;
     const p16El = $("#gear-project16");
     if (p16El) gearOptState.project16 = Boolean(p16El.checked);
     const a60El = $("#gear-assume60");
@@ -7109,7 +7149,8 @@ function bindViewEvents(plan) {
         project16: gearOptState.project16,
         assume60: gearOptState.assume60,
         auraSpdPct: gearOptState.auraSpdPct,
-        enemyDef: gearOptState.enemyDef
+        enemyDef: gearOptState.enemyDef,
+        keepEquippedBias: gearOptState.keepEquippedBias
       });
       render();
       const js = gearOptState.result?.jointSummary;
@@ -7148,14 +7189,15 @@ function bindViewEvents(plan) {
         project16: gearOptState.project16,
         assume60: gearOptState.assume60,
         auraSpdPct: gearOptState.auraSpdPct,
-        enemyDef: gearOptState.enemyDef
+        enemyDef: gearOptState.enemyDef,
+        keepEquippedBias: gearOptState.keepEquippedBias
       });
       render();
       showToast(`Found top ${gearOptState.result.builds.length} builds for ${champ.name} in ${gearOptState.result.elapsedMs}ms!`);
     });
   }
 
-  // ---- Arena PvP Sub-Tab & Gear Auto-Equip Listeners ----
+  // ---- Arena PvP Sub-Tab & Live Fitting Room Checkoff Listeners ----
   document.querySelectorAll("[data-arena-sub]").forEach(btn => {
     btn.addEventListener("click", () => {
       arenaSubTab = btn.dataset.arenaSub;
@@ -7163,89 +7205,95 @@ function bindViewEvents(plan) {
     });
   });
 
-  const fgrChk = $("#gear-fgr-confirm");
-  if (fgrChk) {
-    fgrChk.addEventListener("change", () => { gearOptState.fgrConfirmed = Boolean(fgrChk.checked); });
-  }
-
-  document.querySelectorAll("[data-gear-cal-capture]").forEach(btn => {
-    btn.addEventListener("click", async () => {
-      const anchor = btn.dataset.gearCalCapture;
-      if (!anchor) return;
-      gearAutoEquipState.capturingAnchor = anchor;
-      render();
-      showToast(`Hover your mouse over "${anchor}" inside the Raid window — capturing in 3 seconds...`);
-      const r = await store.captureGearCalibration(anchor, 3);
-      gearAutoEquipState.capturingAnchor = "";
-      if (r?.calibration) gearAutoEquipState.calibration = r.calibration;
-      render();
-      showToast(r?.message || (r?.ok ? "Captured!" : "Calibration capture failed."));
-    });
-  });
-
-  const btnCalReset = $("#btn-gear-cal-reset");
-  if (btnCalReset) {
-    btnCalReset.addEventListener("click", async () => {
-      const r = await store.resetGearCalibration();
-      if (r?.calibration) gearAutoEquipState.calibration = r.calibration;
-      render();
-      showToast(r?.message || "Reset Auto-Equip calibration to 16:9 defaults.");
+  const keepSlider = $("#gear-keep-bias");
+  if (keepSlider) {
+    keepSlider.addEventListener("input", () => {
+      gearOptState.keepEquippedBias = Number(keepSlider.value) || 0;
+      const lbl = $("#gear-keep-bias-val");
+      if (lbl) lbl.textContent = `${gearOptState.keepEquippedBias}%`;
     });
   }
 
-  const startAutoEquipStatusPoll = () => {
-    if (gearAutoEquipState.pollTimer) clearInterval(gearAutoEquipState.pollTimer);
-    gearAutoEquipState.pollTimer = setInterval(async () => {
-      const stRes = await store.getGearAutoEquipStatus();
-      if (stRes?.status) {
-        gearAutoEquipState.status = stRes.status;
-        render({ background: true });
-        if (!stRes.status.running) {
-          clearInterval(gearAutoEquipState.pollTimer);
-          gearAutoEquipState.pollTimer = null;
-          triggerLiveMcpSync("direct", false);
-        }
-      }
-    }, 900);
-  };
-
-  document.querySelectorAll("[data-gear-auto-equip]").forEach(btn => {
+  document.querySelectorAll("[data-gear-checklist]").forEach(btn => {
     btn.addEventListener("click", async () => {
-      const [mode, idxStr] = String(btn.dataset.gearAutoEquip || "").split(":");
+      const [mode, idxStr] = String(btn.dataset.gearChecklist || "").split(":");
       const idx = Number(idxStr);
       const b = mode === "team" ? gearOptState.result?.teamBuilds?.[idx] : gearOptState.result?.builds?.[idx];
       if (!b || !b.champ?.champ_id) return showToast("Missing champion ID — click Sync Now first.");
-      if (!gearOptState.fgrConfirmed) return showToast("Check the Free Gear Removal confirmation box inside Calibration & Safety Rails first.");
-      const pieces = (b.orderedPieces || []).map(p => ({
-        Slot: p.slot,
-        ArtifactId: p.id,
-        SlotLabel: p.slotLabel,
-        SetName: p.setName,
-        Rank: p.rank,
-        Level: p.lvl,
-        CurrentlyEquippedOnOther: Boolean(p.hero > 0 && !p.alreadyOnChamp)
-      }));
-      const resp = await store.startGearAutoEquip({
-        HeroId: Number(b.champ.champ_id),
-        HeroName: b.champ.name,
-        FreeGearRemovalConfirmed: Boolean(gearOptState.fgrConfirmed),
-        Pieces: pieces
-      });
-      if (resp?.status) gearAutoEquipState.status = resp.status;
+      store.db.settings = store.db.settings || {};
+      store.db.settings.active_gear_checklist = {
+        heroId: Number(b.champ.champ_id),
+        heroName: b.champ.name,
+        targetArea: gearOptState.targetArea || "",
+        pinnedUtc: new Date().toISOString(),
+        pieces: (b.orderedPieces || []).map(p => ({
+          id: p.id,
+          slot: p.slot,
+          slotLabel: p.slotLabel,
+          setName: p.setName,
+          rank: p.rank,
+          lvl: p.lvl,
+          primaryLabel: p.primaryLabel,
+          locatorText: p.locatorText || p.ownerName
+        }))
+      };
+      await store.save(store.db);
+      autoSyncState.lastMtimeUtc = store.db?.meta?.last_updated_utc || autoSyncState.lastMtimeUtc;
       render();
-      showToast(resp?.message || (resp?.ok ? "Auto-Equip started!" : "Auto-Equip could not start."));
-      if (resp?.ok) startAutoEquipStatusPoll();
+      showToast(`Pinned ${b.champ.name} to Live Fitting Room Checkoff! Open Pop-Out Rail → Gear tab to verify swaps live.`);
     });
   });
 
-  const btnAutoAbort = $("#btn-gear-auto-abort");
-  if (btnAutoAbort) {
-    btnAutoAbort.addEventListener("click", async () => {
-      const r = await store.abortGearAutoEquip();
-      if (r?.status) gearAutoEquipState.status = r.status;
-      if (gearAutoEquipState.pollTimer) { clearInterval(gearAutoEquipState.pollTimer); gearAutoEquipState.pollTimer = null; }
+  const btnWatchToggle = $("#btn-gear-watch-toggle");
+  if (btnWatchToggle) {
+    btnWatchToggle.addEventListener("click", () => {
+      gearWatchState.enabled = !gearWatchState.enabled;
+      if (gearWatchState.timer) { clearInterval(gearWatchState.timer); gearWatchState.timer = null; }
+      if (gearWatchState.enabled) {
+        triggerLiveMcpSync("direct", false);
+        gearWatchState.timer = setInterval(() => {
+          if (!store.db?.settings?.active_gear_checklist) {
+            gearWatchState.enabled = false;
+            clearInterval(gearWatchState.timer);
+            gearWatchState.timer = null;
+            return;
+          }
+          triggerLiveMcpSync("direct", false);
+        }, 3000);
+        showToast("Live Read-Only Watch enabled (checks Raid every 3s as you equip in Fitting Room).");
+      } else {
+        showToast("Live Watch paused.");
+      }
       render();
-      showToast("Auto-Equip stopped immediately.");
+    });
+  }
+
+  const btnClClear = $("#btn-gear-checklist-clear");
+  if (btnClClear) {
+    btnClClear.addEventListener("click", async () => {
+      if (gearWatchState.timer) { clearInterval(gearWatchState.timer); gearWatchState.timer = null; }
+      gearWatchState.enabled = false;
+      if (store.db.settings) delete store.db.settings.active_gear_checklist;
+      await store.save(store.db);
+      autoSyncState.lastMtimeUtc = store.db?.meta?.last_updated_utc || autoSyncState.lastMtimeUtc;
+      render();
+      showToast("Cleared Live Fitting Room Checkoff.");
+    });
+  }
+
+  const btnClPopout = $("#btn-gear-checklist-popout");
+  if (btnClPopout) {
+    btnClPopout.addEventListener("click", async () => {
+      if (desktopState.desktop_app) {
+        await store.openDesktopHud();
+        return;
+      }
+      const left = Math.max(0, (window.screen?.availWidth || 1920) - 410);
+      window.open(
+        `${window.location.origin}/?hud=1`,
+        "RaidF2PPopOutRail",
+        `width=400,height=920,left=${left},top=20,menubar=no,toolbar=no,location=no,status=no`
+      );
     });
   }
 }
@@ -7432,8 +7480,6 @@ async function init() {
   desktopState = { ...desktopState, ...(await store.getDesktopState()) };
   const acctInfo = await store.getAccounts();
   if (acctInfo?.ok && Array.isArray(acctInfo.accounts)) savedAccounts = acctInfo.accounts;
-  const calInfo = await store.getGearCalibration();
-  if (calInfo?.ok) { gearAutoEquipState.supported = Boolean(calInfo.supported); gearAutoEquipState.calibration = calInfo.calibration || null; }
   historyData = await store.getHistory(historyRange);
   render();
 

@@ -858,7 +858,24 @@ assert(arenaEval.classicOpponents[1].eval.threats.some(t => /Self-Revive|UDK Tan
 assert(arenaEval.classicOpponents[1].counterSquad.length === 4, "B26-3: Must recommend 4-champ counter squad from synced roster");
 assert(arenaEval.tagOpponents.length === 1 && /WIN/i.test(arenaEval.tagOpponents[0].pairing.projectedResult), "B26-4: Tag 3v3 solver must project 2-1 WIN against 2 weak + 1 strong defense");
 
-print("ALL UNIVERSAL COLD-START & JAN 2 v1.2.26 ARENA + AUTO-EQUIP REGRESSION TESTS PASSED!");
+// =========================================================================
+// TEST 26: Build #27 (v1.2.27) — Minimal-Swap Bias & Fastest Raid Piece Locator
+// =========================================================================
+const minSwapDb = {
+  ...gearTestDb,
+  live_artifacts: [
+    ...gearTestDb.live_artifacts.filter(a => a.id !== 101).map(a => a.id === 102 ? { ...a, hero: 501 } : a), // Boot 102 already equipped on Demytha (501)
+    { id: 120, slot: 4, set: 4, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [4, 45, 0], s: [[3, 6, 1, 0]], a: null } // Slightly better by 6% DEF unequipped boot
+  ]
+};
+const fullRebuild = optimizeSingleChampion(minSwapDb, { champ: gearChamp1, goal: "survivability", constraints: { minSpd: 215 } }, { targetArea: "Hydra", minRank: 5, keepEquippedBias: 0 });
+const minSwap = optimizeSingleChampion(minSwapDb, { champ: gearChamp1, goal: "survivability", constraints: { minSpd: 215 } }, { targetArea: "Hydra", minRank: 5, keepEquippedBias: 100 });
+assert(minSwap.builds[0].swapsNeeded < fullRebuild.builds[0].swapsNeeded, `B27-1: Minimal-Swap bias must keep equipped piece instead of churning for tiny gains (got ${minSwap.builds[0].swapsNeeded} vs ${fullRebuild.builds[0].swapsNeeded})`);
+assert(minSwap.builds[0].eval.allMet === true, "B27-2: Minimal-Swap bias must still satisfy all hard floors");
+const locSample = fullRebuild.builds[0].orderedPieces.find(p => !p.alreadyOnChamp);
+assert(locSample && /Inventory:|Swap from|Filter/.test(locSample.locatorText || ""), `B27-3: Must generate Fastest Raid Locator (got ${locSample?.locatorText})`);
+
+print("ALL UNIVERSAL COLD-START & JAN 2 v1.2.27 READ-ONLY GEAR + ARENA REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);
 print(`  Live Book ROI #1: ${qaPlan.bookRoi.targets[0].name} (${qaPlan.bookRoi.targets[0].cdDisplay})`);
@@ -868,4 +885,5 @@ print(`  True Speed Check: Base 102 + 255 disp + 19% Aura = ${tsAura.trueSpeed}`
 print(`  Dragon 20 Epics : ${dragonTeam.members.map(m => `${m.name} [${m.affinity}/${m.affinityMatch?.status}]`).join(", ")}`);
 print(`  Sparring Pit Min: ${pitTimerRow.timeText} (${pitTimerRow.minsUntilCap}m)`);
 print(`  Whole-Team Gear : Joint ${jointRes.jointSummary.allMetCount}/2 floors vs Greedy ${jointRes.greedySummary.allMetCount}/2 (${jointRes.elapsedMs}ms)`);
+print(`  Minimal Swaps   : Bias 100%=${minSwap.builds[0].swapsNeeded} swaps vs Bias 0%=${fullRebuild.builds[0].swapsNeeded} swaps | Locator="${locSample.locatorText}"`);
 print(`  Arena Scanner   : Classic Easy=${arenaEval.easyClassicCount}/2 | Tag 3v3=${arenaEval.tagOpponents[0].pairing.projectedResult}`);
