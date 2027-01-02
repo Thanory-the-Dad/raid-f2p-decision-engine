@@ -11,6 +11,7 @@ import {
 } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/rulesEngine.js";
 import { CHIMERA_DIFFICULTIES, BANK_CATALOG, SACRED_FUSION_FLOOR, formatTagLabel } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/constants.js";
 import { optimizeSingleChampion, optimizeTeamJoint, getChampionGlobalBonuses } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/gearOptimizer.js";
+import { evaluateArenaAdvisor } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/arenaAdvisor.js";
 
 function assert(cond, msg) {
   if (!cond) throw new Error("FAIL: " + msg);
@@ -806,7 +807,58 @@ for (const b of jointRes.teamBuilds) {
 const singleRes = optimizeSingleChampion(gearTestDb, { champ: gearChamp2, goal: "debuffer", constraints: { minAcc: 160 } }, { targetArea: "Hydra", minRank: 5 });
 assert(singleRes.ok && singleRes.builds.length >= 1 && singleRes.builds[0].stats.acc >= 160, "B25-5: Single Champion Optimizer must meet 160 ACC with Hydra Area Bonus");
 
-print("ALL UNIVERSAL COLD-START & JAN 2 v1.2.25 GEAR OPTIMIZER REGRESSION TESTS PASSED!");
+// =========================================================================
+// TEST 25: Build #26 (v1.2.26) — Read-Only Classic & Tag Team Arena Scanner
+// =========================================================================
+const arenaTestDb = {
+  ...b24Db,
+  live_arenas: {
+    classic_league: "Gold V",
+    classic_points: 3420,
+    tag_league: "Silver II",
+    tag_points: 1180,
+    classic_opponents: [
+      {
+        name: "EasyFarmPlayer", points: 3390, status: "open", total_power: 28000,
+        teams: [{ combat_power: 28000, defenders: [{ name: "Arbiter", rarity: "Legendary", affinity: "Void", role: "Support", rank: 6, level: 60, awakening: 1, empower: 0, power: 28000, is_leader: true, speed_aura_pct: 30, speed_aura_scope: "Arena" }] }]
+      },
+      {
+        name: "StallBoss99", points: 3510, status: "open", total_power: 295000,
+        teams: [{
+          combat_power: 295000,
+          defenders: [
+            { name: "Arbiter", rarity: "Legendary", affinity: "Void", role: "Support", rank: 6, level: 60, awakening: 5, empower: 2, power: 75000, is_leader: true, speed_aura_pct: 30, speed_aura_scope: "Arena" },
+            { name: "Sun Wukong", rarity: "Legendary", affinity: "Spirit", role: "Attack", rank: 6, level: 60, awakening: 4, empower: 0, power: 72000, is_leader: false, speed_aura_pct: 28, speed_aura_scope: "Arena" },
+            { name: "Ultimate Deathknight", rarity: "Legendary", affinity: "Force", role: "Defense", rank: 6, level: 60, awakening: 5, empower: 1, power: 78000, is_leader: false, speed_aura_pct: 0, speed_aura_scope: "" },
+            { name: "Duchess Lilitu", rarity: "Legendary", affinity: "Spirit", role: "Support", rank: 6, level: 60, awakening: 3, empower: 0, power: 70000, is_leader: false, speed_aura_pct: 0, speed_aura_scope: "" }
+          ]
+        }]
+      }
+    ],
+    tag_opponents: [
+      {
+        name: "TagRival77", points: 1195, status: "open", total_power: 320000,
+        teams: [
+          { combat_power: 30000, defenders: [{ name: "Kael", rarity: "Rare", affinity: "Magic", role: "Attack", rank: 6, level: 60, awakening: 0, empower: 0, power: 30000, is_leader: true, speed_aura_pct: 0, speed_aura_scope: "" }] },
+          { combat_power: 42000, defenders: [{ name: "Warmaiden", rarity: "Rare", affinity: "Force", role: "Attack", rank: 5, level: 50, awakening: 0, empower: 0, power: 42000, is_leader: true, speed_aura_pct: 0, speed_aura_scope: "" }] },
+          { combat_power: 248000, defenders: [
+            { name: "Arbiter", rarity: "Legendary", affinity: "Void", role: "Support", rank: 6, level: 60, awakening: 5, empower: 2, power: 65000, is_leader: true, speed_aura_pct: 30, speed_aura_scope: "Arena" },
+            { name: "Armanz the Magnificent", rarity: "Legendary", affinity: "Magic", role: "Support", rank: 6, level: 60, awakening: 4, empower: 0, power: 61000, is_leader: false, speed_aura_pct: 28, speed_aura_scope: "Arena" },
+            { name: "Sun Wukong", rarity: "Legendary", affinity: "Spirit", role: "Attack", rank: 6, level: 60, awakening: 4, empower: 0, power: 62000, is_leader: false, speed_aura_pct: 0, speed_aura_scope: "" },
+            { name: "Pythion", rarity: "Legendary", affinity: "Force", role: "Support", rank: 6, level: 60, awakening: 3, empower: 0, power: 60000, is_leader: false, speed_aura_pct: 0, speed_aura_scope: "" }
+          ] }
+        ]
+      }
+    ]
+  }
+};
+const arenaEval = evaluateArenaAdvisor(arenaTestDb);
+assert(arenaEval.classicOpponents.length === 2 && arenaEval.classicOpponents[0].eval.tier.includes("FREE FARM"), "B26-1: 1-man Classic Arena defense must be flagged FREE FARM ✓");
+assert(arenaEval.classicOpponents[1].eval.threats.some(t => /Self-Revive|UDK Tank|30% SPD Aura/.test(t)), "B26-2: Must flag Wukong/UDK/Arbiter 30% SPD Aura threats on public defense");
+assert(arenaEval.classicOpponents[1].counterSquad.length === 4, "B26-3: Must recommend 4-champ counter squad from synced roster");
+assert(arenaEval.tagOpponents.length === 1 && /WIN/i.test(arenaEval.tagOpponents[0].pairing.projectedResult), "B26-4: Tag 3v3 solver must project 2-1 WIN against 2 weak + 1 strong defense");
+
+print("ALL UNIVERSAL COLD-START & JAN 2 v1.2.26 ARENA + AUTO-EQUIP REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);
 print(`  Live Book ROI #1: ${qaPlan.bookRoi.targets[0].name} (${qaPlan.bookRoi.targets[0].cdDisplay})`);
@@ -816,3 +868,4 @@ print(`  True Speed Check: Base 102 + 255 disp + 19% Aura = ${tsAura.trueSpeed}`
 print(`  Dragon 20 Epics : ${dragonTeam.members.map(m => `${m.name} [${m.affinity}/${m.affinityMatch?.status}]`).join(", ")}`);
 print(`  Sparring Pit Min: ${pitTimerRow.timeText} (${pitTimerRow.minsUntilCap}m)`);
 print(`  Whole-Team Gear : Joint ${jointRes.jointSummary.allMetCount}/2 floors vs Greedy ${jointRes.greedySummary.allMetCount}/2 (${jointRes.elapsedMs}ms)`);
+print(`  Arena Scanner   : Classic Easy=${arenaEval.easyClassicCount}/2 | Tag 3v3=${arenaEval.tagOpponents[0].pairing.projectedResult}`);

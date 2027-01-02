@@ -38,6 +38,7 @@ import {
   buildGearPresets,
   getChampionGlobalBonuses
 } from "./engine/gearOptimizer.js";
+import { evaluateArenaAdvisor } from "./engine/arenaAdvisor.js";
 
 const store = new DataStore();
 let activeTab = "dashboard";
@@ -84,10 +85,13 @@ let gearOptState = {
   assume60: true,
   auraSpdPct: 0,
   enemyDef: 2400,
+  fgrConfirmed: true,
   single: { champKey: "", goal: "damage", minSpd: "", maxSpd: "", minAcc: "", minRes: "", minCr: "100", minHp: "", minDef: "", requiredSetId: "", forbidTuneUnsafe: false },
   teamRows: [],
   result: null
 };
+let arenaSubTab = "classic"; // "classic" | "tag"
+let gearAutoEquipState = { supported: false, calibration: null, status: null, capturingAnchor: "", pollTimer: null };
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "")
@@ -4318,7 +4322,7 @@ function renderRoster(plan) {
           ${renderDeck(gf.hardDeck, "void")}
         </div>
       `;
-    } else {
+    } else if (teamComposerTab === "bonuses") {
       const lv = store.db.live_village || null;
       const ghEntries = lv?.great_hall ? Object.entries(lv.great_hall) : [];
       const abEntries = lv?.area_bonuses ? Object.entries(lv.area_bonuses) : [];
@@ -4355,17 +4359,112 @@ function renderRoster(plan) {
           </table>
         </div>
       `;
+    } else if (teamComposerTab === "arena") {
+      const ar = evaluateArenaAdvisor(store.db);
+      const affPill = (aff) => {
+        const cls = aff === "Void" ? "void" : aff === "Spirit" ? "pass" : aff === "Force" ? "fail" : "info";
+        return `<span class="badge ${cls}" style="font-size:9.5px;">${esc(aff || "?")}</span>`;
+      };
+      const renderDefRow = (d) => `
+        <span style="display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:4px;background:rgba(255,255,255,0.04);border:1px solid ${d.is_leader ? "var(--accent-gold)" : "var(--border)"};font-size:11px;">
+          ${d.is_leader ? `<span title="Leader" style="color:var(--accent-gold);">★</span>` : ""}
+          <strong>${esc(d.name)}</strong>
+          ${affPill(d.affinity)}
+          <span class="muted-text mono" style="font-size:10px;">${d.rank}★ L${d.level}${d.awakening > 0 ? ` • ${d.awakening}★Soul` : ""}${d.empower > 0 ? ` +${d.empower}` : ""}</span>
+          ${d.is_leader && d.speed_aura_pct > 0 ? `<span class="badge gold" style="font-size:9px;">${d.speed_aura_pct}% SPD</span>` : ""}
+        </span>
+      `;
+      bodyHtml = `
+        <div class="alert info" style="margin-bottom:10px;">
+          <div class="flex-between" style="gap:8px;flex-wrap:wrap;">
+            <div class="alert-title">Live Classic &amp; Tag Team Arena Matchup Scanner (100% Read-Only • Public Roster Only)</div>
+            <div class="flex-row" style="gap:6px;">
+              <button class="btn btn-xs ${arenaSubTab === "classic" ? "btn-primary" : ""}" data-arena-sub="classic">Classic Arena (${ar.classicOpponents.length}${ar.easyClassicCount > 0 ? ` • ${ar.easyClassicCount} Easy!` : ""})</button>
+              <button class="btn btn-xs ${arenaSubTab === "tag" ? "btn-primary" : ""}" data-arena-sub="tag">Tag Team 3v3 (${ar.tagOpponents.length}${ar.winnableTagCount > 0 ? ` • ${ar.winnableTagCount} Winnable` : ""})</button>
+            </div>
+          </div>
+          <div class="alert-body">
+            Reads only public Arena defense info visible on screen (names, affinities, ranks, awakenings, power &amp; public Speed Auras) to spot free farm wins, warn about PvP traps, and suggest counter-teams from your roster (your fastest synced champ: <strong>${ar.userFastestSpd} SPD</strong>). Zero combat automation.
+          </div>
+        </div>
+
+        ${arenaSubTab === "classic" ? (ar.classicOpponents.length > 0 ? `
+          <div style="display:grid;gap:9px;">
+            ${ar.classicOpponents.map(opp => `
+              <div style="padding:10px 12px;background:var(--bg-root);border:1px solid ${opp.status === "victory" ? "rgba(52,211,153,0.3)" : opp.eval.cls === "pass" ? "rgba(52,211,153,0.5)" : "var(--border)"};border-radius:var(--radius-sm);opacity:${opp.status === "victory" ? "0.62" : "1"};">
+                <div class="flex-between" style="gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+                    <strong style="font-size:13px;">#${opp.index} ${esc(opp.name)}</strong>
+                    <span class="badge muted mono" style="font-size:10px;">${opp.power > 0 ? `${Math.round(opp.power / 1000)}k Power` : "Power N/A"}</span>
+                    ${opp.status === "victory" ? `<span class="badge pass" style="font-size:10px;">DEFEATED ✓</span>` : `<span class="badge ${opp.eval.cls}" style="font-size:10px;">${esc(opp.eval.tier)}</span>`}
+                    ${(opp.eval.threats || []).map(t => `<span class="badge warn" style="font-size:9.5px;">${esc(t)}</span>`).join("")}
+                  </div>
+                </div>
+                <div class="flex-row" style="gap:5px;flex-wrap:wrap;margin-bottom:7px;">
+                  ${opp.defenders.map(renderDefRow).join("")}
+                </div>
+                ${(opp.eval.counters || []).length > 0 ? `<div class="muted-text" style="font-size:11.5px;margin-bottom:6px;"><strong>Tactics:</strong> ${esc(opp.eval.counters.join(" • "))}</div>` : ""}
+                ${opp.counterSquad.length > 0 ? `
+                  <div style="font-size:11.5px;padding-top:6px;border-top:1px solid var(--border);">
+                    <strong style="color:var(--status-pass);">Suggested Counter Squad:</strong>
+                    ${opp.counterSquad.map(m => `<span class="badge info" style="font-size:10px;margin:1px 2px;">${esc(m.name)} (${esc(m.affinity)} • ${m.speed} SPD)</span>`).join("")}
+                  </div>
+                ` : ""}
+              </div>
+            `).join("")}
+          </div>
+        ` : `<div class="muted-text">No Classic Arena opponents synced yet — open the <strong>Classic Arena</strong> opponent list in Raid and click <strong>Sync Now</strong>!</div>`) : (ar.tagOpponents.length > 0 ? `
+          <div style="display:grid;gap:12px;">
+            ${ar.tagOpponents.map(opp => `
+              <div style="padding:11px 12px;background:var(--bg-root);border:1px solid ${opp.pairing.resultClass === "pass" ? "rgba(52,211,153,0.45)" : "var(--border)"};border-radius:var(--radius-sm);opacity:${opp.status === "victory" ? "0.62" : "1"};">
+                <div class="flex-between" style="gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+                    <strong style="font-size:13.5px;">#${opp.index} ${esc(opp.name)}</strong>
+                    <span class="badge muted mono" style="font-size:10px;">${opp.totalPower > 0 ? `${Math.round(opp.totalPower / 1000)}k Total` : ""}</span>
+                    ${opp.status === "victory" ? `<span class="badge pass" style="font-size:10px;">DEFEATED ✓</span>` : `<span class="badge ${opp.pairing.resultClass}" style="font-size:10px;">${esc(opp.pairing.projectedResult)}</span>`}
+                  </div>
+                </div>
+                <div style="display:grid;gap:6px;">
+                  ${opp.teams.map((tm, ti) => {
+                    const matchRow = opp.pairing.pairings.find(p => p.defIdx === ti);
+                    return `
+                      <div style="padding:7px 9px;background:rgba(255,255,255,0.025);border:1px solid var(--border);border-radius:5px;">
+                        <div class="flex-between" style="gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+                          <span style="font-size:11.5px;"><strong>Defense ${ti + 1}</strong> <span class="muted-text mono">(${tm.combat_power > 0 ? `${Math.round(tm.combat_power / 1000)}k` : "—"})</span></span>
+                          ${matchRow ? `<span class="badge ${matchRow.winPct >= 55 ? "pass" : "warn"}" style="font-size:9.5px;">Assign ${esc(matchRow.sq.label.split("(")[0].trim())} (~${matchRow.winPct}% est)</span>` : ""}
+                        </div>
+                        <div class="flex-row" style="gap:4px;flex-wrap:wrap;margin-bottom:4px;">
+                          ${tm.defenders.map(renderDefRow).join("")}
+                        </div>
+                        ${matchRow?.sq?.members?.length ? `
+                          <div class="muted-text" style="font-size:11px;">
+                            <strong style="color:var(--status-pass);">Your Squad:</strong> ${esc(matchRow.sq.members.map(m => `${m.name} (${m.affinity})`).join(", "))}
+                          </div>
+                        ` : ""}
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        ` : `<div class="muted-text">No Tag Team Arena (3v3) opponents synced yet — open the <strong>Tag Team Arena</strong> opponent list in Raid and click <strong>Sync Now</strong>!</div>`)}
+      `;
     }
+
+    const arenaPreview = evaluateArenaAdvisor(store.db);
+    const arenaEasyTot = arenaPreview.easyClassicCount + arenaPreview.winnableTagCount;
 
     return `
       <div class="card section-gap">
         <div class="card-header">
           <div>
             <h2 class="card-title">Best Activity Teams &amp; Universal Planning Suite</h2>
-            <p class="card-subtitle">Current Focus: <strong>${esc(tc.activeGate?.title || "")}</strong> — Top 3 Teams, Grim Forest Decks, UNM, Hydra, Chimera, What-If, Book ROI &amp; Area Bonuses</p>
+            <p class="card-subtitle">Current Focus: <strong>${esc(tc.activeGate?.title || "")}</strong> — Top 3 Teams, Arena PvP Scanner, Grim Forest Decks, UNM, Hydra, Chimera, What-If, Book ROI &amp; Area Bonuses</p>
           </div>
           <div class="flex-row" style="gap:5px;flex-wrap:wrap;">
             <button class="btn btn-sm ${teamComposerTab === "top3" ? "btn-primary" : ""}" data-team-tab="top3">Top 3 Teams</button>
+            <button class="btn btn-sm ${teamComposerTab === "arena" ? "btn-primary" : ""}" data-team-tab="arena">Arena PvP${arenaEasyTot > 0 ? ` (${arenaEasyTot} ✓)` : ""}</button>
             <button class="btn btn-sm ${teamComposerTab === "grimforest" ? "btn-primary" : ""}" data-team-tab="grimforest">Grim Forest Decks</button>
             <button class="btn btn-sm ${teamComposerTab === "sparringpit" ? "btn-primary" : ""}" data-team-tab="sparringpit">Sparring Pit${plan.sparringPitAdvisor?.attentionSlots ? ` (${plan.sparringPitAdvisor.attentionSlots}!)` : ""}</button>
             <button class="btn btn-sm ${teamComposerTab === "unm" ? "btn-primary" : ""}" data-team-tab="unm">UNM &amp; Tune Calc</button>
@@ -4696,7 +4795,14 @@ function renderGearOptimizer(plan) {
                   </span>
                   ${(b.stats.activeSets || []).map(s => `<span class="badge info" style="font-size:10px;">${esc(s)}</span>`).join("")}
                 </div>
-                <span class="badge ${b.swapsNeeded === 0 ? "pass" : "gold"}" style="font-size:10px;">${b.swapsNeeded} Piece Swap${b.swapsNeeded === 1 ? "" : "s"} Needed</span>
+                <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+                  <span class="badge ${b.swapsNeeded === 0 ? "pass" : "gold"}" style="font-size:10px;">${b.swapsNeeded} Piece Swap${b.swapsNeeded === 1 ? "" : "s"} Needed</span>
+                  ${b.champ.champ_id && b.swapsNeeded > 0 ? `
+                    <button class="btn btn-xs btn-primary" data-gear-auto-equip="team:${idx}" ${gearAutoEquipState.status?.running ? "disabled" : ""} title="Open ${esc(b.champ.name)}'s Artifacts screen in Raid first, then click to auto-equip hands-off (ESC = instant stop)">
+                      ⚡ Auto-Equip in Raid
+                    </button>
+                  ` : ""}
+                </div>
               </div>
               ${renderStatStrip(b)}
               <details style="margin-top:8px;" ${idx === 0 ? "open" : ""}>
@@ -4728,7 +4834,14 @@ function renderGearOptimizer(plan) {
                   </span>
                   ${(b.stats.activeSets || []).map(s => `<span class="badge info" style="font-size:10px;">${esc(s)}</span>`).join("")}
                 </div>
-                <span class="badge ${b.swapsNeeded === 0 ? "pass" : "gold"}" style="font-size:10px;">${b.swapsNeeded} Swap${b.swapsNeeded === 1 ? "" : "s"} Needed</span>
+                <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+                  <span class="badge ${b.swapsNeeded === 0 ? "pass" : "gold"}" style="font-size:10px;">${b.swapsNeeded} Swap${b.swapsNeeded === 1 ? "" : "s"} Needed</span>
+                  ${b.champ.champ_id && b.swapsNeeded > 0 ? `
+                    <button class="btn btn-xs btn-primary" data-gear-auto-equip="single:${idx}" ${gearAutoEquipState.status?.running ? "disabled" : ""} title="Open ${esc(b.champ.name)}'s Artifacts screen in Raid first, then click to auto-equip hands-off (ESC = instant stop)">
+                      ⚡ Auto-Equip in Raid
+                    </button>
+                  ` : ""}
+                </div>
               </div>
               ${renderStatStrip(b)}
               <details style="margin-top:8px;" ${idx === 0 ? "open" : ""}>
@@ -4778,6 +4891,54 @@ function renderGearOptimizer(plan) {
           <div class="alert-body">Your account has not synced the full artifact inventory yet. Launch Raid and click <strong>Sync Now</strong> in the top bar — this automatically loads all 1,000+ artifacts, accessories, glyphs, ascensions, base HP/ATK/DEF, and Faction Guardians into the local solver.</div>
         </div>
       ` : ""}
+
+      ${gearAutoEquipState.status && gearAutoEquipState.status.phase && gearAutoEquipState.status.phase !== "idle" ? `
+        <div class="alert ${gearAutoEquipState.status.running ? "warn" : gearAutoEquipState.status.phase === "completed" ? "pass" : "fail"}" style="margin-bottom:12px;">
+          <div class="flex-between" style="gap:8px;flex-wrap:wrap;">
+            <div class="alert-title">
+              Auto-Equip (${esc(gearAutoEquipState.status.heroName || "Champion")}): ${gearAutoEquipState.status.completedSlots}/${gearAutoEquipState.status.totalSlots} Verified — ${esc(gearAutoEquipState.status.message)}
+            </div>
+            ${gearAutoEquipState.status.running ? `<button class="btn btn-sm" id="btn-gear-auto-abort" style="background:var(--status-fail);color:#fff;border-color:var(--status-fail);">🛑 STOP AUTO-EQUIP (ESC)</button>` : ""}
+          </div>
+          ${(gearAutoEquipState.status.log || []).length > 0 ? `
+            <div class="mono muted-text" style="font-size:11px;margin-top:6px;max-height:110px;overflow-y:auto;line-height:1.45;">
+              ${gearAutoEquipState.status.log.slice(-8).map(l => `<div>${esc(l)}</div>`).join("")}
+            </div>
+          ` : ""}
+        </div>
+      ` : ""}
+
+      <details class="clean-drawer" style="margin-bottom:12px;">
+        <summary>
+          <span>Hands-Off Gear Auto-Equip Calibration &amp; Safety Rails (Gear-Only • Zero Combat Automation)</span>
+          <span class="badge ${gearAutoEquipState.calibration?.calibratedByUser ? "pass" : "info"}">
+            ${gearAutoEquipState.calibration?.calibratedByUser ? "Custom Calibrated ✓" : "Standard 16:9 Defaults"}
+          </span>
+        </summary>
+        <div style="margin-top:8px;font-size:12px;">
+          <div class="muted-text" style="margin-bottom:8px;">
+            <strong>How it works safely:</strong> Zero DLL injection, zero memory writes, and strictly gear-only (zero auto-battle). Open the target champion's <strong>Artifacts</strong> screen in Raid (with <em>Hide Equipped</em> unchecked &amp; sorted by <em>Rank/Level</em>), click <strong>⚡ Auto-Equip in Raid</strong> on any build below, and take your hands off the mouse. <strong>Press ESC or move your mouse anytime to abort immediately.</strong>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;margin-bottom:10px;cursor:pointer;font-weight:600;">
+            <input type="checkbox" id="gear-fgr-confirm" ${gearOptState.fgrConfirmed ? "checked" : ""} />
+            Confirm Free Gear Removal (0 Silver swap cost) before Auto-Equip runs
+          </label>
+          <div style="font-size:11.5px;font-weight:700;margin-bottom:6px;">1-Time Screen Calibration (Optional — click any button, then hover your mouse over that spot in Raid for 3 seconds):</div>
+          <div class="flex-row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+            ${[
+              ["weapon", "Weapon Slot"], ["shield", "Shield Slot"], ["gloves", "Gloves Slot"], ["boots", "Boots Slot"],
+              ["ring", "Ring Slot"], ["banner", "Banner Slot"],
+              ["grid_tl", "Grid Top-Left Tile"], ["grid_br", "Grid Bottom-Right Tile"],
+              ["equip", "Equip Button"], ["swap_confirm", "Swap Confirm Popup"]
+            ].map(([k, lbl]) => `
+              <button class="btn btn-xs" data-gear-cal-capture="${k}" ${gearAutoEquipState.capturingAnchor ? "disabled" : ""}>
+                ${gearAutoEquipState.capturingAnchor === k ? "Hover in Raid (3s)..." : `Capture ${lbl}`}
+              </button>
+            `).join("")}
+            <button class="btn btn-xs" id="btn-gear-cal-reset" style="margin-left:auto;">Reset 16:9 Defaults</button>
+          </div>
+        </div>
+      </details>
 
       <div class="flex-between" style="gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <div class="flex-row" style="gap:6px;">
@@ -6993,6 +7154,100 @@ function bindViewEvents(plan) {
       showToast(`Found top ${gearOptState.result.builds.length} builds for ${champ.name} in ${gearOptState.result.elapsedMs}ms!`);
     });
   }
+
+  // ---- Arena PvP Sub-Tab & Gear Auto-Equip Listeners ----
+  document.querySelectorAll("[data-arena-sub]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      arenaSubTab = btn.dataset.arenaSub;
+      render();
+    });
+  });
+
+  const fgrChk = $("#gear-fgr-confirm");
+  if (fgrChk) {
+    fgrChk.addEventListener("change", () => { gearOptState.fgrConfirmed = Boolean(fgrChk.checked); });
+  }
+
+  document.querySelectorAll("[data-gear-cal-capture]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const anchor = btn.dataset.gearCalCapture;
+      if (!anchor) return;
+      gearAutoEquipState.capturingAnchor = anchor;
+      render();
+      showToast(`Hover your mouse over "${anchor}" inside the Raid window — capturing in 3 seconds...`);
+      const r = await store.captureGearCalibration(anchor, 3);
+      gearAutoEquipState.capturingAnchor = "";
+      if (r?.calibration) gearAutoEquipState.calibration = r.calibration;
+      render();
+      showToast(r?.message || (r?.ok ? "Captured!" : "Calibration capture failed."));
+    });
+  });
+
+  const btnCalReset = $("#btn-gear-cal-reset");
+  if (btnCalReset) {
+    btnCalReset.addEventListener("click", async () => {
+      const r = await store.resetGearCalibration();
+      if (r?.calibration) gearAutoEquipState.calibration = r.calibration;
+      render();
+      showToast(r?.message || "Reset Auto-Equip calibration to 16:9 defaults.");
+    });
+  }
+
+  const startAutoEquipStatusPoll = () => {
+    if (gearAutoEquipState.pollTimer) clearInterval(gearAutoEquipState.pollTimer);
+    gearAutoEquipState.pollTimer = setInterval(async () => {
+      const stRes = await store.getGearAutoEquipStatus();
+      if (stRes?.status) {
+        gearAutoEquipState.status = stRes.status;
+        render({ background: true });
+        if (!stRes.status.running) {
+          clearInterval(gearAutoEquipState.pollTimer);
+          gearAutoEquipState.pollTimer = null;
+          triggerLiveMcpSync("direct", false);
+        }
+      }
+    }, 900);
+  };
+
+  document.querySelectorAll("[data-gear-auto-equip]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const [mode, idxStr] = String(btn.dataset.gearAutoEquip || "").split(":");
+      const idx = Number(idxStr);
+      const b = mode === "team" ? gearOptState.result?.teamBuilds?.[idx] : gearOptState.result?.builds?.[idx];
+      if (!b || !b.champ?.champ_id) return showToast("Missing champion ID — click Sync Now first.");
+      if (!gearOptState.fgrConfirmed) return showToast("Check the Free Gear Removal confirmation box inside Calibration & Safety Rails first.");
+      const pieces = (b.orderedPieces || []).map(p => ({
+        Slot: p.slot,
+        ArtifactId: p.id,
+        SlotLabel: p.slotLabel,
+        SetName: p.setName,
+        Rank: p.rank,
+        Level: p.lvl,
+        CurrentlyEquippedOnOther: Boolean(p.hero > 0 && !p.alreadyOnChamp)
+      }));
+      const resp = await store.startGearAutoEquip({
+        HeroId: Number(b.champ.champ_id),
+        HeroName: b.champ.name,
+        FreeGearRemovalConfirmed: Boolean(gearOptState.fgrConfirmed),
+        Pieces: pieces
+      });
+      if (resp?.status) gearAutoEquipState.status = resp.status;
+      render();
+      showToast(resp?.message || (resp?.ok ? "Auto-Equip started!" : "Auto-Equip could not start."));
+      if (resp?.ok) startAutoEquipStatusPoll();
+    });
+  });
+
+  const btnAutoAbort = $("#btn-gear-auto-abort");
+  if (btnAutoAbort) {
+    btnAutoAbort.addEventListener("click", async () => {
+      const r = await store.abortGearAutoEquip();
+      if (r?.status) gearAutoEquipState.status = r.status;
+      if (gearAutoEquipState.pollTimer) { clearInterval(gearAutoEquipState.pollTimer); gearAutoEquipState.pollTimer = null; }
+      render();
+      showToast("Auto-Equip stopped immediately.");
+    });
+  }
 }
 
 async function ingestImportedContent(fileName, ext, text) {
@@ -7177,6 +7432,8 @@ async function init() {
   desktopState = { ...desktopState, ...(await store.getDesktopState()) };
   const acctInfo = await store.getAccounts();
   if (acctInfo?.ok && Array.isArray(acctInfo.accounts)) savedAccounts = acctInfo.accounts;
+  const calInfo = await store.getGearCalibration();
+  if (calInfo?.ok) { gearAutoEquipState.supported = Boolean(calInfo.supported); gearAutoEquipState.calibration = calInfo.calibration || null; }
   historyData = await store.getHistory(historyRange);
   render();
 

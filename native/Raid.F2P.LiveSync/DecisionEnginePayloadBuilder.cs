@@ -487,6 +487,34 @@ public static class DecisionEnginePayloadBuilder
             }).ToList(),
         } : null;
 
+        object ProjectArenaOpponent(LiveArenaOpponent o) => new
+        {
+            name = o.Name,
+            points = o.Points,
+            status = o.Status == 1 ? "victory" : o.Status == 2 ? "defeat" : "open",
+            total_power = o.TotalPower,
+            teams = o.Teams.Select(t => new
+            {
+                combat_power = t.CombatPower,
+                defenders = t.Defenders.Select(d => new
+                {
+                    name = d.Name,
+                    rarity = RarityName(d.Rarity),
+                    affinity = ElemName(d.Element),
+                    role = RoleName(d.Role),
+                    rank = d.Grade,
+                    level = d.Level,
+                    ascension = d.Ascension,
+                    awakening = d.Awakening,
+                    empower = d.Empower,
+                    power = d.Power,
+                    is_leader = d.IsLeader,
+                    speed_aura_pct = d.SpeedAuraPct,
+                    speed_aura_scope = d.SpeedAuraScope,
+                }).ToList(),
+            }).ToList(),
+        };
+
         object? liveArenas = s.Arenas != null ? new
         {
             synced_utc = s.SnapshotUtc.ToString("o"),
@@ -501,6 +529,8 @@ public static class DecisionEnginePayloadBuilder
             live_points = s.Arenas.LivePoints,
             live_wins = s.Arenas.LiveWins,
             live_losses = s.Arenas.LiveLosses,
+            classic_opponents = s.Arenas.ClassicOpponents.Select(ProjectArenaOpponent).ToList(),
+            tag_opponents = s.Arenas.TagOpponents.Select(ProjectArenaOpponent).ToList(),
         } : null;
 
         object? liveRelics = s.Relics.Count > 0 ? new

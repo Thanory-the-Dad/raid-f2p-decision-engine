@@ -260,4 +260,54 @@ export class DataStore {
     }));
     return { ok: true, storage: "local_fallback", range, count: fallbackRows.length, total_rows: fallbackRows.length, summary: {}, rows: fallbackRows };
   }
+
+  async getGearCalibration() {
+    if (this.mode !== "local_server") return { ok: false, supported: false };
+    try {
+      const res = await fetch("/api/gear/calibration", { cache: "no-store" });
+      if (res.ok) return res.json();
+    } catch {}
+    return { ok: false, supported: false };
+  }
+
+  async captureGearCalibration(anchor, delaySeconds = 3) {
+    if (this.mode !== "local_server") return { ok: false, message: "Windows Desktop app required." };
+    const res = await fetch("/api/gear/calibrate/capture", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ anchor, delay_seconds: delaySeconds })
+    });
+    return res.json();
+  }
+
+  async resetGearCalibration() {
+    if (this.mode !== "local_server") return { ok: false };
+    const res = await fetch("/api/gear/calibrate/reset", { method: "POST" });
+    return res.json();
+  }
+
+  async startGearAutoEquip(payload) {
+    if (this.mode !== "local_server") return { ok: false, message: "Windows Desktop app required." };
+    const res = await fetch("/api/gear/auto-equip", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    return res.json();
+  }
+
+  async getGearAutoEquipStatus() {
+    if (this.mode !== "local_server") return { ok: false, supported: false };
+    try {
+      const res = await fetch("/api/gear/auto-equip/status", { cache: "no-store" });
+      if (res.ok) return res.json();
+    } catch {}
+    return { ok: false, supported: false };
+  }
+
+  async abortGearAutoEquip() {
+    if (this.mode !== "local_server") return { ok: false };
+    const res = await fetch("/api/gear/auto-equip/abort", { method: "POST" });
+    return res.json();
+  }
 }

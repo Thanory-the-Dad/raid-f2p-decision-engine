@@ -19,6 +19,27 @@ public sealed class RaidMetadataOffsets
     public ulong AcademyGuardiansSlot_FirstHero { get; init; }
     public ulong AcademyGuardiansSlot_SecondHero { get; init; }
     public ulong AcademyGuardiansSlot_Consumed { get; init; }
+    public ulong UserArenaData_Opponents { get; init; }
+    public ulong ArenaOpponent_Name { get; init; }
+    public ulong ArenaOpponent_Status { get; init; }
+    public ulong ArenaOpponent_ArenaPoints { get; init; }
+    public ulong ArenaOpponent_TeamSetup { get; init; }
+    public ulong ArenaOpponent_MultiTeamSetup { get; init; }
+    public ulong ArenaOpponent_MultiStatus { get; init; }
+    public ulong ArenaOpponent_TotalPower { get; init; }
+    public ulong TeamSetup_CombatPower { get; init; }
+    public ulong TeamSetup_HeroSlotSetups { get; init; }
+    public ulong TeamSetup_LeaderSlotIndex { get; init; }
+    public ulong HeroSlotSetup_HeroTypeId { get; init; }
+    public ulong HeroSlotSetup_Slot { get; init; }
+    public ulong HeroSlotSetup_Grade { get; init; }
+    public ulong HeroSlotSetup_Level { get; init; }
+    public ulong HeroSlotSetup_DoubleAscendGrade { get; init; }
+    public ulong HeroSlotSetup_EmpowerLevel { get; init; }
+    public ulong HeroSlotSetup_Power { get; init; }
+    public ulong LeaderSkill_StatKindId { get; init; }
+    public ulong LeaderSkill_Amount { get; init; }
+    public ulong LeaderSkill_Area { get; init; }
     public ulong AppModel_UserWrapper { get; init; }
     public ulong AppModel_StaticDataManager { get; init; }
     public ulong StaticDataManager_StaticData { get; init; }
@@ -441,6 +462,27 @@ public sealed class RaidMetadataOffsets
             AcademyGuardiansSlot_FirstHero = TryFieldOffset("SharedModel.Meta.Academy.User.AcademyGuardiansSlot", "FirstHero"),
             AcademyGuardiansSlot_SecondHero = TryFieldOffset("SharedModel.Meta.Academy.User.AcademyGuardiansSlot", "SecondHero"),
             AcademyGuardiansSlot_Consumed = TryFieldOffset("SharedModel.Meta.Academy.User.AcademyGuardiansSlot", "Consumed"),
+            UserArenaData_Opponents = TryFieldOffset("SharedModel.Meta.Battle.Arena.UserArenaData", "Opponents"),
+            ArenaOpponent_Name = TryFieldOffset("SharedModel.Meta.Battle.Arena.ArenaOpponent", "Name"),
+            ArenaOpponent_Status = TryFieldOffset("SharedModel.Meta.Battle.Arena.ArenaOpponent", "Status"),
+            ArenaOpponent_ArenaPoints = TryFieldOffset("SharedModel.Meta.Battle.Arena.ArenaOpponent", "ArenaPoints"),
+            ArenaOpponent_TeamSetup = TryFieldOffset("SharedModel.Meta.Battle.Arena.ArenaOpponent", "TeamSetup"),
+            ArenaOpponent_MultiTeamSetup = TryFieldOffset("SharedModel.Meta.Battle.Arena.ArenaOpponent", "MultiTeamSetup"),
+            ArenaOpponent_MultiStatus = TryFieldOffset("SharedModel.Meta.Battle.Arena.ArenaOpponent", "MultiStatus"),
+            ArenaOpponent_TotalPower = TryFieldOffset("SharedModel.Meta.Battle.Arena.ArenaOpponent", "TotalPower"),
+            TeamSetup_CombatPower = TryFieldOffset("SharedModel.Battle.Core.Setup.TeamSetup", "CombatPower"),
+            TeamSetup_HeroSlotSetups = TryFieldOffset("SharedModel.Battle.Core.Setup.TeamSetup", "HeroSlotSetups"),
+            TeamSetup_LeaderSlotIndex = TryFieldOffset("SharedModel.Battle.Core.Setup.TeamSetup", "LeaderSlotIndex"),
+            HeroSlotSetup_HeroTypeId = TryFieldOffset("SharedModel.Battle.Core.Setup.HeroSlotSetup", "HeroTypeId"),
+            HeroSlotSetup_Slot = TryFieldOffset("SharedModel.Battle.Core.Setup.HeroSlotSetup", "Slot"),
+            HeroSlotSetup_Grade = TryFieldOffset("SharedModel.Battle.Core.Setup.HeroSlotSetup", "Grade"),
+            HeroSlotSetup_Level = TryFieldOffset("SharedModel.Battle.Core.Setup.HeroSlotSetup", "Level"),
+            HeroSlotSetup_DoubleAscendGrade = TryFieldOffset("SharedModel.Battle.Core.Setup.HeroSlotSetup", "DoubleAscendGrade"),
+            HeroSlotSetup_EmpowerLevel = TryFieldOffset("SharedModel.Battle.Core.Setup.HeroSlotSetup", "EmpowerLevel"),
+            HeroSlotSetup_Power = TryFieldOffset("SharedModel.Battle.Core.Setup.HeroSlotSetup", "Power"),
+            LeaderSkill_StatKindId = TryFieldOffset("SharedModel.Meta.Skills.LeaderSkill", "StatKindId"),
+            LeaderSkill_Amount = TryFieldOffset("SharedModel.Meta.Skills.LeaderSkill", "Amount"),
+            LeaderSkill_Area = TryFieldOffset("SharedModel.Meta.Skills.LeaderSkill", "Area"),
             AppModel_UserWrapper = FieldOffset("Client.Model.AppModel", "_userWrapper"),
             AppModel_StaticDataManager = TryFieldOffset("Client.Model.AppModel", "StaticDataManager"),
             StaticDataManager_StaticData = TryFieldOffset("Client.Model.Gameplay.StaticData.ClientStaticDataManager", "StaticData"),
@@ -952,6 +994,39 @@ public sealed class LiveSoulMerchantOffer
     public bool OnWishlist { get; set; }
 }
 
+public sealed class LiveArenaDefender
+{
+    public string Name { get; set; } = "";
+    public int HeroTypeId { get; set; }
+    public int Rarity { get; set; }
+    public int Element { get; set; }
+    public int Role { get; set; }
+    public int Grade { get; set; }
+    public int Level { get; set; }
+    public int Ascension { get; set; }
+    public int Awakening { get; set; }
+    public int Empower { get; set; }
+    public int Power { get; set; }
+    public bool IsLeader { get; set; }
+    public int SpeedAuraPct { get; set; }
+    public string SpeedAuraScope { get; set; } = "";
+}
+
+public sealed class LiveArenaDefenseTeam
+{
+    public int CombatPower { get; set; }
+    public List<LiveArenaDefender> Defenders { get; set; } = new();
+}
+
+public sealed class LiveArenaOpponent
+{
+    public string Name { get; set; } = "";
+    public long Points { get; set; }
+    public int Status { get; set; } // 0=Open/Available, 1=Victory, 2=Defeat
+    public int TotalPower { get; set; }
+    public List<LiveArenaDefenseTeam> Teams { get; set; } = new();
+}
+
 public sealed class LiveArenaOverview
 {
     public string ClassicLeague { get; set; } = "";
@@ -965,6 +1040,8 @@ public sealed class LiveArenaOverview
     public long LivePoints { get; set; }
     public int LiveWins { get; set; }
     public int LiveLosses { get; set; }
+    public List<LiveArenaOpponent> ClassicOpponents { get; set; } = new();
+    public List<LiveArenaOpponent> TagOpponents { get; set; } = new();
 }
 
 public sealed class LiveRelicEntry
@@ -3509,6 +3586,141 @@ public static class RaidLiveExtractor
                 : pts >= 2100 ? "Silver IV" : pts >= 1800 ? "Silver III" : pts >= 1500 ? "Silver II" : pts >= 1200 ? "Silver I"
                 : pts >= 900 ? "Bronze IV" : pts >= 600 ? "Bronze III" : pts >= 300 ? "Bronze II" : "Bronze I";
 
+            LiveArenaDefenseTeam ReadDefenseTeam(ulong tsPtr)
+            {
+                var dt = new LiveArenaDefenseTeam();
+                if (tsPtr < 0x10000) return dt;
+                dt.CombatPower = off.TeamSetup_CombatPower > 0 ? mem.ReadInt32(tsPtr + off.TeamSetup_CombatPower) : 0;
+                int leaderSlot = off.TeamSetup_LeaderSlotIndex > 0 ? mem.ReadInt32(tsPtr + off.TeamSetup_LeaderSlotIndex) : 0;
+                if (off.TeamSetup_HeroSlotSetups == 0) return dt;
+
+                int idx = 0;
+                foreach (ulong slotPtr in mem.ReadListPointers(mem.ReadUInt64(tsPtr + off.TeamSetup_HeroSlotSetups), 6))
+                {
+                    int htId = off.HeroSlotSetup_HeroTypeId > 0 ? mem.ReadInt32(slotPtr + off.HeroSlotSetup_HeroTypeId) : 0;
+                    if (htId <= 0) { idx++; continue; }
+                    int slotNum = off.HeroSlotSetup_Slot > 0 ? mem.ReadInt32(slotPtr + off.HeroSlotSetup_Slot) : idx;
+                    int grade = off.HeroSlotSetup_Grade > 0 ? mem.ReadInt32(slotPtr + off.HeroSlotSetup_Grade) : 0;
+                    int level = off.HeroSlotSetup_Level > 0 ? mem.ReadInt32(slotPtr + off.HeroSlotSetup_Level) : 0;
+                    int empower = off.HeroSlotSetup_EmpowerLevel > 0 ? mem.ReadInt32(slotPtr + off.HeroSlotSetup_EmpowerLevel) : 0;
+                    int awake = 0;
+                    if (off.HeroSlotSetup_DoubleAscendGrade > 0 && mem.ReadBool(slotPtr + off.HeroSlotSetup_DoubleAscendGrade))
+                    {
+                        int aw = mem.ReadInt32(slotPtr + off.HeroSlotSetup_DoubleAscendGrade + 4);
+                        if (aw is >= 0 and <= 6) awake = aw;
+                    }
+                    int pwr = 0;
+                    if (off.HeroSlotSetup_Power > 0 && mem.ReadBool(slotPtr + off.HeroSlotSetup_Power))
+                    {
+                        double pw = mem.ReadDouble(slotPtr + off.HeroSlotSetup_Power + 8);
+                        if (pw > 0 && pw < 10_000_000) pwr = (int)Math.Round(pw);
+                    }
+
+                    string dName = $"Champ#{htId}";
+                    int dRar = 0, dEl = 0, dRole = 0, spdAuraPct = 0;
+                    string spdAuraScope = "";
+                    ulong htPtr = 0;
+                    if (!staticHeroTypes.TryGetValue(htId, out htPtr))
+                        staticHeroTypes.TryGetValue((htId / 10) * 10, out htPtr);
+                    if (htPtr >= 0x10000)
+                    {
+                        ulong ltp = mem.ReadUInt64(htPtr + off.HeroType_Name);
+                        if (ltp >= 0x10000)
+                        {
+                            string nm = mem.ReadManagedString(mem.ReadUInt64(ltp + off.SharedLTextKey_DefaultValue));
+                            if (!string.IsNullOrWhiteSpace(nm)) dName = nm;
+                        }
+                        dRar = mem.ReadInt32(htPtr + off.HeroType_Rarity);
+                        var forms = off.HeroType_Forms > 0 ? mem.ReadArrayPointers(mem.ReadUInt64(htPtr + off.HeroType_Forms), 4) : new List<ulong>();
+                        if (forms.Count > 0)
+                        {
+                            if (off.HeroForm_Element > 0) dEl = mem.ReadInt32(forms[0] + off.HeroForm_Element);
+                            if (off.HeroForm_Role > 0) dRole = mem.ReadInt32(forms[0] + off.HeroForm_Role);
+                        }
+                        // Read public Speed Leader Aura % (StatKindId == 4 Speed; Area null = All, 3 = Arena, 6 = 3v3)
+                        if (off.HeroType_LeaderSkills > 0 && off.LeaderSkill_StatKindId > 0 && off.LeaderSkill_Amount > 0)
+                        {
+                            foreach (ulong lsPtr in mem.ReadListPointers(mem.ReadUInt64(htPtr + off.HeroType_LeaderSkills), 4))
+                            {
+                                int stId = mem.ReadInt32(lsPtr + off.LeaderSkill_StatKindId);
+                                if (stId != 4) continue;
+                                double rawAmt = mem.ReadInt64(lsPtr + off.LeaderSkill_Amount) / 4294967296.0;
+                                int pct = (int)Math.Round(rawAmt <= 2.0 ? rawAmt * 100.0 : rawAmt);
+                                bool hasArea = off.LeaderSkill_Area > 0 && mem.ReadBool(lsPtr + off.LeaderSkill_Area);
+                                int areaVal = hasArea ? mem.ReadInt32(lsPtr + off.LeaderSkill_Area + 4) : 0;
+                                // Apply only All-Battles (no area), Arena (3), or Arena3X3 (6)
+                                if (!hasArea || areaVal == 3 || areaVal == 6)
+                                {
+                                    spdAuraPct = pct;
+                                    spdAuraScope = !hasArea ? "All" : areaVal == 3 ? "Arena" : "Tag Arena";
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    bool isLdr = (idx == 0 && leaderSlot <= 0) || (slotNum == leaderSlot);
+                    dt.Defenders.Add(new LiveArenaDefender
+                    {
+                        Name = dName,
+                        HeroTypeId = htId,
+                        Rarity = dRar,
+                        Element = dEl,
+                        Role = dRole,
+                        Grade = grade,
+                        Level = level,
+                        Ascension = Math.Abs(htId % 10),
+                        Awakening = awake,
+                        Empower = empower,
+                        Power = pwr,
+                        IsLeader = isLdr,
+                        SpeedAuraPct = spdAuraPct,
+                        SpeedAuraScope = spdAuraScope
+                    });
+                    idx++;
+                }
+                if (dt.CombatPower <= 0 && dt.Defenders.Count > 0)
+                    dt.CombatPower = dt.Defenders.Sum(d => d.Power);
+                return dt;
+            }
+
+            List<LiveArenaOpponent> ReadArenaOpponents(ulong arenaDataPtr, bool isMultiTeam)
+            {
+                var list = new List<LiveArenaOpponent>();
+                if (arenaDataPtr < 0x10000 || off.UserArenaData_Opponents == 0) return list;
+                foreach (ulong oppPtr in mem.ReadListPointers(mem.ReadUInt64(arenaDataPtr + off.UserArenaData_Opponents), 16))
+                {
+                    string oName = off.ArenaOpponent_Name > 0 ? mem.ReadManagedString(mem.ReadUInt64(oppPtr + off.ArenaOpponent_Name)) : "";
+                    int status = off.ArenaOpponent_Status > 0 ? mem.ReadInt32(oppPtr + off.ArenaOpponent_Status) : 0;
+                    long pts = off.ArenaOpponent_ArenaPoints > 0 ? mem.ReadInt64(oppPtr + off.ArenaOpponent_ArenaPoints) : 0;
+                    int totPwr = off.ArenaOpponent_TotalPower > 0 ? mem.ReadInt32(oppPtr + off.ArenaOpponent_TotalPower) : 0;
+                    var opp = new LiveArenaOpponent
+                    {
+                        Name = string.IsNullOrWhiteSpace(oName) ? "Opponent" : oName,
+                        Points = pts,
+                        Status = status,
+                        TotalPower = totPwr
+                    };
+                    if (isMultiTeam && off.ArenaOpponent_MultiTeamSetup > 0)
+                    {
+                        foreach (ulong tsPtr in mem.ReadListPointers(mem.ReadUInt64(oppPtr + off.ArenaOpponent_MultiTeamSetup), 4))
+                        {
+                            var team = ReadDefenseTeam(tsPtr);
+                            if (team.Defenders.Count > 0) opp.Teams.Add(team);
+                        }
+                    }
+                    if (opp.Teams.Count == 0 && off.ArenaOpponent_TeamSetup > 0)
+                    {
+                        var team = ReadDefenseTeam(mem.ReadUInt64(oppPtr + off.ArenaOpponent_TeamSetup));
+                        if (team.Defenders.Count > 0) opp.Teams.Add(team);
+                    }
+                    if (opp.TotalPower <= 0 && opp.Teams.Count > 0)
+                        opp.TotalPower = opp.Teams.Sum(t => t.CombatPower);
+                    if (opp.Teams.Count > 0) list.Add(opp);
+                }
+                return list;
+            }
+
             var arenas = new LiveArenaOverview();
             if (off.UserWrapper_Arena > 0)
             {
@@ -3525,6 +3737,7 @@ public static class RaidLiveExtractor
                         if (off.UserArenaData_LossesThisWeek > 0) arenas.ClassicLosses = mem.ReadInt32(aData + off.UserArenaData_LossesThisWeek);
                         if (off.UserArenaData_AvailableWeeklyRewards > 0)
                             arenas.ClassicUnclaimedChest = mem.ReadListPointers(mem.ReadUInt64(aData + off.UserArenaData_AvailableWeeklyRewards), 8).Count > 0;
+                        arenas.ClassicOpponents = ReadArenaOpponents(aData, isMultiTeam: false);
                     }
                 }
             }
@@ -3536,6 +3749,7 @@ public static class RaidLiveExtractor
                 {
                     if (off.UserArena3x3Data_LeagueId > 0) arenas.TagLeague = LeagueName(mem.ReadInt32(tData + off.UserArena3x3Data_LeagueId));
                     if (off.UserArenaData_ArenaPoints > 0) arenas.TagPoints = mem.ReadInt64(tData + off.UserArenaData_ArenaPoints);
+                    arenas.TagOpponents = ReadArenaOpponents(tData, isMultiTeam: true);
                 }
             }
             if (off.UserWrapper_LiveArena > 0 && off.LiveArenaWrapper_LiveArenaData > 0)
