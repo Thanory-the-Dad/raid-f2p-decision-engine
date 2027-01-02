@@ -295,7 +295,7 @@ export function detectScalingStat(champ) {
 }
 
 // Resolve champion base stats (supports live current OR projected 6* Lvl 60!)
-export function getChampionBaseStats(champ, { assume60 = true } = {}) {
+export function getChampionBaseStats(champ, { assume60 = false } = {}) {
   const bs = champ?.base_stats || {};
   const use60 = Boolean(assume60) && Number(bs.hp60 || 0) > 0;
   const hp = Number(use60 ? bs.hp60 : bs.hp) || 16500;
@@ -544,7 +544,7 @@ function selectSlotCandidates(poolForSlot, spec, scalingStat, limit = 16) {
 export function generateChampionCandidates(db, allArtifacts, spec, opts = {}) {
   const champ = spec.champ;
   const targetArea = opts.targetArea || "";
-  const assume60 = opts.assume60 !== false;
+  const assume60 = Boolean(opts.assume60);
   const base = getChampionBaseStats(champ, { assume60 });
   const globals = getChampionGlobalBonuses(db, champ, targetArea, {
     loreOfSteel: spec.loreOfSteel,

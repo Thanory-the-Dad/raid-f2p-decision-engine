@@ -81,8 +81,8 @@ let gearOptState = {
   poolMode: "all", // "all" | "unequipped" | "unlocked"
   minRank: 5,
   minLevel: 0,
-  project16: true,
-  assume60: true,
+  project16: false,
+  assume60: false,
   auraSpdPct: 0,
   enemyDef: 2400,
   keepEquippedBias: 35,
