@@ -73,7 +73,7 @@ let detectedSources = null;
 let folderFiles = [];
 let savedAccounts = [];
 let showAllTabs = false;
-let desktopState = { desktop_app: false, main_topmost: false, hud_topmost: false, hud_open: false, start_with_windows: false, current_version: "", current_build: 0 };
+let desktopState = { desktop_app: false, main_topmost: false, hud_topmost: false, hud_docked_to_raid: false, hud_open: false, start_with_windows: false, current_version: "", current_build: 0 };
 let updateState = { checked: false, checking: false, installing: false, dismissed: false, update_available: false, current_version: "", current_build: 0, latest_version: "", latest_build: 0, download_url: "", release_url: "", error: "" };
 let gearOptState = {
   mode: "team", // "team" | "single"
@@ -92,6 +92,7 @@ let gearOptState = {
 };
 let arenaSubTab = "classic"; // "classic" | "tag"
 let gearWatchState = { enabled: false, timer: null };
+let smartEquipState = { status: null, pollTimer: null };
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "")
@@ -672,6 +673,17 @@ function renderSidekickHud(plan) {
             <button class="btn btn-xs" id="btn-gear-checklist-clear" title="Clear checklist">×</button>
           </div>
         </div>
+        ${remaining.length > 0 && desktopState.desktop_app ? `
+          <div class="flex-row" style="gap:5px;margin-bottom:6px;">
+            <button class="btn btn-xs btn-primary" data-smart-equip="checklist:0" ${smartEquipState.status?.running ? "disabled" : ""} style="flex:1;" title="Open ${esc(cl.heroName)}'s Artifacts screen in Raid first, then click for hands-off Smart Filter Equip (ESC = Instant Stop)">⚡ Smart Equip in Raid</button>
+            ${smartEquipState.status?.running ? `<button class="btn btn-xs" id="btn-smart-equip-abort" style="background:var(--status-fail);color:#fff;">🛑 STOP</button>` : ""}
+          </div>
+        ` : ""}
+        ${smartEquipState.status && smartEquipState.status.phase && smartEquipState.status.phase !== "idle" ? `
+          <div class="muted-text mono" style="font-size:10px;margin-bottom:5px;color:${smartEquipState.status.running ? "var(--accent-gold)" : smartEquipState.status.phase === "completed" ? "var(--status-pass)" : "var(--status-fail)"};">
+            ${esc(smartEquipState.status.message)}
+          </div>
+        ` : ""}
         <div class="progress-track" style="margin-bottom:7px;">
           <div class="progress-fill ${verCnt === items.length ? "pass" : "gold"}" style="width:${items.length ? Math.round((verCnt / items.length) * 100) : 0}%"></div>
         </div>
@@ -756,6 +768,7 @@ function renderSidekickHud(plan) {
         <strong class="mono" id="hud-utc-clock" style="font-size:12px;color:var(--accent-gold);">${plan.utc.nowUtcIso.slice(11, 19)} UTC</strong>
       </div>
       <div class="flex-row" style="gap:4px;">
+        ${desktopState.desktop_app ? `<button class="btn btn-xs ${desktopState.hud_docked_to_raid ? "btn-primary" : ""}" id="btn-hud-dock-raid" title="Auto-size &amp; snap Raid cleanly beside the Pop-Out Rail (resizing Rail resizes Raid too!)">${desktopState.hud_docked_to_raid ? "Docked ✓" : "Dock w/ Raid"}</button>` : ""}
         ${desktopState.desktop_app ? `<button class="btn btn-xs ${desktopState.hud_topmost ? "btn-primary" : ""}" id="btn-hud-pin-top" title="Toggle Always on Top for the Pop-Out Rail window">${desktopState.hud_topmost ? "Pinned ✓" : "Pin"}</button>` : ""}
         <button class="btn btn-xs" id="btn-hud-mcp-quick" ${mcpStatus.syncing ? "disabled" : ""} title="Trigger full live Raid sync">${mcpStatus.syncing ? "Syncing..." : "Sync"}</button>
         <button class="btn btn-xs" id="btn-hud-weekend" title="Toggle 20m Weekend / 90m Standard">${plan.availMinutes <= 25 ? "90m" : "20m"}</button>
@@ -4853,8 +4866,11 @@ function renderGearOptimizer(plan) {
                 <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
                   <span class="badge ${b.swapsNeeded === 0 ? "pass" : "gold"}" style="font-size:10px;">${b.swapsNeeded} Piece Swap${b.swapsNeeded === 1 ? "" : "s"} Needed</span>
                   ${b.champ.champ_id && b.swapsNeeded > 0 ? `
-                    <button class="btn btn-xs btn-primary" data-gear-checklist="team:${idx}" title="Pin this build to the Live Fitting Room & Pop-Out Rail checkoff (100% read-only auto-verification)">
-                      ✓ Pin to Live Checkoff
+                    <button class="btn btn-xs btn-primary" data-smart-equip="team:${idx}" ${smartEquipState.status?.running ? "disabled" : ""} title="Open ${esc(b.champ.name)}'s Artifacts screen in Raid (Fullscreen or Docked), then click — uses Raid's Filter panel + Hide Set Filters + live memory verification (ESC = Instant Stop)">
+                      ⚡ Smart Equip in Raid
+                    </button>
+                    <button class="btn btn-xs" data-gear-checklist="team:${idx}" title="Pin this build to the Pop-Out Rail Gear tab">
+                      ✓ Pin to Rail
                     </button>
                   ` : ""}
                 </div>
@@ -4892,8 +4908,11 @@ function renderGearOptimizer(plan) {
                 <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
                   <span class="badge ${b.swapsNeeded === 0 ? "pass" : "gold"}" style="font-size:10px;">${b.swapsNeeded} Swap${b.swapsNeeded === 1 ? "" : "s"} Needed</span>
                   ${b.champ.champ_id && b.swapsNeeded > 0 ? `
-                    <button class="btn btn-xs btn-primary" data-gear-checklist="single:${idx}" title="Pin this build to the Live Fitting Room & Pop-Out Rail checkoff (100% read-only auto-verification)">
-                      ✓ Pin to Live Checkoff
+                    <button class="btn btn-xs btn-primary" data-smart-equip="single:${idx}" ${smartEquipState.status?.running ? "disabled" : ""} title="Open ${esc(b.champ.name)}'s Artifacts screen in Raid (Fullscreen or Docked), then click — uses Raid's Filter panel + Hide Set Filters + live memory verification (ESC = Instant Stop)">
+                      ⚡ Smart Equip in Raid
+                    </button>
+                    <button class="btn btn-xs" data-gear-checklist="single:${idx}" title="Pin this build to the Pop-Out Rail Gear tab">
+                      ✓ Pin to Rail
                     </button>
                   ` : ""}
                 </div>
@@ -4944,6 +4963,22 @@ function renderGearOptimizer(plan) {
         <div class="alert warn" style="margin-bottom:12px;">
           <div class="alert-title">Sync Live Raid Once to Load Your Full Artifact &amp; Accessory Catalog</div>
           <div class="alert-body">Your account has not synced the full artifact inventory yet. Launch Raid and click <strong>Sync Now</strong> in the top bar — this automatically loads all 1,000+ artifacts, accessories, glyphs, ascensions, base HP/ATK/DEF, and Faction Guardians into the local solver.</div>
+        </div>
+      ` : ""}
+
+      ${smartEquipState.status && smartEquipState.status.phase && smartEquipState.status.phase !== "idle" ? `
+        <div class="alert ${smartEquipState.status.running ? "warn" : smartEquipState.status.phase === "completed" ? "pass" : "fail"}" style="margin-bottom:12px;">
+          <div class="flex-between" style="gap:8px;flex-wrap:wrap;">
+            <div class="alert-title">
+              Smart Filter Equip (${esc(smartEquipState.status.heroName || "Champion")}): ${smartEquipState.status.completedSlots}/${smartEquipState.status.totalSlots} Verified — ${esc(smartEquipState.status.message)}
+            </div>
+            ${smartEquipState.status.running ? `<button class="btn btn-sm" id="btn-smart-equip-abort" style="background:var(--status-fail);color:#fff;border-color:var(--status-fail);">🛑 STOP (ESC)</button>` : ""}
+          </div>
+          ${(smartEquipState.status.log || []).length > 0 ? `
+            <div class="mono muted-text" style="font-size:11px;margin-top:6px;max-height:115px;overflow-y:auto;line-height:1.45;">
+              ${smartEquipState.status.log.slice(-8).map(l => `<div>${esc(l)}</div>`).join("")}
+            </div>
+          ` : ""}
         </div>
       ` : ""}
 
@@ -5726,6 +5761,17 @@ function bindViewEvents(plan) {
       else desktopState.hud_topmost = next;
       render();
       showToast(next ? "Pop-Out Rail pinned Always on Top" : "Pop-Out Rail Always on Top turned off");
+    });
+  }
+  const btnHudDockRaid = $("#btn-hud-dock-raid");
+  if (btnHudDockRaid) {
+    btnHudDockRaid.addEventListener("click", async () => {
+      const next = !desktopState.hud_docked_to_raid;
+      const res = await store.setDesktopDockRaid(next);
+      if (res?.state) desktopState = res.state;
+      else desktopState.hud_docked_to_raid = next;
+      render();
+      showToast(res?.message || (next ? "Docked cleanly beside Raid!" : "Undocked from Raid."));
     });
   }
   const chkDeskMainTop = $("#chk-desk-main-top");
@@ -7232,7 +7278,11 @@ function bindViewEvents(plan) {
           slotLabel: p.slotLabel,
           setName: p.setName,
           rank: p.rank,
+          rar: p.rar,
           lvl: p.lvl,
+          primaryStat: Number(p.rawPrimary?.[0] || 0),
+          primaryIsPct: Boolean(p.rawPrimary?.[2]),
+          equippedOnOther: Boolean(p.hero > 0 && !p.alreadyOnChamp),
           primaryLabel: p.primaryLabel,
           locatorText: p.locatorText || p.ownerName
         }))
@@ -7294,6 +7344,82 @@ function bindViewEvents(plan) {
         "RaidF2PPopOutRail",
         `width=400,height=920,left=${left},top=20,menubar=no,toolbar=no,location=no,status=no`
       );
+    });
+  }
+
+  const startSmartEquipPoll = () => {
+    if (smartEquipState.pollTimer) clearInterval(smartEquipState.pollTimer);
+    smartEquipState.pollTimer = setInterval(async () => {
+      const r = await store.getSmartGearEquipStatus();
+      if (r?.status) {
+        smartEquipState.status = r.status;
+        render({ background: true });
+        if (!r.status.running) {
+          clearInterval(smartEquipState.pollTimer);
+          smartEquipState.pollTimer = null;
+          triggerLiveMcpSync("direct", false);
+        }
+      }
+    }, 850);
+  };
+
+  document.querySelectorAll("[data-smart-equip]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const [mode, idxStr] = String(btn.dataset.smartEquip || "").split(":");
+      const idx = Number(idxStr);
+      let heroId = 0, heroName = "", pieces = [];
+      if (mode === "checklist") {
+        const cl = store.db.settings?.active_gear_checklist;
+        if (!cl) return showToast("No pinned build checklist.");
+        heroId = Number(cl.heroId || 0);
+        heroName = cl.heroName || "";
+        pieces = (cl.pieces || []).map(p => ({
+          Slot: p.slot,
+          ArtifactId: p.id,
+          SlotLabel: p.slotLabel,
+          SetName: p.setName,
+          Rank: Number(p.rank || 5),
+          Rarity: Number(p.rar || 4),
+          Level: Number(p.lvl || 0),
+          PrimaryStat: Number(p.primaryStat || 0),
+          PrimaryIsPct: Boolean(p.primaryIsPct),
+          EquippedOnOther: Boolean(p.equippedOnOther)
+        }));
+      } else {
+        const b = mode === "team" ? gearOptState.result?.teamBuilds?.[idx] : gearOptState.result?.builds?.[idx];
+        if (!b || !b.champ?.champ_id) return showToast("Missing champion ID — click Sync Now first.");
+        heroId = Number(b.champ.champ_id);
+        heroName = b.champ.name;
+        pieces = (b.orderedPieces || []).map(p => ({
+          Slot: p.slot,
+          ArtifactId: p.id,
+          SlotLabel: p.slotLabel,
+          SetName: p.setName,
+          Rank: Number(p.rank || 5),
+          Rarity: Number(p.rar || 4),
+          Level: Number(p.lvl || 0),
+          PrimaryStat: Number(p.rawPrimary?.[0] || 0),
+          PrimaryIsPct: Boolean(p.rawPrimary?.[2]),
+          EquippedOnOther: Boolean(p.hero > 0 && !p.alreadyOnChamp)
+        }));
+      }
+      if (!heroId || pieces.length === 0) return showToast("Nothing to equip.");
+      const res = await store.startSmartGearEquip({ HeroId: heroId, HeroName: heroName, Pieces: pieces });
+      if (res?.status) smartEquipState.status = res.status;
+      render();
+      showToast(res?.message || (res?.ok ? "Smart Filter Equip started!" : "Could not start Smart Equip."));
+      if (res?.ok) startSmartEquipPoll();
+    });
+  });
+
+  const btnSmartAbort = $("#btn-smart-equip-abort");
+  if (btnSmartAbort) {
+    btnSmartAbort.addEventListener("click", async () => {
+      const r = await store.abortSmartGearEquip();
+      if (r?.status) smartEquipState.status = r.status;
+      if (smartEquipState.pollTimer) { clearInterval(smartEquipState.pollTimer); smartEquipState.pollTimer = null; }
+      render();
+      showToast("Smart Gear Equip stopped immediately.");
     });
   }
 }

@@ -25,6 +25,7 @@ internal sealed class DesktopPrefs
     public int HudHeight { get; set; } = 880;
     public int? HudX { get; set; }
     public int? HudY { get; set; }
+    public bool HudDockedToRaid { get; set; } = false;
     public bool TrayHintShown { get; set; } = false;
 }
 
@@ -38,6 +39,16 @@ internal static class DesktopShell
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    private const int SW_RESTORE = 9;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_NOACTIVATE = 0x0010;
+
     private static string _baseUrl = "http://127.0.0.1:8765/";
     private static string _dataDir = "";
     private static string _prefsPath = "";
@@ -48,6 +59,7 @@ internal static class DesktopShell
     private static DesktopBrowserForm? _hudForm;
     private static ToolStripMenuItem? _miMainTopMost;
     private static ToolStripMenuItem? _miHudTopMost;
+    private static ToolStripMenuItem? _miHudDockRaid;
     private static ToolStripMenuItem? _miStartWithWin;
     private static Func<Task<(bool ok, string msg)>>? _syncTrigger;
     private static Action? _onQuit;
@@ -64,6 +76,7 @@ internal static class DesktopShell
             desktop_app = true,
             main_topmost = _prefs.MainTopMost,
             hud_topmost = _prefs.HudTopMost,
+            hud_docked_to_raid = _prefs.HudDockedToRaid,
             hud_open = _hudForm != null && !_hudForm.IsDisposed && _hudForm.Visible,
             start_with_windows = IsStartWithWindowsEnabled(),
             current_version = ver,
@@ -141,6 +154,13 @@ internal static class DesktopShell
         };
         _miHudTopMost.Click += (_, _) => SetTopMost("hud", !_prefs.HudTopMost);
 
+        _miHudDockRaid = new ToolStripMenuItem("Pop-Out Rail: Dock Beside Raid")
+        {
+            Checked = _prefs.HudDockedToRaid,
+            CheckOnClick = false,
+        };
+        _miHudDockRaid.Click += (_, _) => SetDockWithRaid(!_prefs.HudDockedToRaid);
+
         _miStartWithWin = new ToolStripMenuItem("Start with Windows")
         {
             Checked = IsStartWithWindowsEnabled(),
@@ -181,6 +201,7 @@ internal static class DesktopShell
             new ToolStripSeparator(),
             _miMainTopMost,
             _miHudTopMost,
+            _miHudDockRaid,
             _miStartWithWin,
             new ToolStripSeparator(),
             miBrowser,
@@ -265,7 +286,12 @@ internal static class DesktopShell
             }
         };
 
-        form.ResizeEnd += (_, _) => SaveWindowBounds(form, isHud);
+        form.ResizeEnd += (_, _) =>
+        {
+            SaveWindowBounds(form, isHud);
+            if (isHud && _prefs.HudDockedToRaid)
+                SnapRaidAndHudSideBySide();
+        };
         return form;
     }
 
@@ -318,6 +344,58 @@ internal static class DesktopShell
             }
             SavePrefs();
         });
+    }
+
+    public static (bool Ok, string Message) SetDockWithRaid(bool enabled)
+    {
+        bool ok = true;
+        string msg = enabled ? "Docked Pop-Out Rail cleanly beside Raid!" : "Undocked Pop-Out Rail from Raid.";
+        InvokeOnUi(() =>
+        {
+            _prefs.HudDockedToRaid = enabled;
+            if (_miHudDockRaid != null) _miHudDockRaid.Checked = enabled;
+            SavePrefs();
+            if (enabled)
+            {
+                if (_hudForm == null || _hudForm.IsDisposed) _hudForm = CreateBrowserForm(isHud: true);
+                if (!_hudForm.Visible) _hudForm.Show();
+                (ok, msg) = SnapRaidAndHudSideBySide();
+            }
+        });
+        return (ok, msg);
+    }
+
+    private static (bool Ok, string Message) SnapRaidAndHudSideBySide()
+    {
+        try
+        {
+            var raidProc = Process.GetProcessesByName("Raid").FirstOrDefault();
+            if (raidProc == null || raidProc.MainWindowHandle == IntPtr.Zero)
+                return (false, "Raid window not found — launch Raid first, then click Dock w/ Raid.");
+
+            IntPtr raidHwnd = raidProc.MainWindowHandle;
+            var screen = Screen.FromHandle(raidHwnd);
+            var wa = screen.WorkingArea;
+            int railW = Math.Clamp(_hudForm != null && !_hudForm.IsDisposed ? _hudForm.Width : _prefs.HudWidth, 350, Math.Min(560, wa.Width / 3));
+            int raidW = Math.Max(800, wa.Width - railW);
+
+            // Un-maximize Raid if fullscreen/maximized so SetWindowPos places it cleanly on the left
+            ShowWindow(raidHwnd, SW_RESTORE);
+            // Small invisible Windows 10/11 drop-shadow compensation (-7px left/right border) keeps zero gap
+            SetWindowPos(raidHwnd, IntPtr.Zero, wa.Left - 7, wa.Top, raidW + 14, wa.Height + 7, SWP_NOZORDER | SWP_NOACTIVATE);
+
+            if (_hudForm != null && !_hudForm.IsDisposed)
+            {
+                _hudForm.WindowState = FormWindowState.Normal;
+                _hudForm.Bounds = new Rectangle(wa.Left + raidW, wa.Top, railW, wa.Height);
+                SaveWindowBounds(_hudForm, isHud: true);
+            }
+            return (true, $"Snapped Raid ({raidW}×{wa.Height}) + Pop-Out Rail ({railW}×{wa.Height}) flush side-by-side!");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Could not dock beside Raid: {ex.Message}");
+        }
     }
 
     public static void UpdateSyncTooltip(string summary)

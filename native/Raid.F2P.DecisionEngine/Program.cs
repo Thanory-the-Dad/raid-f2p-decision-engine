@@ -33,6 +33,7 @@ internal static class Program
     private static string LastSyncNote = "Waiting for Raid.exe...";
     private static DateTime? LastMirrorUtc;
     private static string LastMirrorNote = "Not configured";
+    private static SmartGearEquipper? SmartEquipper;
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
 
     private const string GitHubRepo = "Thanory-the-Dad/raid-f2p-decision-engine";
@@ -340,6 +341,7 @@ internal static class Program
             : "default";
         if (string.IsNullOrWhiteSpace(ActiveAccountId)) ActiveAccountId = "default";
         SelectAccountPaths(ActiveAccountId);
+        SmartEquipper = new SmartGearEquipper(ReadQuickLiveSnapshot);
 
         if (!File.Exists(DbPath) && EmbeddedAssets.TryGetValue("data/seed_db.json", out var seedBytes))
             File.WriteAllBytes(DbPath, seedBytes);
@@ -541,6 +543,20 @@ internal static class Program
             GameInitError = ex.Message;
             return false;
         }
+    }
+
+    private static LiveRaidSnapshot? ReadQuickLiveSnapshot()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return null;
+        if (!EnsureGameMetadataLoaded(null, null)) return null;
+        var proc = Process.GetProcessesByName("Raid").FirstOrDefault();
+        if (proc == null) return null;
+        try
+        {
+            using var mem = new ExternalMemoryReader(proc);
+            return RaidLiveExtractor.ReadSnapshot(mem, PeLayout!, MetaOffsets!);
+        }
+        catch { return null; }
     }
 
     private static async Task<(bool Ok, string Message)> RunDirectLiveSyncOnceAsync(string? gasmOverride = null, string? metaOverride = null)
@@ -801,6 +817,17 @@ internal static class Program
                     return;
                 }
 
+                if (path == "/api/gear/smart-equip/status")
+                {
+                    await WriteJsonAsync(resp, 200, new
+                    {
+                        ok = true,
+                        supported = RuntimeInformation.IsOSPlatform(OSPlatform.Windows),
+                        status = SmartEquipper?.GetStatus()
+                    });
+                    return;
+                }
+
                 if (path == "/api/sync/detect")
                 {
                     await WriteJsonAsync(resp, 200, new
@@ -1011,6 +1038,42 @@ internal static class Program
                     if (DesktopShell.IsActive) DesktopShell.ShowHudWindow();
 #endif
                     await WriteJsonAsync(resp, 200, new { ok = true });
+                    return;
+                }
+
+                if (path == "/api/desktop/dock-raid")
+                {
+                    var reqObj = string.IsNullOrWhiteSpace(body) ? new JObject() : JObject.Parse(body);
+                    bool enabled = reqObj.Value<bool?>("enabled") ?? true;
+#if WINDOWS_DESKTOP
+                    if (DesktopShell.IsActive)
+                    {
+                        var (dOk, dMsg) = DesktopShell.SetDockWithRaid(enabled);
+                        await WriteJsonAsync(resp, 200, new { ok = dOk, message = dMsg, state = DesktopShell.GetState() });
+                        return;
+                    }
+#endif
+                    await WriteJsonAsync(resp, 200, new { ok = false, message = "Docking beside Raid requires the Windows Desktop app." });
+                    return;
+                }
+
+                if (path == "/api/gear/smart-equip")
+                {
+                    var eqReq = JsonConvert.DeserializeObject<SmartGearEquipper.SmartEquipRequest>(body);
+                    if (SmartEquipper == null || eqReq == null)
+                    {
+                        await WriteJsonAsync(resp, 400, new { ok = false, error = "Invalid Smart Equip request." });
+                        return;
+                    }
+                    var (eOk, eMsg) = SmartEquipper.StartSmartEquip(eqReq);
+                    await WriteJsonAsync(resp, 200, new { ok = eOk, message = eMsg, status = SmartEquipper.GetStatus() });
+                    return;
+                }
+
+                if (path == "/api/gear/smart-equip/abort")
+                {
+                    SmartEquipper?.RequestAbort("Stopped from Decision Engine UI.");
+                    await WriteJsonAsync(resp, 200, new { ok = true, status = SmartEquipper?.GetStatus() });
                     return;
                 }
 

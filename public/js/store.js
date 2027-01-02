@@ -260,4 +260,42 @@ export class DataStore {
     }));
     return { ok: true, storage: "local_fallback", range, count: fallbackRows.length, total_rows: fallbackRows.length, summary: {}, rows: fallbackRows };
   }
+
+  async setDesktopDockRaid(enabled = true) {
+    if (this.mode !== "local_server") return { ok: false, message: "Desktop app required" };
+    try {
+      const res = await fetch("/api/desktop/dock-raid", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled })
+      });
+      if (res.ok) return res.json();
+    } catch {}
+    return { ok: false, message: "Dock request failed" };
+  }
+
+  async startSmartGearEquip(payload) {
+    if (this.mode !== "local_server") return { ok: false, message: "Windows Desktop app required." };
+    const res = await fetch("/api/gear/smart-equip", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    return res.json();
+  }
+
+  async getSmartGearEquipStatus() {
+    if (this.mode !== "local_server") return { ok: false, supported: false };
+    try {
+      const res = await fetch("/api/gear/smart-equip/status", { cache: "no-store" });
+      if (res.ok) return res.json();
+    } catch {}
+    return { ok: false, supported: false };
+  }
+
+  async abortSmartGearEquip() {
+    if (this.mode !== "local_server") return { ok: false };
+    const res = await fetch("/api/gear/smart-equip/abort", { method: "POST" });
+    return res.json();
+  }
 }
