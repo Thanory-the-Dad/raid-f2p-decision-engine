@@ -29,6 +29,15 @@ import {
   parseEventsInput,
   eventsToYaml
 } from "./engine/importers.js";
+import {
+  AREA_OPTIONS,
+  SET_CATALOG,
+  STAT_ID_LABELS,
+  optimizeSingleChampion,
+  optimizeTeamJoint,
+  buildGearPresets,
+  getChampionGlobalBonuses
+} from "./engine/gearOptimizer.js";
 
 const store = new DataStore();
 let activeTab = "dashboard";
@@ -65,6 +74,20 @@ let savedAccounts = [];
 let showAllTabs = false;
 let desktopState = { desktop_app: false, main_topmost: false, hud_topmost: false, hud_open: false, start_with_windows: false, current_version: "", current_build: 0 };
 let updateState = { checked: false, checking: false, installing: false, dismissed: false, update_available: false, current_version: "", current_build: 0, latest_version: "", latest_build: 0, download_url: "", release_url: "", error: "" };
+let gearOptState = {
+  mode: "team", // "team" | "single"
+  targetArea: "Hydra",
+  poolMode: "all", // "all" | "unequipped" | "unlocked"
+  minRank: 5,
+  minLevel: 0,
+  project16: true,
+  assume60: true,
+  auraSpdPct: 0,
+  enemyDef: 2400,
+  single: { champKey: "", goal: "damage", minSpd: "", maxSpd: "", minAcc: "", minRes: "", minCr: "100", minHp: "", minDef: "", requiredSetId: "", forbidTuneUnsafe: false },
+  teamRows: [],
+  result: null
+};
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "")
@@ -410,6 +433,7 @@ function render(opts = {}) {
   else if (activeTab === "blockers") root.innerHTML = updateBannerHtml + renderBlockers(plan);
   else if (activeTab === "schedule") root.innerHTML = updateBannerHtml + renderSchedule(plan);
   else if (activeTab === "roster") root.innerHTML = updateBannerHtml + renderRoster(plan);
+  else if (activeTab === "gear") root.innerHTML = updateBannerHtml + renderGearOptimizer(plan);
   else if (activeTab === "playbook") root.innerHTML = updateBannerHtml + renderPlaybook(plan);
   else if (activeTab === "sync") root.innerHTML = updateBannerHtml + renderSyncHub(plan);
 
@@ -4489,6 +4513,424 @@ function renderRoster(plan) {
 }
 
 // =========================================================================
+// VIEW 5B: LOCAL GEAR OPTIMIZER (CHAMPION & JOINT WHOLE-TEAM SOLVER)
+// =========================================================================
+function getAllGearPoolChamps() {
+  const map = new Map();
+  for (const c of [...(store.db.roster_champions || []), ...(store.db.build_candidates || [])]) {
+    if (!c?.name) continue;
+    const key = c.champ_id ? `id:${c.champ_id}` : c.name.trim().toLowerCase();
+    const prev = map.get(key);
+    const score = Number(c.rank || 0) * 1000 + Number(c.level || 0) * 10 + Number(c.equipped_gear_count || 0);
+    const pScore = prev ? (Number(prev.rank || 0) * 1000 + Number(prev.level || 0) * 10 + Number(prev.equipped_gear_count || 0)) : -1;
+    if (!prev || score > pScore) map.set(key, { ...c, _optKey: key });
+  }
+  return [...map.values()].sort((a, b) =>
+    Number(b.rank || 0) - Number(a.rank || 0)
+    || Number(b.level || 0) - Number(a.level || 0)
+    || String(a.name).localeCompare(String(b.name))
+  );
+}
+
+function renderGearOptimizer(plan) {
+  const allChamps = getAllGearPoolChamps();
+  const champByKey = new Map(allChamps.map(c => [c._optKey, c]));
+  const liveArts = Array.isArray(store.db.live_artifacts) ? store.db.live_artifacts : [];
+  const vil = store.db.live_village || {};
+  const gh = vil.great_hall || {};
+  const areaBonuses = vil.area_bonuses || {};
+  const fg = store.db.live_faction_guardians || {};
+  const presets = buildGearPresets(store.db, plan);
+
+  // Auto-seed initial team rows & single champ pick on first visit
+  if (gearOptState.teamRows.length === 0 && allChamps.length > 0) {
+    const defPreset = presets[0];
+    if (defPreset && defPreset.members.length >= 2) {
+      gearOptState.targetArea = defPreset.targetArea || "Hydra";
+      gearOptState.enemyDef = defPreset.enemyDef || 2400;
+      gearOptState.teamRows = defPreset.members.map(m => ({
+        champKey: m.champ.champ_id ? `id:${m.champ.champ_id}` : m.champ.name.trim().toLowerCase(),
+        goal: m.goal || "balanced",
+        minSpd: m.constraints?.minSpd ? String(m.constraints.minSpd) : "",
+        maxSpd: m.constraints?.maxSpd ? String(m.constraints.maxSpd) : "",
+        minAcc: m.constraints?.minAcc ? String(m.constraints.minAcc) : "",
+        minRes: m.constraints?.minRes ? String(m.constraints.minRes) : "",
+        minCr: m.constraints?.minCr ? String(m.constraints.minCr) : "",
+        weight: String(m.weight || 1.0),
+        forbidTuneUnsafe: Boolean(m.constraints?.forbidTuneUnsafe)
+      }));
+    } else {
+      gearOptState.teamRows = allChamps.slice(0, Math.min(5, allChamps.length)).map(c => ({
+        champKey: c._optKey,
+        goal: String(c.role || "").toLowerCase() === "attack" ? "damage" : "balanced",
+        minSpd: "180", maxSpd: "", minAcc: "", minRes: "", minCr: String(c.role || "").toLowerCase() === "attack" ? "100" : "",
+        weight: "1.0", forbidTuneUnsafe: false
+      }));
+    }
+  }
+  if (!gearOptState.single.champKey && allChamps.length > 0) {
+    gearOptState.single.champKey = allChamps[0]._optKey;
+  }
+
+  const selAreaBonus = gearOptState.targetArea ? (areaBonuses[gearOptState.targetArea] || {}) : {};
+  const areaBonusPills = Object.entries(selAreaBonus)
+    .filter(([, lv]) => Number(lv) > 0)
+    .map(([st, lv]) => {
+      const n = Number(lv);
+      const txt = st === "SPD" ? `+${n * 2} SPD`
+        : (st === "ACC" || st === "RES") ? `+${n * 8} ${st}`
+        : st === "CDMG" ? `+${n * 3}% C.DMG`
+        : `+${n * 2}% ${st}`;
+      return `<span class="badge pass" style="font-size:10px;">${esc(txt)} (Lv${n})</span>`;
+    }).join("");
+
+  const fgCount = Object.values(fg).reduce((acc, rMap) => acc + Object.values(rMap || {}).reduce((s, v) => s + Number(v || 0), 0), 0);
+  const champOptionsHtml = (selectedKey) => allChamps.map(c => `
+    <option value="${esc(c._optKey)}" ${c._optKey === selectedKey ? "selected" : ""}>${esc(c.name)} (${esc(c.rarity)} ${c.rank}★ L${c.level} • ${esc(c.affinity)})</option>
+  `).join("");
+
+  const fmtSubstats = (subs) => (subs || []).map(sb => {
+    const lbl = STAT_ID_LABELS[sb[0]] || "?";
+    const tot = Math.round((Number(sb[1] || 0) + Number(sb[3] || 0)) * 10) / 10;
+    const gTxt = Number(sb[3] || 0) > 0 ? ` (+${Math.round(sb[3] * 10) / 10}g)` : "";
+    return `${lbl} ${tot}${sb[2] ? "%" : ""}${gTxt}`;
+  }).join(" • ");
+
+  const renderEquipTable = (b) => `
+    <div class="table-wrap" style="margin-top:8px;">
+      <table>
+        <thead>
+          <tr><th>Slot</th><th>Set</th><th>Rank/Lvl</th><th>Main Stat</th><th>Substats (Incl. Glyphs)</th><th>Currently On</th></tr>
+        </thead>
+        <tbody>
+          ${(b.orderedPieces || []).map(p => `
+            <tr>
+              <td><strong>${esc(p.slotLabel)}</strong></td>
+              <td><span class="badge info" style="font-size:10px;">${esc(p.setName)}</span></td>
+              <td class="mono" style="font-size:11.5px;">${p.rank}★ +${p.lvl}${p.projected16 ? ` <span class="badge gold" style="font-size:9px;">→+16</span>` : ""}</td>
+              <td class="mono" style="font-size:11.5px;"><strong>${esc(p.primaryLabel)}</strong></td>
+              <td class="muted-text" style="font-size:11px;">${esc(fmtSubstats(p.rawSubstats))}</td>
+              <td>
+                <span class="badge ${p.alreadyOnChamp ? "pass" : p.hero > 0 ? "warn" : "muted"}" style="font-size:10px;">
+                  ${p.alreadyOnChamp ? "Equipped ✓" : p.hero > 0 ? `Swap from ${esc(p.ownerName)}` : "Inventory"}
+                </span>
+              </td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  const renderStatStrip = (b) => {
+    const st = b.stats;
+    const gb = b.globals || {};
+    const ghTxt = gb.ghBonus ? `GH (${b.champ.affinity}): +${gb.ghBonus.acc} ACC, +${gb.ghBonus.res} RES, +${gb.ghBonus.cd}% CD, +${gb.ghBonus.hpPct}% HP/+${gb.ghBonus.atkPct}% ATK/+${gb.ghBonus.defPct}% DEF` : "";
+    const arTxt = gearOptState.targetArea && gb.areaBonus
+      ? ` • Area (${gearOptState.targetArea}): +${gb.areaBonus.spd} SPD, +${gb.areaBonus.acc} ACC, +${gb.areaBonus.ignDef}% IgnDEF`
+      : "";
+    const fgTxt = gb.fgTier > 0 ? ` • Faction Guard Tier ${gb.fgTier}` : "";
+    return `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(82px,1fr));gap:6px;margin-top:8px;">
+        <div class="stat-pill"><span class="muted-text">HP</span><strong class="mono">${st.hp.toLocaleString()}</strong></div>
+        <div class="stat-pill"><span class="muted-text">ATK</span><strong class="mono">${st.atk.toLocaleString()}</strong></div>
+        <div class="stat-pill"><span class="muted-text">DEF</span><strong class="mono">${st.def.toLocaleString()}</strong></div>
+        <div class="stat-pill"><span class="muted-text">SPD</span><strong class="mono" style="color:var(--accent-gold);">${st.spd} <span class="muted-text" style="font-size:9.5px;">(${st.trueSpd})</span></strong></div>
+        <div class="stat-pill"><span class="muted-text">C.RATE</span><strong class="mono">${st.cr}%</strong></div>
+        <div class="stat-pill"><span class="muted-text">C.DMG</span><strong class="mono">${st.cd}%</strong></div>
+        <div class="stat-pill"><span class="muted-text">ACC</span><strong class="mono">${st.acc}</strong></div>
+        <div class="stat-pill"><span class="muted-text">RES</span><strong class="mono">${st.res}</strong></div>
+        <div class="stat-pill"><span class="muted-text">IgnDEF</span><strong class="mono">${st.ignDef}%</strong></div>
+        <div class="stat-pill"><span class="muted-text">Eff.DMG</span><strong class="mono" style="color:var(--status-pass);">${st.effDmg.toLocaleString()}</strong></div>
+        <div class="stat-pill"><span class="muted-text">EHP</span><strong class="mono">${Math.round(st.ehp / 1000)}k</strong></div>
+      </div>
+      <div class="muted-text" style="font-size:11px;margin-top:6px;">
+        ${esc(ghTxt + arTxt + fgTxt)}
+      </div>
+    `;
+  };
+
+  let resultsHtml = "";
+  const res = gearOptState.result;
+  if (res && res.mode === "team_joint" && res.ok) {
+    const js = res.jointSummary;
+    const gs = res.greedySummary;
+    const beatGreedy = res.floorsGained > 0 || res.pctGain > 0;
+    resultsHtml = `
+      <div class="card section-gap" style="border-color:${beatGreedy ? "var(--status-pass)" : "var(--border)"};">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Whole-Team Joint Optimization Result (${res.teamBuilds.length} Champions • ${res.elapsedMs}ms)</h2>
+            <p class="card-subtitle">Evaluated all ${res.teamBuilds.length} champions simultaneously + ran cross-champion piece swaps &amp; bank transfers across ${res.totalArtifactsScanned.toLocaleString()} live artifacts</p>
+          </div>
+          <span class="badge ${js.allMetCount === js.totalChamps ? "pass" : "warn"}">${js.allMetCount}/${js.totalChamps} All Floors Met</span>
+        </div>
+
+        <div class="alert ${beatGreedy ? "pass" : "info"}" style="margin-bottom:12px;">
+          <div class="alert-title">
+            Whole-Team Joint Solver vs. Top-Down Greedy Checklist:
+            ${res.floorsGained > 0 ? `+${res.floorsGained} Extra Champion Floor${res.floorsGained > 1 ? "s" : ""} Unlocked!` : ""}
+            ${res.pctGain > 0 ? ` +${res.pctGain}% Higher Total Team Capability` : " Matched Optimal Top-Down Allocation"}
+          </div>
+          <div class="alert-body">
+            <strong>Whole-Team Joint:</strong> ${js.allMetCount}/${js.totalChamps} floors met • Team Perf ${Math.round(js.weightedNormSum)} (Weakest link: ${Math.round(js.minNorm)}%)
+            &nbsp;|&nbsp;
+            <strong>Top-Down Greedy:</strong> ${gs.allMetCount}/${gs.totalChamps} floors met • Team Perf ${Math.round(gs.weightedNormSum)} (Weakest link: ${Math.round(gs.minNorm)}%)
+            ${res.tradeNotes.length > 0 ? `
+              <ul style="margin:6px 0 0 18px;padding:0;line-height:1.45;">
+                ${res.tradeNotes.map(n => `<li>${esc(n)}</li>`).join("")}
+              </ul>
+            ` : ""}
+          </div>
+        </div>
+
+        <div style="display:grid;gap:12px;">
+          ${res.teamBuilds.map((b, idx) => !b ? "" : `
+            <div style="padding:12px;background:var(--bg-root);border:1px solid ${b.eval.allMet ? "rgba(52,211,153,0.45)" : "var(--accent-gold)"};border-radius:var(--radius-sm);">
+              <div class="flex-between" style="gap:8px;flex-wrap:wrap;">
+                <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:14px;">#${idx + 1} ${esc(b.champ.name)}</strong>
+                  <span class="badge muted" style="font-size:10px;">${esc(b.champ.affinity)} • ${esc(b.champ.faction)} • ${esc(b.scalingStat)}-Scaler</span>
+                  <span class="badge ${b.eval.allMet ? "pass" : "warn"}" style="font-size:10px;">
+                    ${b.eval.allMet ? "ALL FLOORS MET ✓" : b.eval.checks.filter(x => !x.ok).map(x => x.text).join(" • ")}
+                  </span>
+                  ${(b.stats.activeSets || []).map(s => `<span class="badge info" style="font-size:10px;">${esc(s)}</span>`).join("")}
+                </div>
+                <span class="badge ${b.swapsNeeded === 0 ? "pass" : "gold"}" style="font-size:10px;">${b.swapsNeeded} Piece Swap${b.swapsNeeded === 1 ? "" : "s"} Needed</span>
+              </div>
+              ${renderStatStrip(b)}
+              <details style="margin-top:8px;" ${idx === 0 ? "open" : ""}>
+                <summary class="muted-text" style="cursor:pointer;font-size:12px;font-weight:600;">Piece-by-Piece Equip Sheet (${b.orderedPieces.length} slots • click to expand/collapse)</summary>
+                ${renderEquipTable(b)}
+              </details>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  } else if (res && res.mode === "single" && res.ok) {
+    resultsHtml = `
+      <div class="card section-gap">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Top ${res.builds.length} Builds for ${esc(res.champion.name)} (${res.elapsedMs}ms)</h2>
+            <p class="card-subtitle">Scanned ${res.totalArtifactsScanned.toLocaleString()} live artifacts • ${esc(res.scalingStat)}-Scaling • Area: ${esc(res.targetArea || "Global")}</p>
+          </div>
+        </div>
+        <div style="display:grid;gap:12px;">
+          ${res.builds.map((b, idx) => `
+            <div style="padding:12px;background:var(--bg-root);border:1px solid ${idx === 0 && b.eval.allMet ? "rgba(52,211,153,0.5)" : "var(--border)"};border-radius:var(--radius-sm);">
+              <div class="flex-between" style="gap:8px;flex-wrap:wrap;">
+                <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:14px;">Build #${idx + 1}</strong>
+                  <span class="badge ${b.eval.allMet ? "pass" : "warn"}" style="font-size:10px;">
+                    ${b.eval.allMet ? "ALL FLOORS MET ✓" : b.eval.checks.filter(x => !x.ok).map(x => x.text).join(" • ")}
+                  </span>
+                  ${(b.stats.activeSets || []).map(s => `<span class="badge info" style="font-size:10px;">${esc(s)}</span>`).join("")}
+                </div>
+                <span class="badge ${b.swapsNeeded === 0 ? "pass" : "gold"}" style="font-size:10px;">${b.swapsNeeded} Swap${b.swapsNeeded === 1 ? "" : "s"} Needed</span>
+              </div>
+              ${renderStatStrip(b)}
+              <details style="margin-top:8px;" ${idx === 0 ? "open" : ""}>
+                <summary class="muted-text" style="cursor:pointer;font-size:12px;font-weight:600;">Piece-by-Piece Equip Sheet (${b.orderedPieces.length} slots)</summary>
+                ${renderEquipTable(b)}
+              </details>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  const reqSetOptions = [
+    { id: "", name: "Any Set (Best Stats)" },
+    { id: 19, name: "Savage (4pc • 25% IgnDEF)" },
+    { id: 46, name: "Lethal (4pc • 10% CR + 25% IgnDEF)" },
+    { id: 56, name: "Merciless (4pc+)" },
+    { id: 9, name: "Lifesteal (4pc)" },
+    { id: 15, name: "Regeneration (4pc)" },
+    { id: 48, name: "Stoneskin (4pc)" },
+    { id: 47, name: "Protection (4pc)" },
+    { id: 18, name: "Relentless (4pc)" },
+    { id: 27, name: "Reflex (4pc)" },
+    { id: 21, name: "Stun (4pc)" },
+    { id: 4, name: "Speed (2pc)" },
+    { id: 38, name: "Perception (2pc)" }
+  ];
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Local Gear Optimizer — Champion &amp; Joint Whole-Team Solver</h2>
+          <p class="card-subtitle">100% read-only local optimizer • Automatically layers your live Affinity Great Hall, Live Arena Area Bonuses &amp; Faction Guardians</p>
+        </div>
+        <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+          <span class="badge ${liveArts.length > 0 ? "pass" : "warn"} mono">${liveArts.length.toLocaleString()} Live Artifacts</span>
+          <span class="badge info mono">Great Hall: ${vil.great_hall_total || 0}</span>
+          <span class="badge muted mono">Faction Guardians: ${fgCount} Pairs</span>
+        </div>
+      </div>
+
+      ${liveArts.length === 0 ? `
+        <div class="alert warn" style="margin-bottom:12px;">
+          <div class="alert-title">Sync Live Raid Once to Load Your Full Artifact &amp; Accessory Catalog</div>
+          <div class="alert-body">Your account has not synced the full artifact inventory yet. Launch Raid and click <strong>Sync Now</strong> in the top bar — this automatically loads all 1,000+ artifacts, accessories, glyphs, ascensions, base HP/ATK/DEF, and Faction Guardians into the local solver.</div>
+        </div>
+      ` : ""}
+
+      <div class="flex-between" style="gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <div class="flex-row" style="gap:6px;">
+          <button class="btn ${gearOptState.mode === "team" ? "btn-primary" : ""}" data-gear-mode="team">Whole-Team Joint Optimizer (Recommended)</button>
+          <button class="btn ${gearOptState.mode === "single" ? "btn-primary" : ""}" data-gear-mode="single">Single Champion Optimizer</button>
+        </div>
+        <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+          ${areaBonusPills || `<span class="muted-text" style="font-size:11.5px;">No Live Arena Area Bonuses unlocked for ${esc(gearOptState.targetArea || "Global")} yet (Affinity Great Hall still applied ✓)</span>`}
+        </div>
+      </div>
+
+      <div class="form-grid" style="margin-bottom:12px;padding:10px;background:var(--bg-root);border:1px solid var(--border);border-radius:var(--radius-sm);">
+        <div class="field">
+          <label>Target Activity / Area Bonuses</label>
+          <select id="gear-target-area">
+            ${AREA_OPTIONS.map(a => `<option value="${esc(a.id)}" ${a.id === gearOptState.targetArea ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="field">
+          <label>Gear Pool Scope</label>
+          <select id="gear-pool-mode">
+            <option value="all" ${gearOptState.poolMode === "all" ? "selected" : ""}>Full Account Pool (Free Gear Removal)</option>
+            <option value="unequipped" ${gearOptState.poolMode === "unequipped" ? "selected" : ""}>Unequipped Inventory Only</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Min Star Rank</label>
+          <select id="gear-min-rank">
+            <option value="4" ${gearOptState.minRank === 4 ? "selected" : ""}>4★ and up</option>
+            <option value="5" ${gearOptState.minRank === 5 ? "selected" : ""}>5★ and up</option>
+            <option value="6" ${gearOptState.minRank === 6 ? "selected" : ""}>6★ Only</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Min Upgrade Level</label>
+          <select id="gear-min-level">
+            <option value="0" ${gearOptState.minLevel === 0 ? "selected" : ""}>+0 (All Gear)</option>
+            <option value="8" ${gearOptState.minLevel === 8 ? "selected" : ""}>+8 and up</option>
+            <option value="12" ${gearOptState.minLevel === 12 ? "selected" : ""}>+12 and up</option>
+            <option value="16" ${gearOptState.minLevel === 16 ? "selected" : ""}>+16 Only</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Team Speed Aura (%)</label>
+          <input type="number" id="gear-aura-spd" min="0" max="40" value="${Number(gearOptState.auraSpdPct || 0)}" placeholder="0, 19, 24..." />
+        </div>
+        <div class="field" style="display:flex;flex-direction:column;justify-content:center;gap:5px;">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;"><input type="checkbox" id="gear-project16" ${gearOptState.project16 ? "checked" : ""} /> Project +16 Main Stats</label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;"><input type="checkbox" id="gear-assume60" ${gearOptState.assume60 ? "checked" : ""} /> Assume 6★ Lvl 60 Stats</label>
+        </div>
+      </div>
+
+      ${gearOptState.mode === "team" ? `
+        <div class="flex-between" style="gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div class="flex-row" style="gap:6px;flex-wrap:wrap;">
+            <span class="muted-text" style="font-size:12px;">1-Click Team Presets:</span>
+            ${presets.map(pr => `<button class="btn btn-xs" data-gear-preset="${esc(pr.id)}">${esc(pr.label)}</button>`).join("")}
+          </div>
+          ${gearOptState.teamRows.length < 6 ? `<button class="btn btn-xs" id="btn-gear-add-row">+ Add Champion (${gearOptState.teamRows.length}/6)</button>` : ""}
+        </div>
+
+        <div class="table-wrap" style="margin-bottom:12px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Champion</th>
+                <th>Goal</th>
+                <th style="width:74px;">Min SPD</th>
+                <th style="width:74px;">Max SPD</th>
+                <th style="width:74px;">Min ACC</th>
+                <th style="width:74px;">Min RES</th>
+                <th style="width:74px;">Min CR%</th>
+                <th style="width:76px;">Weight</th>
+                <th title="Forbid Relentless, Reflex, Impulse, Merciless 4pc+">Tune Safe</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${gearOptState.teamRows.map((r, idx) => `
+                <tr data-gear-row="${idx}">
+                  <td><select class="gear-row-champ" style="min-width:190px;">${champOptionsHtml(r.champKey)}</select></td>
+                  <td>
+                    <select class="gear-row-goal" style="width:120px;">
+                      <option value="damage" ${r.goal === "damage" ? "selected" : ""}>Max Damage</option>
+                      <option value="survivability" ${r.goal === "survivability" ? "selected" : ""}>Max EHP / Tank</option>
+                      <option value="speed" ${r.goal === "speed" ? "selected" : ""}>Max Speed</option>
+                      <option value="debuffer" ${r.goal === "debuffer" ? "selected" : ""}>Debuffer</option>
+                      <option value="balanced" ${r.goal === "balanced" ? "selected" : ""}>Balanced</option>
+                    </select>
+                  </td>
+                  <td><input type="number" class="gear-row-minspd" value="${esc(r.minSpd)}" placeholder="—" style="width:68px;" /></td>
+                  <td><input type="number" class="gear-row-maxspd" value="${esc(r.maxSpd)}" placeholder="—" style="width:68px;" /></td>
+                  <td><input type="number" class="gear-row-minacc" value="${esc(r.minAcc)}" placeholder="—" style="width:68px;" /></td>
+                  <td><input type="number" class="gear-row-minres" value="${esc(r.minRes)}" placeholder="—" style="width:68px;" /></td>
+                  <td><input type="number" class="gear-row-mincr" value="${esc(r.minCr)}" placeholder="—" style="width:68px;" /></td>
+                  <td>
+                    <select class="gear-row-weight" style="width:70px;">
+                      <option value="0.7" ${r.weight === "0.7" ? "selected" : ""}>0.7×</option>
+                      <option value="1.0" ${r.weight === "1.0" ? "selected" : ""}>1.0×</option>
+                      <option value="1.3" ${r.weight === "1.3" ? "selected" : ""}>1.3×</option>
+                      <option value="1.6" ${r.weight === "1.6" ? "selected" : ""}>1.6×</option>
+                    </select>
+                  </td>
+                  <td style="text-align:center;"><input type="checkbox" class="gear-row-tunesafe" ${r.forbidTuneUnsafe ? "checked" : ""} /></td>
+                  <td>${gearOptState.teamRows.length > 2 ? `<button class="btn btn-xs" data-gear-del-row="${idx}" title="Remove">×</button>` : ""}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="flex-between" style="gap:10px;flex-wrap:wrap;">
+          <div class="muted-text" style="font-size:12px;">
+            <strong>How Whole-Team Joint differs from Top-Down:</strong> Instead of Champ #1 hoarding multi-stat pieces that Champ #4 needs, the solver optimizes all ${gearOptState.teamRows.length} builds together, lifts the weakest link, and executes cross-champion piece swaps &amp; bank transfers!
+          </div>
+          <button class="btn btn-primary" id="btn-run-gear-team" ${liveArts.length === 0 ? "disabled" : ""}>⚡ Optimize Whole Team Jointly</button>
+        </div>
+      ` : `
+        <div class="form-grid" style="margin-bottom:12px;">
+          <div class="field"><label>Champion</label><select id="gear-s-champ">${champOptionsHtml(gearOptState.single.champKey)}</select></div>
+          <div class="field">
+            <label>Optimization Goal</label>
+            <select id="gear-s-goal">
+              <option value="damage" ${gearOptState.single.goal === "damage" ? "selected" : ""}>Max Effective Damage</option>
+              <option value="survivability" ${gearOptState.single.goal === "survivability" ? "selected" : ""}>Max Survivability (EHP)</option>
+              <option value="speed" ${gearOptState.single.goal === "speed" ? "selected" : ""}>Max Speed</option>
+              <option value="debuffer" ${gearOptState.single.goal === "debuffer" ? "selected" : ""}>Debuffer (SPD + ACC + EHP)</option>
+              <option value="balanced" ${gearOptState.single.goal === "balanced" ? "selected" : ""}>Balanced All-Rounder</option>
+            </select>
+          </div>
+          <div class="field"><label>Required Set</label><select id="gear-s-set">${reqSetOptions.map(o => `<option value="${o.id}" ${String(gearOptState.single.requiredSetId) === String(o.id) ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select></div>
+          <div class="field"><label>Min SPD</label><input type="number" id="gear-s-minspd" value="${esc(gearOptState.single.minSpd)}" placeholder="e.g. 200" /></div>
+          <div class="field"><label>Max SPD</label><input type="number" id="gear-s-maxspd" value="${esc(gearOptState.single.maxSpd)}" placeholder="optional" /></div>
+          <div class="field"><label>Min ACC</label><input type="number" id="gear-s-minacc" value="${esc(gearOptState.single.minAcc)}" placeholder="e.g. 250" /></div>
+          <div class="field"><label>Min RES</label><input type="number" id="gear-s-minres" value="${esc(gearOptState.single.minRes)}" placeholder="optional" /></div>
+          <div class="field"><label>Min C.RATE %</label><input type="number" id="gear-s-mincr" value="${esc(gearOptState.single.minCr)}" placeholder="e.g. 100" /></div>
+          <div class="field"><label>Min HP</label><input type="number" id="gear-s-minhp" value="${esc(gearOptState.single.minHp)}" placeholder="optional" /></div>
+          <div class="field"><label>Min DEF</label><input type="number" id="gear-s-mindef" value="${esc(gearOptState.single.minDef)}" placeholder="optional" /></div>
+          <div class="field" style="display:flex;align-items:flex-end;">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="gear-s-tunesafe" ${gearOptState.single.forbidTuneUnsafe ? "checked" : ""} /> No Extra-Turn / CD-Proc Sets</label>
+          </div>
+          <div class="field" style="display:flex;align-items:flex-end;">
+            <button class="btn btn-primary" id="btn-run-gear-single" style="width:100%;" ${liveArts.length === 0 ? "disabled" : ""}>⚡ Find Top 5 Builds</button>
+          </div>
+        </div>
+      `}
+    </div>
+
+    ${resultsHtml}
+  `;
+}
+
+// =========================================================================
 // VIEW 6: PLAYBOOK & CALCULATORS
 // =========================================================================
 function renderPlaybook(plan) {
@@ -6350,6 +6792,205 @@ function bindViewEvents(plan) {
       await store.resetToSeed();
       render();
       showToast("Reset to Dec 2026 seed dataset");
+    });
+  }
+
+  // ---- Gear Optimizer Listeners ----
+  const syncGearGlobalControls = () => {
+    const areaEl = $("#gear-target-area");
+    if (areaEl) gearOptState.targetArea = areaEl.value;
+    const poolEl = $("#gear-pool-mode");
+    if (poolEl) gearOptState.poolMode = poolEl.value;
+    const rankEl = $("#gear-min-rank");
+    if (rankEl) gearOptState.minRank = Number(rankEl.value) || 4;
+    const lvlEl = $("#gear-min-level");
+    if (lvlEl) gearOptState.minLevel = Number(lvlEl.value) || 0;
+    const auraEl = $("#gear-aura-spd");
+    if (auraEl) gearOptState.auraSpdPct = Number(auraEl.value) || 0;
+    const p16El = $("#gear-project16");
+    if (p16El) gearOptState.project16 = Boolean(p16El.checked);
+    const a60El = $("#gear-assume60");
+    if (a60El) gearOptState.assume60 = Boolean(a60El.checked);
+  };
+  const syncGearTeamRowsFromDom = () => {
+    const rows = document.querySelectorAll("tr[data-gear-row]");
+    if (rows.length === 0) return;
+    gearOptState.teamRows = [...rows].map(tr => ({
+      champKey: tr.querySelector(".gear-row-champ")?.value || "",
+      goal: tr.querySelector(".gear-row-goal")?.value || "balanced",
+      minSpd: tr.querySelector(".gear-row-minspd")?.value || "",
+      maxSpd: tr.querySelector(".gear-row-maxspd")?.value || "",
+      minAcc: tr.querySelector(".gear-row-minacc")?.value || "",
+      minRes: tr.querySelector(".gear-row-minres")?.value || "",
+      minCr: tr.querySelector(".gear-row-mincr")?.value || "",
+      weight: tr.querySelector(".gear-row-weight")?.value || "1.0",
+      forbidTuneUnsafe: Boolean(tr.querySelector(".gear-row-tunesafe")?.checked)
+    }));
+  };
+  const syncGearSingleFromDom = () => {
+    if (!$("#gear-s-champ")) return;
+    gearOptState.single = {
+      champKey: $("#gear-s-champ").value || "",
+      goal: $("#gear-s-goal")?.value || "damage",
+      requiredSetId: $("#gear-s-set")?.value || "",
+      minSpd: $("#gear-s-minspd")?.value || "",
+      maxSpd: $("#gear-s-maxspd")?.value || "",
+      minAcc: $("#gear-s-minacc")?.value || "",
+      minRes: $("#gear-s-minres")?.value || "",
+      minCr: $("#gear-s-mincr")?.value || "",
+      minHp: $("#gear-s-minhp")?.value || "",
+      minDef: $("#gear-s-mindef")?.value || "",
+      forbidTuneUnsafe: Boolean($("#gear-s-tunesafe")?.checked)
+    };
+  };
+
+  document.querySelectorAll("[data-gear-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      syncGearGlobalControls();
+      syncGearTeamRowsFromDom();
+      syncGearSingleFromDom();
+      gearOptState.mode = btn.dataset.gearMode;
+      gearOptState.result = null;
+      render();
+    });
+  });
+
+  const gearAreaSel = $("#gear-target-area");
+  if (gearAreaSel) {
+    gearAreaSel.addEventListener("change", () => {
+      syncGearGlobalControls();
+      syncGearTeamRowsFromDom();
+      syncGearSingleFromDom();
+      render();
+    });
+  }
+
+  document.querySelectorAll("[data-gear-preset]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      syncGearGlobalControls();
+      const presets = buildGearPresets(store.db, plan);
+      const pr = presets.find(p => p.id === btn.dataset.gearPreset);
+      if (!pr) return;
+      gearOptState.targetArea = pr.targetArea || "";
+      gearOptState.enemyDef = pr.enemyDef || 2400;
+      gearOptState.teamRows = pr.members.map(m => ({
+        champKey: m.champ.champ_id ? `id:${m.champ.champ_id}` : m.champ.name.trim().toLowerCase(),
+        goal: m.goal || "balanced",
+        minSpd: m.constraints?.minSpd ? String(m.constraints.minSpd) : "",
+        maxSpd: m.constraints?.maxSpd ? String(m.constraints.maxSpd) : "",
+        minAcc: m.constraints?.minAcc ? String(m.constraints.minAcc) : "",
+        minRes: m.constraints?.minRes ? String(m.constraints.minRes) : "",
+        minCr: m.constraints?.minCr ? String(m.constraints.minCr) : "",
+        weight: String(m.weight || 1.0),
+        forbidTuneUnsafe: Boolean(m.constraints?.forbidTuneUnsafe)
+      }));
+      gearOptState.result = null;
+      render();
+      showToast(`Loaded preset: ${pr.label}`);
+    });
+  });
+
+  const btnAddGearRow = $("#btn-gear-add-row");
+  if (btnAddGearRow) {
+    btnAddGearRow.addEventListener("click", () => {
+      syncGearGlobalControls();
+      syncGearTeamRowsFromDom();
+      const all = getAllGearPoolChamps();
+      const used = new Set(gearOptState.teamRows.map(r => r.champKey));
+      const next = all.find(c => !used.has(c._optKey)) || all[0];
+      if (next && gearOptState.teamRows.length < 6) {
+        gearOptState.teamRows.push({
+          champKey: next._optKey, goal: "balanced", minSpd: "180", maxSpd: "", minAcc: "", minRes: "", minCr: "", weight: "1.0", forbidTuneUnsafe: false
+        });
+        render();
+      }
+    });
+  }
+
+  document.querySelectorAll("[data-gear-del-row]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      syncGearGlobalControls();
+      syncGearTeamRowsFromDom();
+      const idx = Number(btn.dataset.gearDelRow);
+      if (gearOptState.teamRows.length > 2) {
+        gearOptState.teamRows.splice(idx, 1);
+        render();
+      }
+    });
+  });
+
+  const btnRunGearTeam = $("#btn-run-gear-team");
+  if (btnRunGearTeam) {
+    btnRunGearTeam.addEventListener("click", () => {
+      syncGearGlobalControls();
+      syncGearTeamRowsFromDom();
+      const all = getAllGearPoolChamps();
+      const byKey = new Map(all.map(c => [c._optKey, c]));
+      const specs = gearOptState.teamRows.map(r => ({
+        champ: byKey.get(r.champKey),
+        goal: r.goal,
+        weight: Number(r.weight) || 1.0,
+        constraints: {
+          minSpd: r.minSpd ? Number(r.minSpd) : 0,
+          maxSpd: r.maxSpd ? Number(r.maxSpd) : 0,
+          minAcc: r.minAcc ? Number(r.minAcc) : 0,
+          minRes: r.minRes ? Number(r.minRes) : 0,
+          minCr: r.minCr ? Number(r.minCr) : 0,
+          forbidTuneUnsafe: Boolean(r.forbidTuneUnsafe)
+        }
+      })).filter(s => s.champ);
+      if (specs.length === 0) return showToast("Pick at least 1 champion first.");
+      gearOptState.result = optimizeTeamJoint(store.db, specs, {
+        targetArea: gearOptState.targetArea,
+        poolMode: gearOptState.poolMode,
+        minRank: gearOptState.minRank,
+        minLevel: gearOptState.minLevel,
+        project16: gearOptState.project16,
+        assume60: gearOptState.assume60,
+        auraSpdPct: gearOptState.auraSpdPct,
+        enemyDef: gearOptState.enemyDef
+      });
+      render();
+      const js = gearOptState.result?.jointSummary;
+      if (js) showToast(`Whole-Team Joint Solve complete in ${gearOptState.result.elapsedMs}ms — ${js.allMetCount}/${js.totalChamps} floors met!`);
+    });
+  }
+
+  const btnRunGearSingle = $("#btn-run-gear-single");
+  if (btnRunGearSingle) {
+    btnRunGearSingle.addEventListener("click", () => {
+      syncGearGlobalControls();
+      syncGearSingleFromDom();
+      const all = getAllGearPoolChamps();
+      const champ = all.find(c => c._optKey === gearOptState.single.champKey);
+      if (!champ) return showToast("Select a champion first.");
+      const s = gearOptState.single;
+      gearOptState.result = optimizeSingleChampion(store.db, {
+        champ,
+        goal: s.goal,
+        constraints: {
+          minSpd: s.minSpd ? Number(s.minSpd) : 0,
+          maxSpd: s.maxSpd ? Number(s.maxSpd) : 0,
+          minAcc: s.minAcc ? Number(s.minAcc) : 0,
+          minRes: s.minRes ? Number(s.minRes) : 0,
+          minCr: s.minCr ? Number(s.minCr) : 0,
+          minHp: s.minHp ? Number(s.minHp) : 0,
+          minDef: s.minDef ? Number(s.minDef) : 0,
+          requiredSetId: s.requiredSetId ? Number(s.requiredSetId) : 0,
+          forbidTuneUnsafe: Boolean(s.forbidTuneUnsafe)
+        }
+      }, {
+        targetArea: gearOptState.targetArea,
+        poolMode: gearOptState.poolMode,
+        minRank: gearOptState.minRank,
+        minLevel: gearOptState.minLevel,
+        project16: gearOptState.project16,
+        assume60: gearOptState.assume60,
+        auraSpdPct: gearOptState.auraSpdPct,
+        enemyDef: gearOptState.enemyDef
+      });
+      render();
+      showToast(`Found top ${gearOptState.result.builds.length} builds for ${champ.name} in ${gearOptState.result.elapsedMs}ms!`);
     });
   }
 }

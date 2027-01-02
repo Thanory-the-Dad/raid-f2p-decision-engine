@@ -30,6 +30,8 @@ internal static class Program
                     gasmOverride = args[++i];
                     metaOverride = args[++i];
                     break;
+                case "--inspect" when i + 3 < args.Length:
+                    return InspectMetadataTypes(args[i + 1], args[i + 2], args[i + 3]);
                 case "--game-dir" when i + 1 < args.Length:
                     string dir = args[++i];
                     gasmOverride = Path.Combine(dir, "GameAssembly.dll");
@@ -171,5 +173,26 @@ internal static class Program
             Console.WriteLine($"  Clan Boss : {s.ClanProgress.ClanName} | Unclaimed DL Chests: {s.ClanProgress.UnclaimedDemonLordChests} | Today: {(string.IsNullOrEmpty(dlSummary) ? "No keys spent yet" : dlSummary)}");
         }
         Console.WriteLine($"  Inbox     : {s.InboxItems.Count} total items | {inboxEnergyRefills} Energy Refills{(earliestEnergy != null ? $" (earliest expires in {earliestEnergy.HoursRemaining:F1}h)" : "")}");
+    }
+
+    private static int InspectMetadataTypes(string gasmPath, string metaPath, string filterCsv)
+    {
+        var loader = new Il2CppToolkit.Model.Loader();
+        loader.Init(gasmPath, metaPath);
+        var model = new Il2CppToolkit.Model.TypeModel(loader);
+        var filters = filterCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var td in model.TypeDescriptors)
+        {
+            if (string.IsNullOrEmpty(td.Name)) continue;
+            if (!filters.Any(f => td.Name.Equals(f, StringComparison.OrdinalIgnoreCase) || td.Name.EndsWith("." + f, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            Console.WriteLine($"\n=== {td.Name} (base={td.Base?.Name ?? "none"}) ===");
+            foreach (var fl in td.Fields)
+            {
+                string val = fl.DefaultValue != null ? $" = {fl.DefaultValue}" : "";
+                Console.WriteLine($"  +0x{fl.Offset:X} {fl.Type?.Name} {fl.Name}{val}");
+            }
+        }
+        return 0;
     }
 }

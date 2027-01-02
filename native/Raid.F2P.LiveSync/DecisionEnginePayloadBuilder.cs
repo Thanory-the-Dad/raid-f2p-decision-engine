@@ -115,6 +115,7 @@ public static class DecisionEnginePayloadBuilder
                 affinity = ElemName(h.Element),
                 role = RoleName(h.Role),
                 faction = FactionName(h.Fraction),
+                faction_id = h.Fraction,
                 rank = h.Grade,
                 level = h.Level,
                 ascension = h.Ascension,
@@ -124,12 +125,28 @@ public static class DecisionEnginePayloadBuilder
                 vault_type = h.InBathhouse ? "Reserve Vault" : (h.InStorage ? "Master Vault" : "Roster"),
                 masteries_done = masteriesDone,
                 mastery_count = h.MasteryCount,
+                mastery_ids = h.MasteryIds,
                 equipped_gear_count = h.EquippedGearCount,
                 max_gear_slots = h.MaxGearSlots,
+                equipped_artifact_ids = h.EquippedArtifactIds,
                 is_fully_equipped = h.EquippedGearCount >= h.MaxGearSlots,
                 has_bloodshield = h.HasBloodshield,
                 equipped_sets = h.EquippedSets,
                 base_speed = h.BaseSpeed,
+                base_stats = new
+                {
+                    hp = h.BaseHp,
+                    atk = h.BaseAtk,
+                    def = h.BaseDef,
+                    hp60 = h.BaseHp60,
+                    atk60 = h.BaseAtk60,
+                    def60 = h.BaseDef60,
+                    spd = h.BaseSpeed,
+                    acc = h.BaseAcc,
+                    res = h.BaseRes,
+                    cr = h.BaseCr,
+                    cd = h.BaseCd,
+                },
                 current_stats = new
                 {
                     speed = h.EquippedSpeed,
@@ -829,6 +846,24 @@ public static class DecisionEnginePayloadBuilder
                 live_bazaar_purchases = liveBazaarPurchases,
                 live_sparring_pit = liveSparringPit,
                 sparring_pit_candidates = pitCandidates,
+                live_artifacts = s.Artifacts.Select(a => new
+                {
+                    id = a.Id,
+                    slot = a.Slot,
+                    set = a.Set,
+                    rank = a.Rank,
+                    rar = a.Rarity,
+                    lvl = a.Level,
+                    frac = a.Fraction,
+                    hero = a.HeroId,
+                    p = a.Primary != null ? new object[] { a.Primary.Stat, a.Primary.Val, a.Primary.IsPct ? 1 : 0 } : null,
+                    s = a.Substats.Select(sb => new object[] { sb.Stat, sb.Val, sb.IsPct ? 1 : 0, sb.Glyph }).ToList(),
+                    a = a.Ascend != null ? new object[] { a.Ascend.Stat, a.Ascend.Val, a.Ascend.IsPct ? 1 : 0 } : null,
+                }).ToList(),
+                live_faction_guardians = s.FactionGuardians.ToDictionary(
+                    kv => FactionName(kv.Key),
+                    kv => kv.Value.ToDictionary(rk => RarityName(rk.Key), rk => rk.Value)
+                ),
             }
         };
     }
@@ -940,7 +975,8 @@ public static class DecisionEnginePayloadBuilder
             "calendar_events", "live_quests", "live_clan_progress", "live_borgoth_assets", "live_cc_fusions",
             "build_candidates", "live_fragment_bank", "live_village", "live_soul_merchant",
             "live_arenas", "live_relics", "live_missions", "live_global_events", "live_endgame",
-            "live_market", "live_bazaar_purchases", "live_sparring_pit", "sparring_pit_candidates"
+            "live_market", "live_bazaar_purchases", "live_sparring_pit", "sparring_pit_candidates",
+            "live_artifacts", "live_faction_guardians"
         })
         {
             if (pushedDb[key] != null && pushedDb[key]!.Type != JTokenType.Null)

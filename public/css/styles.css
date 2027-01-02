@@ -966,5 +966,20 @@ body.hud-mode .container {
   }
 }
 
+.stat-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-size: 11px;
+}
+.stat-pill strong {
+  font-size: 13px;
+}
+
+
 
 

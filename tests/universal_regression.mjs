@@ -10,6 +10,7 @@ import {
   buildAutoFilledRoadmap
 } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/rulesEngine.js";
 import { CHIMERA_DIFFICULTIES, BANK_CATALOG, SACRED_FUSION_FLOOR, formatTagLabel } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/constants.js";
+import { optimizeSingleChampion, optimizeTeamJoint, getChampionGlobalBonuses } from "file:///home/tehdad/raid-f2p-decision-engine/public/js/engine/gearOptimizer.js";
 
 function assert(cond, msg) {
   if (!cond) throw new Error("FAIL: " + msg);
@@ -719,7 +720,93 @@ const pitTimerRow = b24Plan.bastionSweep.capTimeline.find(x => x.id === "sparrin
 assert(b24Plan.sparringPitAdvisor.attentionSlots === 0, "B24-4: Sparring Pit with >2h left on all slots must have 0 attentionSlots");
 assert(pitTimerRow && pitTimerRow.minsUntilCap >= 150 && !/CHECK NOW/i.test(pitTimerRow.timeText), `B24-4: Sparring Pit timer must show ~2h 35m (got ${pitTimerRow?.timeText})`);
 
-print("ALL UNIVERSAL COLD-START & DEC 30 v1.2.24 QA SIGN-OFF REGRESSION TESTS PASSED!");
+// =========================================================================
+// TEST 24: Build #25 (v1.2.25) — Local Gear Optimizer:
+//          Affinity Great Hall + Area Bonuses + Faction Guardians +
+//          Joint Whole-Team Solver Strictly Beating Top-Down Greedy!
+// =========================================================================
+const gearChamp1 = {
+  champ_id: 501, name: "Demytha", rarity: "Epic", affinity: "Void", faction: "Dwarves", faction_id: 16, role: "Support",
+  rank: 6, level: 60, max_gear_slots: 9,
+  base_stats: { hp: 18500, atk: 900, def: 1250, hp60: 18500, atk60: 900, def60: 1250, spd: 102, acc: 0, res: 30, cr: 15, cd: 50 }
+};
+const gearChamp2 = {
+  champ_id: 502, name: "Fayne", rarity: "Epic", affinity: "Spirit", faction: "Skinwalkers", faction_id: 7, role: "Attack",
+  rank: 6, level: 60, max_gear_slots: 9,
+  base_stats: { hp: 13800, atk: 1480, def: 860, hp60: 13800, atk60: 1480, def60: 860, spd: 98, acc: 0, res: 30, cr: 15, cd: 50 }
+};
+const gearTestDb = {
+  roster_champions: [gearChamp1, gearChamp2],
+  build_candidates: [],
+  live_village: {
+    great_hall_total: 40,
+    great_hall: {
+      Void: { DEF: 5, RES: 4 },
+      Spirit: { ACC: 5, ATK: 4, CDMG: 4 } // Spirit GH Lv5 ACC = +40 ACC!
+    },
+    area_bonuses: {
+      Hydra: { SPD: 5, ACC: 4, IgnDEF: 5 } // Hydra Area = +10 SPD, +32 ACC, +10% IgnDEF!
+    }
+  },
+  live_faction_guardians: {
+    Dwarves: { Epic: 5 }, // Tier 5 Epic = +6 SPD, +15 ACC/RES, +10% HP/ATK/DEF!
+    Skinwalkers: { Epic: 3 } // Tier 3 Epic = +15 ACC/RES, +10% HP/ATK
+  },
+  live_artifacts: [
+    // Contested Boots: Boot 101 has 45 SPD + 35 ACC + 18% DEF (Greedy Champ 1 wants it for 18% DEF even though she needs 0 ACC!)
+    //                  Boot 102 has 45 SPD + 5% DEF + 0 ACC (Perfect for Champ 1 so Champ 2 can hit her 155 ACC floor!)
+    { id: 101, slot: 4, set: 4, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [4, 45, 0], s: [[6, 35, 0, 0], [1, 18, 1, 0], [3, 18, 1, 0]], a: null },
+    { id: 102, slot: 4, set: 4, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [4, 45, 0], s: [[2, 4, 1, 0]], a: null },
+    // Weapons (Speed set to pair with boots)
+    { id: 103, slot: 5, set: 4, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [2, 265, 0], s: [[4, 18, 0, 0], [3, 12, 1, 0]], a: null },
+    { id: 104, slot: 5, set: 4, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [2, 265, 0], s: [[4, 18, 0, 0], [7, 15, 1, 0]], a: null },
+    // Helmets
+    { id: 105, slot: 1, set: 1, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [1, 4080, 0], s: [[4, 14, 0, 0], [3, 12, 1, 0]], a: null },
+    { id: 106, slot: 1, set: 1, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [1, 4080, 0], s: [[4, 14, 0, 0], [6, 15, 0, 0]], a: null },
+    // Shields
+    { id: 107, slot: 6, set: 1, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [3, 265, 0], s: [[4, 12, 0, 0], [1, 12, 1, 0]], a: null },
+    { id: 108, slot: 6, set: 1, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [3, 265, 0], s: [[4, 12, 0, 0], [6, 15, 0, 0]], a: null },
+    // Gloves & Chests
+    { id: 109, slot: 3, set: 3, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [3, 60, 1], s: [[4, 10, 0, 0]], a: null },
+    { id: 110, slot: 3, set: 3, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [7, 60, 1], s: [[4, 10, 0, 0]], a: null },
+    { id: 111, slot: 2, set: 3, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [3, 60, 1], s: [[4, 10, 0, 0]], a: null },
+    { id: 112, slot: 2, set: 3, rank: 6, rar: 5, lvl: 16, frac: 0, hero: 0, p: [2, 60, 1], s: [[4, 10, 0, 0], [6, 15, 0, 0]], a: null },
+    // Wrong-faction Elf ring (frac 2) must NEVER equip on Dwarves (16) or Skinwalkers (7)!
+    { id: 113, slot: 7, set: 0, rank: 6, rar: 5, lvl: 16, frac: 2, hero: 0, p: [3, 265, 0], s: [[3, 25, 1, 0]], a: null },
+    // Dwarf ring (frac 16)
+    { id: 114, slot: 7, set: 0, rank: 6, rar: 5, lvl: 16, frac: 16, hero: 0, p: [3, 265, 0], s: [[3, 12, 1, 0]], a: null }
+  ]
+};
+
+// Verify Affinity Great Hall + Hydra Area Bonus + Faction Guardian math
+const gbFayne = getChampionGlobalBonuses(gearTestDb, gearChamp2, "Hydra");
+assert(gbFayne.ghBonus.acc === 40 && gbFayne.areaBonus.acc === 32 && gbFayne.areaBonus.spd === 10 && gbFayne.fgBonus.acc === 15,
+  "B25-1: Must combine Great Hall (+40 ACC), Hydra Area (+32 ACC, +10 SPD), and Faction Guardians (+15 ACC)");
+
+// Verify Joint Whole-Team Solver beats Top-Down Greedy!
+// Fayne base/global ACC = 40(GH) + 32(Area) + 15(FG) = 87. With non-boot gear (+45 ACC) = 132.
+// Only Boot 101 (+35 ACC -> 167 ACC) lets Fayne pass minAcc: 160!
+const jointRes = optimizeTeamJoint(gearTestDb, [
+  { champ: gearChamp1, goal: "survivability", weight: 1.0, constraints: { minSpd: 215 } },
+  { champ: gearChamp2, goal: "debuffer", weight: 1.0, constraints: { minSpd: 210, minAcc: 160 } }
+], { targetArea: "Hydra", minRank: 5, minLevel: 0, project16: false, assume60: true });
+
+assert(jointRes.ok && jointRes.greedySummary.allMetCount === 1, `B25-2: Top-Down Greedy should miss Fayne's ACC floor (got ${jointRes.greedySummary.allMetCount}/2)`);
+assert(jointRes.jointSummary.allMetCount === 2 && jointRes.floorsGained === 1, `B25-2: Joint Whole-Team Solver must unlock 2/2 floors via cross-team trade (got ${jointRes.jointSummary.allMetCount}/2)`);
+// Verify ZERO duplicate artifacts across team + ZERO wrong-faction rings equipped!
+const usedAcrossTeam = new Set();
+for (const b of jointRes.teamBuilds) {
+  for (const p of b.orderedPieces) {
+    assert(!usedAcrossTeam.has(p.id), `B25-3: Duplicate artifact #${p.id} assigned to two teammates!`);
+    usedAcrossTeam.add(p.id);
+    assert(p.id !== 113, "B25-4: High Elves Ring (frac 2) must NEVER be equipped on Dwarves or Skinwalkers!");
+  }
+}
+// Verify Single Champion Optimizer respects Hydra Area Bonus & returns valid builds
+const singleRes = optimizeSingleChampion(gearTestDb, { champ: gearChamp2, goal: "debuffer", constraints: { minAcc: 160 } }, { targetArea: "Hydra", minRank: 5 });
+assert(singleRes.ok && singleRes.builds.length >= 1 && singleRes.builds[0].stats.acc >= 160, "B25-5: Single Champion Optimizer must meet 160 ACC with Hydra Area Bonus");
+
+print("ALL UNIVERSAL COLD-START & JAN 2 v1.2.25 GEAR OPTIMIZER REGRESSION TESTS PASSED!");
 print(`  Day-1 Starter #1: ${starterPlan.buildPriorities.topPick.name} (${starterPlan.buildPriorities.topPick.score})`);
 print(`  Mid-Game Scoring: Rector(${rector.score}) | Uugo(${uugo.score}) | Thisbe(${thisbe.score}) >> Malkith(${malkith.score})`);
 print(`  Live Book ROI #1: ${qaPlan.bookRoi.targets[0].name} (${qaPlan.bookRoi.targets[0].cdDisplay})`);
@@ -728,3 +815,4 @@ print(`  5-Gate Waterfall: Gate 1=${g1.status} | Active Focus=Gate ${activeGates
 print(`  True Speed Check: Base 102 + 255 disp + 19% Aura = ${tsAura.trueSpeed}`);
 print(`  Dragon 20 Epics : ${dragonTeam.members.map(m => `${m.name} [${m.affinity}/${m.affinityMatch?.status}]`).join(", ")}`);
 print(`  Sparring Pit Min: ${pitTimerRow.timeText} (${pitTimerRow.minsUntilCap}m)`);
+print(`  Whole-Team Gear : Joint ${jointRes.jointSummary.allMetCount}/2 floors vs Greedy ${jointRes.greedySummary.allMetCount}/2 (${jointRes.elapsedMs}ms)`);

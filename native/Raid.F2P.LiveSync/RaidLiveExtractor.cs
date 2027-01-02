@@ -6,6 +6,19 @@ public sealed class RaidMetadataOffsets
 {
     public int AppModelTypeDefIndex { get; init; }
     public int ArtifactStorageResolverTypeDefIndex { get; init; }
+    public int BattleStatsTypeDefIndex { get; init; }
+    public ulong BattleStats_Multipliers { get; init; }
+    public ulong BattleStats_Health { get; init; }
+    public ulong BattleStats_Attack { get; init; }
+    public ulong BattleStats_Defence { get; init; }
+    public ulong Artifact_RequiredFraction { get; init; }
+    public ulong AcademyWrapper_AcademyData { get; init; }
+    public ulong UserAcademyData_Guardians { get; init; }
+    public ulong UserAcademyGuardiansData_SlotsByFraction { get; init; }
+    public ulong AcademyGuardiansRaritySlots_SlotsByRarity { get; init; }
+    public ulong AcademyGuardiansSlot_FirstHero { get; init; }
+    public ulong AcademyGuardiansSlot_SecondHero { get; init; }
+    public ulong AcademyGuardiansSlot_Consumed { get; init; }
     public ulong AppModel_UserWrapper { get; init; }
     public ulong AppModel_StaticDataManager { get; init; }
     public ulong StaticDataManager_StaticData { get; init; }
@@ -407,10 +420,27 @@ public sealed class RaidMetadataOffsets
         if (byName.TryGetValue("SharedModel.Meta.Artifacts.ArtifactStorage.ArtifactStorageResolver", out var artResTd))
             artifactResolverIndex = Array.IndexOf(loader.Metadata.typeDefs, artResTd.TypeDef);
 
+        int battleStatsIndex = -1;
+        if (byName.TryGetValue("SharedModel.Meta.Heroes.BattleStats", out var bsTd))
+            battleStatsIndex = Array.IndexOf(loader.Metadata.typeDefs, bsTd.TypeDef);
+
         return new RaidMetadataOffsets
         {
             AppModelTypeDefIndex = appModelIndex,
             ArtifactStorageResolverTypeDefIndex = artifactResolverIndex,
+            BattleStatsTypeDefIndex = battleStatsIndex,
+            BattleStats_Multipliers = TryFieldOffset("SharedModel.Meta.Heroes.BattleStats", "Multipliers"),
+            BattleStats_Health = TryFieldOffset("SharedModel.Meta.Heroes.BattleStats", "Health"),
+            BattleStats_Attack = TryFieldOffset("SharedModel.Meta.Heroes.BattleStats", "Attack"),
+            BattleStats_Defence = TryFieldOffset("SharedModel.Meta.Heroes.BattleStats", "Defence"),
+            Artifact_RequiredFraction = TryFieldOffset("SharedModel.Meta.Artifacts.Artifact", "_requiredFraction"),
+            AcademyWrapper_AcademyData = TryFieldOffset("Client.Model.Gameplay.Academy.AcademyWrapper", "AcademyData"),
+            UserAcademyData_Guardians = TryFieldOffset("SharedModel.Meta.Academy.User.UserAcademyData", "Guardians"),
+            UserAcademyGuardiansData_SlotsByFraction = TryFieldOffset("SharedModel.Meta.Academy.User.UserAcademyGuardiansData", "SlotsByFraction"),
+            AcademyGuardiansRaritySlots_SlotsByRarity = TryFieldOffset("SharedModel.Meta.Academy.User.AcademyGuardiansRaritySlots", "SlotsByRarity"),
+            AcademyGuardiansSlot_FirstHero = TryFieldOffset("SharedModel.Meta.Academy.User.AcademyGuardiansSlot", "FirstHero"),
+            AcademyGuardiansSlot_SecondHero = TryFieldOffset("SharedModel.Meta.Academy.User.AcademyGuardiansSlot", "SecondHero"),
+            AcademyGuardiansSlot_Consumed = TryFieldOffset("SharedModel.Meta.Academy.User.AcademyGuardiansSlot", "Consumed"),
             AppModel_UserWrapper = FieldOffset("Client.Model.AppModel", "_userWrapper"),
             AppModel_StaticDataManager = TryFieldOffset("Client.Model.AppModel", "StaticDataManager"),
             StaticDataManager_StaticData = TryFieldOffset("Client.Model.Gameplay.StaticData.ClientStaticDataManager", "StaticData"),
@@ -776,11 +806,23 @@ public sealed class LiveHeroEntry
     public bool InStorage { get; set; }
     public bool InBathhouse { get; set; }
     public int MasteryCount { get; set; }
+    public List<int> MasteryIds { get; set; } = new();
     public int EquippedGearCount { get; set; }
     public int MaxGearSlots { get; set; } = 9;
+    public List<int> EquippedArtifactIds { get; set; } = new();
     public bool HasBloodshield { get; set; }
     public List<string> EquippedSets { get; set; } = new();
+    public int BaseHp { get; set; }
+    public int BaseAtk { get; set; }
+    public int BaseDef { get; set; }
+    public int BaseHp60 { get; set; }
+    public int BaseAtk60 { get; set; }
+    public int BaseDef60 { get; set; }
     public double BaseSpeed { get; set; }
+    public int BaseAcc { get; set; }
+    public int BaseRes { get; set; }
+    public int BaseCr { get; set; }
+    public int BaseCd { get; set; }
     public double EquippedSpeed { get; set; }
     public int EquippedAcc { get; set; }
     public int EquippedRes { get; set; }
@@ -1014,6 +1056,29 @@ public sealed class LiveSparringPitSlot
     public DateTime? NextLevelUtc { get; set; }
 }
 
+public sealed class LiveArtifactBonus
+{
+    public int Stat { get; set; } // 1=HP, 2=ATK, 3=DEF, 4=SPD, 5=RES, 6=ACC, 7=CR, 8=CDMG
+    public double Val { get; set; }
+    public bool IsPct { get; set; }
+    public double Glyph { get; set; }
+}
+
+public sealed class LiveArtifactEntry
+{
+    public int Id { get; set; }
+    public int Slot { get; set; } // 1=Helmet, 2=Chest, 3=Gloves, 4=Boots, 5=Weapon, 6=Shield, 7=Ring, 8=Amulet, 9=Banner
+    public int Set { get; set; }
+    public int Rank { get; set; }
+    public int Rarity { get; set; }
+    public int Level { get; set; }
+    public int Fraction { get; set; }
+    public int HeroId { get; set; }
+    public LiveArtifactBonus? Primary { get; set; }
+    public List<LiveArtifactBonus> Substats { get; set; } = new();
+    public LiveArtifactBonus? Ascend { get; set; }
+}
+
 public sealed class LiveRaidSnapshot
 {
     public string AccountName { get; set; } = "";
@@ -1028,6 +1093,8 @@ public sealed class LiveRaidSnapshot
     public Dictionary<int, int> Shards { get; set; } = new();
     public List<LiveInboxEntry> InboxItems { get; set; } = new();
     public List<LiveHeroEntry> Heroes { get; set; } = new();
+    public List<LiveArtifactEntry> Artifacts { get; set; } = new();
+    public Dictionary<int, Dictionary<int, int>> FactionGuardians { get; set; } = new();
     public int FragmentsReadyCount { get; set; }
     public List<LiveFragmentEntry> FragmentBank { get; set; } = new();
     public LiveVillageData? Village { get; set; }
@@ -1333,9 +1400,68 @@ public static class RaidLiveExtractor
                     }
                     catch { }
 
+                    // Read exact Raid Grade/Level BaseStat multiplier table from static BattleStats.Multipliers (fallback to Raid's exact curve)
+                    double[,]? liveStatMults = null;
+                    int multRows = 0, multCols = 0;
+                    if (off.BattleStatsTypeDefIndex >= 0 && off.BattleStats_Multipliers > 0)
+                    {
+                        try
+                        {
+                            ulong bsKlass = mem.ReadUInt64(tablePtr + (ulong)off.BattleStatsTypeDefIndex * 8UL);
+                            if (bsKlass >= 0x10000)
+                            {
+                                ulong bsStatics = mem.ReadUInt64(bsKlass + (ulong)layout.ClassStaticFieldsOffset);
+                                if (bsStatics >= 0x10000)
+                                {
+                                    ulong arrPtr = mem.ReadUInt64(bsStatics + off.BattleStats_Multipliers);
+                                    if (arrPtr >= 0x10000)
+                                    {
+                                        ulong boundsPtr = mem.ReadUInt64(arrPtr + 0x10);
+                                        if (boundsPtr >= 0x10000)
+                                        {
+                                            long r0 = mem.ReadInt64(boundsPtr + 0x00);
+                                            long r1 = mem.ReadInt64(boundsPtr + 0x10);
+                                            if (r0 is >= 6 and <= 10 && r1 is >= 60 and <= 70)
+                                            {
+                                                var mat = new double[r0, r1];
+                                                for (int gi = 0; gi < r0; gi++)
+                                                    for (int li = 0; li < r1; li++)
+                                                        mat[gi, li] = mem.ReadDouble(arrPtr + 0x20UL + (ulong)(gi * r1 + li) * 8UL);
+                                                if (mat[5, 59] >= 9.0 && mat[5, 59] <= 14.0)
+                                                {
+                                                    liveStatMults = mat;
+                                                    multRows = (int)r0;
+                                                    multCols = (int)r1;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+
+                    double GetStatMultiplier(int grade, int level)
+                    {
+                        int g = Math.Clamp(grade, 1, 6);
+                        int l = Math.Clamp(level, 1, g * 10);
+                        if (liveStatMults != null && g - 1 < multRows && l - 1 < multCols)
+                        {
+                            double mv = liveStatMults[g - 1, l - 1];
+                            if (mv >= 0.8 && mv <= 15.0) return mv;
+                        }
+                        // Exact Raid fallback curve (grade start + linear-quadratic growth to 11.016 at 6*60)
+                        double[] gStart = { 1.0, 1.6, 2.4, 3.45, 4.78, 6.48 };
+                        double[] gEnd = { 1.68, 2.66, 3.96, 5.75, 8.08, 11.02 };
+                        double maxL = Math.Max(1.0, g * 10 - 1);
+                        double t = (l - 1) / maxL;
+                        return gStart[g - 1] + (gEnd[g - 1] - gStart[g - 1]) * Math.Pow(t, 1.06);
+                    }
+
                     // All champions in Inventory, Master Vault & Reserve Vault (with cached live kit, base stats & multipliers per HeroType!)
                     var heroMap = mem.ReadDictionaryIntPointer(mem.ReadUInt64(heroData + off.UserHeroData_HeroById), 3000);
-                    var typeCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction, int Element, int Role, bool HasAura, double BaseSpd, int BaseAcc, int BaseRes, int BaseCr, int BaseCd, List<string> KitTags, List<string> Multipliers, List<string> RawEffects)>();
+                    var typeCache = new Dictionary<ulong, (string Name, int Rarity, int Fraction, int Element, int Role, bool HasAura, double RawHp, double RawAtk, double RawDef, double BaseSpd, int BaseAcc, int BaseRes, int BaseCr, int BaseCd, List<string> KitTags, List<string> Multipliers, List<string> RawEffects)>();
 
                     static bool IsStrongAoeNukeFormula(string mf, int heroRole)
                     {
@@ -1663,7 +1789,7 @@ public static class RaidLiveExtractor
                             string hName = $"Champ#{typeId}";
                             int rarity = 0, fraction = 0, element = 0, role = 0;
                             bool hasAura = false;
-                            double baseSpd = 0;
+                            double rawHp = 0, rawAtk = 0, rawDef = 0, baseSpd = 0;
                             int baseAcc = 0, baseRes = 30, baseCr = 15, baseCd = 50;
                             List<string> kitTags = new();
                             List<string> multipliers = new();
@@ -1679,7 +1805,7 @@ public static class RaidLiveExtractor
                                     int r = mem.ReadInt32(heroTypePtr + off.HeroType_Rarity);
                                     int fr = mem.ReadInt32(heroTypePtr + off.HeroType_Fraction);
                                     int el = 0, rl = 0;
-                                    double bSpd = 0;
+                                    double rHp = 0, rAtk = 0, rDef = 0, bSpd = 0;
                                     int bAcc = 0, bRes = 30, bCr = 15, bCd = 50;
                                     var formPtrs = off.HeroType_Forms > 0
                                         ? mem.ReadArrayPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_Forms), 4)
@@ -1693,6 +1819,15 @@ public static class RaidLiveExtractor
                                             ulong bsPtr = mem.ReadUInt64(formPtrs[0] + off.HeroForm_BaseStats);
                                             if (bsPtr >= 0x10000)
                                             {
+                                                if (off.BattleStats_Health > 0)
+                                                {
+                                                    rHp = mem.ReadInt64(bsPtr + off.BattleStats_Health) / 4294967296.0;
+                                                    if (rHp > 0 && rHp < 500) rHp *= 15.0; // R1L1 pool uses HP/15 before *15 display factor
+                                                }
+                                                if (off.BattleStats_Attack > 0)
+                                                    rAtk = mem.ReadInt64(bsPtr + off.BattleStats_Attack) / 4294967296.0;
+                                                if (off.BattleStats_Defence > 0)
+                                                    rDef = mem.ReadInt64(bsPtr + off.BattleStats_Defence) / 4294967296.0;
                                                 bSpd = Math.Round(mem.ReadInt64(bsPtr + off.BattleStats_Speed) / 4294967296.0, 1);
                                                 if (off.BattleStats_Accuracy > 0) bAcc = (int)Math.Round(mem.ReadInt64(bsPtr + off.BattleStats_Accuracy) / 4294967296.0);
                                                 if (off.BattleStats_Resistance > 0) bRes = (int)Math.Round(mem.ReadInt64(bsPtr + off.BattleStats_Resistance) / 4294967296.0);
@@ -1722,18 +1857,20 @@ public static class RaidLiveExtractor
                                     bool aura = off.HeroType_LeaderSkills > 0 && mem.ReadListPointers(mem.ReadUInt64(heroTypePtr + off.HeroType_LeaderSkills), 4).Count > 0;
                                     // Scan full kit & multipliers for Rare+ champions (skip 1*/2* food for speed)
                                     var (kTags, mList, rEffs) = r >= 3 ? ReadHeroTypeKit(heroTypePtr, formPtrs, rl) : (new List<string>(), new List<string>(), new List<string>());
-                                    cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr, el, rl, aura, bSpd, bAcc, bRes, bCr, bCd, kTags, mList, rEffs);
+                                    cached = (string.IsNullOrWhiteSpace(nm) ? $"Champ#{typeId}" : nm, r, fr, el, rl, aura, rHp, rAtk, rDef, bSpd, bAcc, bRes, bCr, bCd, kTags, mList, rEffs);
                                     typeCache[heroTypePtr] = cached;
                                 }
-                                (hName, rarity, fraction, element, role, hasAura, baseSpd, baseAcc, baseRes, baseCr, baseCd, kitTags, multipliers, rawEffects) = cached;
+                                (hName, rarity, fraction, element, role, hasAura, rawHp, rawAtk, rawDef, baseSpd, baseAcc, baseRes, baseCr, baseCd, kitTags, multipliers, rawEffects) = cached;
                             }
 
                             int masteryCount = 0;
+                            var masteryIds = new List<int>();
                             ulong masteryPtr = mem.ReadUInt64(heroPtr + off.Hero_MasteryData);
                             if (masteryPtr >= 0x10000)
                             {
                                 var mList = mem.ReadListInts(mem.ReadUInt64(masteryPtr + off.HeroMasteryData_Masteries), 50);
                                 masteryCount = mList.Count;
+                                masteryIds = mList;
                             }
 
                             int booksInvested = 0;
@@ -1786,6 +1923,14 @@ public static class RaidLiveExtractor
 
                             int asc = Math.Abs(typeId % 10);
                             int maxSlots = asc >= 6 ? 9 : asc >= 5 ? 8 : grade >= 4 ? 7 : 6;
+                            double multCur = GetStatMultiplier(grade, level);
+                            double mult60 = GetStatMultiplier(6, 60);
+                            int baseHp = (int)Math.Round(rawHp * multCur);
+                            int baseAtk = (int)Math.Round(rawAtk * multCur);
+                            int baseDef = (int)Math.Round(rawDef * multCur);
+                            int baseHp60 = (int)Math.Round(rawHp * mult60);
+                            int baseAtk60 = (int)Math.Round(rawAtk * mult60);
+                            int baseDef60 = (int)Math.Round(rawDef * mult60);
                             snap.Heroes.Add(new LiveHeroEntry
                             {
                                 Id = id,
@@ -1800,7 +1945,17 @@ public static class RaidLiveExtractor
                                 Experience = heroExp,
                                 Ascension = asc,
                                 MaxGearSlots = maxSlots,
+                                BaseHp = baseHp,
+                                BaseAtk = baseAtk,
+                                BaseDef = baseDef,
+                                BaseHp60 = baseHp60,
+                                BaseAtk60 = baseAtk60,
+                                BaseDef60 = baseDef60,
                                 BaseSpeed = baseSpd,
+                                BaseAcc = baseAcc,
+                                BaseRes = baseRes,
+                                BaseCr = baseCr,
+                                BaseCd = baseCd,
                                 EquippedSpeed = baseSpd,
                                 EquippedAcc = baseAcc,
                                 EquippedRes = baseRes,
@@ -1812,6 +1967,7 @@ public static class RaidLiveExtractor
                                 InStorage = inStorage,
                                 InBathhouse = inBathhouse,
                                 MasteryCount = masteryCount,
+                                MasteryIds = masteryIds,
                                 BooksInvested = booksInvested,
                                 BooksTotal = booksTotal,
                                 CooldownBooksLeft = cdBooksLeft,
@@ -1839,6 +1995,23 @@ public static class RaidLiveExtractor
                         bool canScanBacklog = off.Artifact_Level > 0 && off.Artifact_RankId > 0;
                         bool canScanStats = off.Artifact_Id > 0 && off.Artifact_PrimaryBonus > 0 && off.ArtifactBonus_KindId > 0 && off.ArtifactBonus_Value > 0 && off.BonusValue_Value > 0;
                         var artIndex = new Dictionary<int, (int SetKindId, double Spd, double Acc, double Res, double Cr, double Cd)>();
+                        var artEntryById = new Dictionary<int, LiveArtifactEntry>();
+
+                        LiveArtifactBonus? ReadFullBonus(ulong bonusPtr)
+                        {
+                            if (bonusPtr < 0x10000) return null;
+                            int kind = mem.ReadInt32(bonusPtr + off.ArtifactBonus_KindId);
+                            if (kind < 1 || kind > 10) return null;
+                            ulong bvPtr = mem.ReadUInt64(bonusPtr + off.ArtifactBonus_Value);
+                            if (bvPtr < 0x10000) return null;
+                            bool isAbs = off.BonusValue_IsAbsolute == 0 || mem.ReadBool(bvPtr + off.BonusValue_IsAbsolute);
+                            double rawVal = mem.ReadInt64(bvPtr + off.BonusValue_Value) / 4294967296.0;
+                            double rawGlyph = off.ArtifactBonus_PowerUpValue > 0 ? (mem.ReadInt64(bonusPtr + off.ArtifactBonus_PowerUpValue) / 4294967296.0) : 0.0;
+                            bool isPct = !isAbs || kind == 7 || kind == 8;
+                            double val = (!isAbs && Math.Abs(rawVal) <= 5.0) ? Math.Round(rawVal * 100.0, 2) : Math.Round(rawVal, 2);
+                            double glyph = (!isAbs && Math.Abs(rawGlyph) <= 5.0) ? Math.Round(rawGlyph * 100.0, 2) : Math.Round(rawGlyph, 2);
+                            return new LiveArtifactBonus { Stat = kind, Val = val, IsPct = isPct, Glyph = glyph };
+                        }
 
                         void AccumulateBonus(ulong bonusPtr, ref double spd, ref double acc, ref double res, ref double cr, ref double cd)
                         {
@@ -1923,15 +2096,50 @@ public static class RaidLiveExtractor
                                 if (aid > 0)
                                 {
                                     double spd = 0, acc = 0, res = 0, cr = 0, cd = 0;
-                                    AccumulateBonus(mem.ReadUInt64(artPtr + off.Artifact_PrimaryBonus), ref spd, ref acc, ref res, ref cr, ref cd);
+                                    ulong primPtr = mem.ReadUInt64(artPtr + off.Artifact_PrimaryBonus);
+                                    AccumulateBonus(primPtr, ref spd, ref acc, ref res, ref cr, ref cd);
+                                    var primB = ReadFullBonus(primPtr);
+                                    var subList = new List<LiveArtifactBonus>();
                                     if (off.Artifact_SecondaryBonuses > 0)
                                     {
                                         foreach (ulong sbPtr in mem.ReadListPointers(mem.ReadUInt64(artPtr + off.Artifact_SecondaryBonuses), 8))
+                                        {
                                             AccumulateBonus(sbPtr, ref spd, ref acc, ref res, ref cr, ref cd);
+                                            var sb = ReadFullBonus(sbPtr);
+                                            if (sb != null) subList.Add(sb);
+                                        }
                                     }
+                                    LiveArtifactBonus? ascB = null;
                                     if (off.Artifact_AscendBonus > 0)
-                                        AccumulateBonus(mem.ReadUInt64(artPtr + off.Artifact_AscendBonus), ref spd, ref acc, ref res, ref cr, ref cd);
+                                    {
+                                        ulong ascPtr = mem.ReadUInt64(artPtr + off.Artifact_AscendBonus);
+                                        AccumulateBonus(ascPtr, ref spd, ref acc, ref res, ref cr, ref cd);
+                                        ascB = ReadFullBonus(ascPtr);
+                                    }
                                     artIndex[aid] = (setKind, spd, acc, res, cr, cd);
+
+                                    int aSlot = off.Artifact_KindId > 0 ? mem.ReadInt32(artPtr + off.Artifact_KindId) : 0;
+                                    int aRank = off.Artifact_RankId > 0 ? mem.ReadInt32(artPtr + off.Artifact_RankId) : 0;
+                                    int aRar = off.Artifact_RarityId > 0 ? mem.ReadInt32(artPtr + off.Artifact_RarityId) : 0;
+                                    int aLvl = off.Artifact_Level > 0 ? mem.ReadInt32(artPtr + off.Artifact_Level) : 0;
+                                    int aFrac = off.Artifact_RequiredFraction > 0 ? mem.ReadInt32(artPtr + off.Artifact_RequiredFraction) : 0;
+                                    if (aSlot is >= 1 and <= 9 && primB != null)
+                                    {
+                                        artEntryById[aid] = new LiveArtifactEntry
+                                        {
+                                            Id = aid,
+                                            Slot = aSlot,
+                                            Set = setKind,
+                                            Rank = aRank,
+                                            Rarity = aRar,
+                                            Level = aLvl,
+                                            Fraction = aFrac,
+                                            HeroId = 0,
+                                            Primary = primB,
+                                            Substats = subList,
+                                            Ascend = ascB
+                                        };
+                                    }
                                 }
                             }
                         }
@@ -1957,6 +2165,11 @@ public static class RaidLiveExtractor
                                         var kindMap = mem.ReadDictionaryIntInt(mem.ReadUInt64(hadPtr + off.HeroArtifactData_ArtifactIdByKind), 16);
                                         var eqIds = kindMap.Values.Where(v => v > 0).ToList();
                                         hero.EquippedGearCount = eqIds.Count;
+                                        hero.EquippedArtifactIds = eqIds;
+                                        foreach (int aid in eqIds)
+                                        {
+                                            if (artEntryById.TryGetValue(aid, out var ae)) ae.HeroId = hId;
+                                        }
                                         if (eqIds.Count == 0 || artIndex.Count == 0) continue;
 
                                         double flatSpd = 0, flatAcc = 0, flatRes = 0, flatCr = 0, flatCd = 0;
@@ -2027,6 +2240,8 @@ public static class RaidLiveExtractor
                             }
                             catch { }
                         }
+                        if (artEntryById.Count > 0)
+                            snap.Artifacts = artEntryById.Values.ToList();
                     }
                 }
                 catch (Exception ex) { snap.Warnings.Add($"Artifacts: {ex.Message}"); }
@@ -3806,6 +4021,46 @@ public static class RaidLiveExtractor
             }
         }
         catch (Exception ex) { snap.Warnings.Add($"SparringPit: {ex.Message}"); }
+
+        // 20. Live Faction Guardians (Academy.AcademyData.Guardians -> filled pairs 0..5 per Faction & Rarity)
+        try
+        {
+            if (off.UserWrapper_Academy > 0 && off.AcademyWrapper_AcademyData > 0 && off.UserAcademyData_Guardians > 0
+                && off.UserAcademyGuardiansData_SlotsByFraction > 0 && off.AcademyGuardiansRaritySlots_SlotsByRarity > 0)
+            {
+                ulong acWrap = mem.ReadUInt64(userWrapper + off.UserWrapper_Academy);
+                ulong acData = acWrap >= 0x10000 ? mem.ReadUInt64(acWrap + off.AcademyWrapper_AcademyData) : 0;
+                ulong gData = acData >= 0x10000 ? mem.ReadUInt64(acData + off.UserAcademyData_Guardians) : 0;
+                if (gData >= 0x10000)
+                {
+                    var byFrac = mem.ReadDictionaryIntPointer(mem.ReadUInt64(gData + off.UserAcademyGuardiansData_SlotsByFraction), 32);
+                    foreach (var (fracId, rarSlotsPtr) in byFrac)
+                    {
+                        if (fracId <= 0 || rarSlotsPtr < 0x10000) continue;
+                        var byRar = mem.ReadDictionaryIntPointer(mem.ReadUInt64(rarSlotsPtr + off.AcademyGuardiansRaritySlots_SlotsByRarity), 16);
+                        var rarCounts = new Dictionary<int, int>();
+                        foreach (var (rarId, listPtr) in byRar)
+                        {
+                            if (rarId <= 0 || listPtr < 0x10000) continue;
+                            int filled = 0;
+                            foreach (ulong slotPtr in mem.ReadListPointers(listPtr, 10))
+                            {
+                                bool consumed = off.AcademyGuardiansSlot_Consumed > 0
+                                    && mem.ReadBool(slotPtr + off.AcademyGuardiansSlot_Consumed)
+                                    && mem.ReadBool(slotPtr + off.AcademyGuardiansSlot_Consumed + 1);
+                                bool hasPair = off.AcademyGuardiansSlot_FirstHero > 0 && off.AcademyGuardiansSlot_SecondHero > 0
+                                    && mem.ReadBool(slotPtr + off.AcademyGuardiansSlot_FirstHero)
+                                    && mem.ReadBool(slotPtr + off.AcademyGuardiansSlot_SecondHero);
+                                if (consumed || hasPair) filled++;
+                            }
+                            if (filled > 0) rarCounts[rarId] = Math.Min(5, filled);
+                        }
+                        if (rarCounts.Count > 0) snap.FactionGuardians[fracId] = rarCounts;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) { snap.Warnings.Add($"FactionGuardians: {ex.Message}"); }
 
         return snap;
     }
